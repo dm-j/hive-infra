@@ -1,5 +1,13 @@
 # Authenticated Syncthing administration, restricted to this host.
 # Guards run first; the change is made live via the REST API (no restart).
+# A brand-new Syncthing writes its config.xml a moment after its service
+# starts; wait for it instead of racing it.
+- name: "{{ deployment.name }} | Syncthing has generated its config"
+  ansible.builtin.wait_for:
+    path: "{{ deployment.home }}/.local/state/syncthing/config.xml"
+    timeout: 60
+  when: not ansible_check_mode
+
 - name: "{{ deployment.name }} | desired admin GUI settings"
   ansible.builtin.set_fact:
     hive_syncthing_gui: >-
@@ -65,7 +73,7 @@
     fail_msg: "Syncthing admin GUI: {{ r.error | default('unknown error') }}"
     success_msg: >-
       {{ ('would change' if ansible_check_mode else 'changed') ~ ' ' ~ (r['keys'] | join(', '))
-         if r.changed else 'already as declared' }} (listener {{ r.address }})
+         if r.get('changed') else 'already as declared' }} (listener {{ r.get('address', '?') }})
 
 - name: "{{ deployment.name }} | probe anonymous admin access"
   ansible.builtin.command:

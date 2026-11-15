@@ -1,0 +1,26 @@
+# Design decisions affecting provisioning
+
+Short record of decisions and their reasons, so they are not rediscovered.
+Architecture documents (outside this repo): *Hive Platform Architecture v0.5*
+(14 Nov 2026) and *Lumen: Syncthing-Based Distributed Control Plane*
+(15 Nov 2026). Where they differ on Syncthing layout, the control-plane
+document is newer and governs.
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-11-15 | One Linux account per deployment, each with its own rootless Docker and its own Syncthing instance | OS-level isolation between tenants; a second user cannot see another's vault. Separate agents inside one account are separated by folders and mounts only |
+| 2026-11-15 | Syncthing replicates both the vault and per-deployment workspaces (`hosts/<host>/groups/<group>/<incarnation>/{fs,tmp,mgt}`); `vault/` and `hosts/` are separate Syncthing folders | Supports migration and recovery without reusing a writable directory; separate folders allow different peers and modes (for example a receive-only desktop mirror of the vault) |
+| 2026-11-15 | The control-plane document's "Deployment ID" (one incarnation of an Agent Group on a host) is called an *incarnation* in working notes | v0.5 already uses *deployment* for a tenant's installation on a host |
+| 2026-11-15 | Syncthing admin passwords for new deployments are generated randomly; only the bcrypt hash is stored (`~/hive-private/hive.yml`) | Nobody needs to invent a password; the owner can be given access later. Hive's automation uses Syncthing's API key, not the password |
+| 2026-11-15 | The Vault Manager sentinel is root-owned, outside the home and every Syncthing folder | It must never replicate or be writable by a worker |
+| 2026-11-15 | Passwordless sudo for the operator is a *temporary* setup-time grant | Removed when setup is finished; `scripts/hive` works with or without it |
+| 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
+
+## Open, to resolve before the relevant stage
+
+* Fixed, declared Syncthing sync ports per deployment (needed for pairing).
+* Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
+  device pairing as an automated role.
+* Authentication of control-plane command records (filenames are not proof of
+  authorship).
+* Installing NanoClaw into a deployment; the upstream-sync account.

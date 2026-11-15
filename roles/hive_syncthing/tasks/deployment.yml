@@ -3,6 +3,12 @@
     name: syncthing@{{ deployment.name }}.service
     enabled: false
 
+- name: "{{ deployment.name }} | look up account (it may not exist yet in a dry run)"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ deployment.name }}"
+    fail_key: false
+
 - name: "{{ deployment.name }} | Syncthing user service enabled and running (no restart)"
   ansible.builtin.systemd_service:
     name: syncthing.service
@@ -12,6 +18,15 @@
   become_user: "{{ deployment.name }}"
   environment:
     XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
+  when: not ansible_check_mode or ansible_facts['getent_passwd'][deployment.name] is not none
 
+- name: "{{ deployment.name }} | Syncthing config present yet?"
+  ansible.builtin.stat:
+    path: "{{ deployment.home }}/.local/state/syncthing/config.xml"
+  register: hive_syncthing_config_stat
+
+# In a dry run a brand-new Syncthing has not started, so there is no config
+# to inspect; the admin GUI settings are applied (and verified) on the real run.
 - name: "{{ deployment.name }} | authenticated, local-only admin GUI/API"
   ansible.builtin.include_tasks: gui.yml
+  when: not ansible_check_mode or hive_syncthing_config_stat.stat.exists

@@ -143,6 +143,33 @@ Then remove temporary passwordless sudo (step 1.6) if you granted it.
   shared folder) is **not yet automated**; it belongs to the Stage 1 vault
   work.
 
+## 8b. Proof run: creating a deployment from nothing (`nanotest2`)
+
+To prove the roles can *create* an account (not only adopt one), a throwaway
+deployment `nanotest2` was added on 15 November 2026 (UID/GID 1002,
+subordinate range 231072+65536, Syncthing admin port 8385, not a vault
+manager). Its Syncthing password was generated randomly and only the hash
+stored, which is the intended pattern for future deployments.
+
+Results:
+
+* Account, subordinate IDs, lingering and rootless Docker all came up from
+  nothing. `docker run hello-world` worked as `nanotest2`.
+* Syncthing started with factory defaults, then the role moved its admin page
+  to the declared port and set the login. Anonymous requests: HTTP 403.
+  `nanotest`'s Syncthing was untouched.
+* `scripts/hive accept` passed for both deployments.
+
+Fixed along the way (all in the roles): a dry run no longer fails for a
+deployment whose account does not exist yet (user-level steps are skipped and
+the real run performs them), and the Syncthing step waits for the new config
+file instead of racing it.
+
+**Known gap:** a new Syncthing picks a random sync (not admin) port. Before
+machines are paired, each deployment needs a declared, fixed sync port.
+`nanotest2` is a test account and is still present; remove it by hand when no
+longer needed (the playbooks never delete users).
+
 ## 9. Troubleshooting
 
 | Symptom | Meaning / action |

@@ -9,6 +9,12 @@
       will not change group membership it did not create.
     quiet: true
 
+- name: "{{ deployment.name }} | look up account (it may not exist yet in a dry run)"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ deployment.name }}"
+    fail_key: false
+
 - name: "{{ deployment.name }} | rootless Docker user unit"
   ansible.builtin.copy:
     src: docker-rootless.service
@@ -37,6 +43,8 @@
   environment:
     XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
   register: hive_rootless_docker_service
+  # In a dry run the account may not exist yet; its user service cannot be probed.
+  when: not ansible_check_mode or ansible_facts['getent_passwd'][deployment.name] is not none
 
 - name: "{{ deployment.name }} | restart deliberately NOT performed"
   ansible.builtin.debug:

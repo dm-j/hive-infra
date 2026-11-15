@@ -62,6 +62,6 @@ roles/                               hive_base, hive_account, hive_rootless_dock
 scripts/hive                         operator entry point (one sudo prompt per run)
 scripts/inspect-host.sh              read-only as-built inspection (root)
 scripts/snapshot-protected.sh        protected-state fingerprint (root)
-docs/                                setup walkthrough, as-built record, procedures, data boundary,
+docs/                                setup walkthrough, decisions, as-built record, procedures, data boundary,
                                      Syncthing admin design
 ```
