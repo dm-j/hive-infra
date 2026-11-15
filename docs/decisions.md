@@ -15,6 +15,8 @@ document is newer and governs.
 | 2026-11-15 | The Vault Manager sentinel is root-owned, outside the home and every Syncthing folder | It must never replicate or be writable by a worker |
 | 2026-11-15 | Passwordless sudo for the operator is a *temporary* setup-time grant | Removed when setup is finished; `scripts/hive` works with or without it |
 | 2026-11-15 | Each deployment declares a fixed Syncthing sync port, counting up from 23400 (TCP and QUIC) | Below the ephemeral range (32768+) so outgoing connections never take it, clear of the default 22000, and deterministic so peers and firewalls can be configured |
+| 2026-11-15 | The host provisions a **PrefixRouter** (inference proxy, records usage) and a **host OneCLI** that holds the *operator's* inference-provider secrets for it | Platform-funded inference is controlled and accounted at host scope (architecture v0.5 sections 3, 10, 11) |
+| 2026-11-15 | Each agent deployment has its own **tenant OneCLI** holding *that agent's* secrets, configured by the agent's owner. It does **not** handle inference | Platform inference credentials and tenant external-service credentials never share a store (v0.5 design rule 7) |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage
@@ -24,3 +26,12 @@ document is newer and governs.
 * Authentication of control-plane command records (filenames are not proof of
   authorship).
 * Installing NanoClaw into a deployment; the upstream-sync account.
+
+## Planned provisioning components (not yet built)
+
+| Component | Scope | Notes |
+|---|---|---|
+| PrefixRouter | Per host | Runs as a host service user, not as a tenant. Source/deployment form to be confirmed |
+| Host OneCLI | Per host | Operator-owned provider secrets, inaccessible to tenant workloads |
+| Tenant OneCLI | Per deployment | Owner-configured; external-service secrets only. NanoClaw's credential-gateway seam (`NANOCLAW_GATEWAY_PROVIDER`, `/add-onecli`) fits here |
+| Inference path | Per deployment | Agent containers reach PrefixRouter through the deployment's egress gateway with deployment-level authentication, **not** through the tenant OneCLI. Upstream NanoClaw normally injects model credentials through its gateway, so this needs a NanoClaw seam (architecture v0.5 section 14, "Credential seam") |
