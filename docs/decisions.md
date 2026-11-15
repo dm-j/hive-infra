@@ -14,11 +14,11 @@ document is newer and governs.
 | 2026-11-15 | Syncthing admin passwords for new deployments are generated randomly; only the bcrypt hash is stored (`~/hive-private/hive.yml`) | Nobody needs to invent a password; the owner can be given access later. Hive's automation uses Syncthing's API key, not the password |
 | 2026-11-15 | The Vault Manager sentinel is root-owned, outside the home and every Syncthing folder | It must never replicate or be writable by a worker |
 | 2026-11-15 | Passwordless sudo for the operator is a *temporary* setup-time grant | Removed when setup is finished; `scripts/hive` works with or without it |
+| 2026-11-15 | Each deployment declares a fixed Syncthing sync port, counting up from 23400 (TCP and QUIC) | Below the ephemeral range (32768+) so outgoing connections never take it, clear of the default 22000, and deterministic so peers and firewalls can be configured |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage
 
-* Fixed, declared Syncthing sync ports per deployment (needed for pairing).
 * Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
   device pairing as an automated role.
 * Authentication of control-plane command records (filenames are not proof of

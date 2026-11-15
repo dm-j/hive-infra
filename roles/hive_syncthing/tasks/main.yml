@@ -3,6 +3,21 @@
     name: syncthing
     state: present
 
+- name: Sync ports are valid, below the ephemeral range, and unique across deployments
+  vars:
+    ports: >-
+      {{ hive_deployments | selectattr('syncthing', 'defined') | selectattr('syncthing')
+         | selectattr('syncthing_sync_port', 'defined') | map(attribute='syncthing_sync_port') | map('int') | list }}
+  ansible.builtin.assert:
+    that:
+      - ports | length == ports | unique | length
+      - ports | select('lt', 1025) | list | length == 0
+      - ports | select('gt', 32767) | list | length == 0
+    fail_msg: >-
+      syncthing_sync_port values {{ ports }} must be unique and within 1025-32767
+      (above that, Linux hands ports out to outgoing connections).
+    quiet: true
+
 - name: Admin GUI listeners are unique across deployments
   vars:
     addrs: >-

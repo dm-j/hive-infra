@@ -165,10 +165,16 @@ deployment whose account does not exist yet (user-level steps are skipped and
 the real run performs them), and the Syncthing step waits for the new config
 file instead of racing it.
 
-**Known gap:** a new Syncthing picks a random sync (not admin) port. Before
-machines are paired, each deployment needs a declared, fixed sync port.
-`nanotest2` is a test account and is still present; remove it by hand when no
-longer needed (the playbooks never delete users).
+**Follow-up (done):** a new Syncthing picks a random sync port, so each
+deployment now declares a fixed `syncthing_sync_port` (nanotest: 23400, then
+23401 and so on), set live through Syncthing's API with the admin settings.
+Ports must be unique per host and between 1025 and 32767 (above that, Linux
+hands ports to outgoing connections). The roles check this.
+
+`nanotest2` was removed by hand afterwards (the playbooks never delete users):
+stop its user services, `loginctl disable-linger`, `loginctl terminate-user`,
+then `userdel -r`, and delete its inventory entry and its hash in
+`~/hive-private/hive.yml`.
 
 ## 9. Troubleshooting
 

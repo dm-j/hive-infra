@@ -58,6 +58,7 @@
       {{ {'mode': 'converge', 'check': ansible_check_mode, 'home': deployment.home,
           'address': hive_syncthing_gui.address, 'user': hive_syncthing_gui.user,
           'unix_socket_permissions': hive_syncthing_gui.unix_socket_permissions,
+          'sync_port': deployment.syncthing_sync_port | default(none),
           'password_hash': hive_private[deployment.name].syncthing_gui_password_hash} | to_json }}
   register: hive_syncthing_gui_result
   changed_when: (hive_syncthing_gui_result.stdout | from_json).changed | default(false)

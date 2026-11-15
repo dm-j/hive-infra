@@ -29,6 +29,10 @@ hive_deployments:
     syncthing_gui:
       address: 127.0.0.1:8384
       user: nanotest
+    # Fixed sync (listen) port, TCP and QUIC. 23400 + n for the nth deployment on
+    # this host: below Linux's ephemeral range (32768+) and clear of Syncthing's
+    # default 22000. Must be unique per host and reachable by peers.
+    syncthing_sync_port: 23400
     # Persistent, deployment-specific paths. Created if missing and kept at
     # this owner/mode. Ownership is never applied recursively.
     persistent_paths:
@@ -43,27 +47,3 @@ hive_deployments:
     # never cloned, pulled, reset or otherwise modified by provisioning.
     source_checkouts:
       - /home/nanotest/hive-nanoclaw
-
-  # Throwaway deployment used to prove the create-from-nothing path.
-  # Not an agent deployment; to be removed after testing.
-  - name: nanotest2
-    uid: 1002
-    gid: 1002
-    home: /home/nanotest2
-    shell: /bin/bash
-    groups: [users]
-    # Next free range after nanotest (165536 + 65536).
-    subid_start: 231072
-    subid_count: 65536
-    linger: true
-    rootless_docker: true
-    syncthing: true
-    syncthing_gui:
-      address: 127.0.0.1:8385
-      user: nanotest2
-    persistent_paths:
-      - path: /home/nanotest2/vault
-        mode: "0775"
-    vault_manager: false
-    vault_path: /home/nanotest2/vault
-    source_checkouts: []

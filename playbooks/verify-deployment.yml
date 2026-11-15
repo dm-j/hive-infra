@@ -212,6 +212,7 @@
       {{ {'mode': 'converge', 'check': true, 'home': deployment.home,
           'address': deployment.syncthing_gui.address, 'user': deployment.syncthing_gui.user,
           'unix_socket_permissions': deployment.syncthing_gui.unix_socket_permissions | default('0600'),
+          'sync_port': deployment.syncthing_sync_port | default(none),
           'password_hash': (hive_private[deployment.name] | default({}, true)).syncthing_gui_password_hash | default('')}
          | to_json }}
   register: verify_st_gui

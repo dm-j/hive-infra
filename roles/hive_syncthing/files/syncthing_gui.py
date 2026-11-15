@@ -7,7 +7,8 @@ Input:
   {"mode": "converge", "home": "/home/x", "check": false,
    "address": "127.0.0.1:8384" | "/run/user/1001/syncthing-gui.sock",
    "user": "x", "password_hash": "$2a$10$...",
-   "unix_socket_permissions": "0600"}          # optional, socket only
+   "unix_socket_permissions": "0600",          # optional, socket only
+   "sync_port": 23400}                         # optional: fixed sync listen port
 
 An address that starts with "/" is a Unix socket path (Syncthing's own
 format; it rejects "unix://" URLs).
@@ -107,6 +108,20 @@ def wait_healthy(address, tls, seconds=30):
     raise RuntimeError("Syncthing GUI/API not reachable at %s (%s)" % (address, last))
 
 
+def listen_addresses(port):
+    """Sync listeners for a fixed port: TCP and QUIC on that port, plus the
+    default relay pool (so reachability behind NAT is unchanged)."""
+    return ["tcp://0.0.0.0:%d" % port, "quic://0.0.0.0:%d" % port,
+            "dynamic+https://relays.syncthing.net/endpoint"]
+
+
+def get_options(address, tls, key):
+    status, _, body = request(address, tls, "GET", "/rest/config/options", headers={"X-API-Key": key})
+    if status != 200:
+        raise RuntimeError("GET /rest/config/options returned HTTP %d" % status)
+    return json.loads(body)
+
+
 def get_gui(address, tls, key):
     status, _, body = request(address, tls, "GET", "/rest/config/gui", headers={"X-API-Key": key})
     if status != 200:
@@ -132,20 +147,35 @@ def converge(a):
     if is_socket(a["address"]) and a.get("unix_socket_permissions"):
         desired["unixSocketPermissions"] = a["unix_socket_permissions"]
     keys = sorted(k for k, v in desired.items() if live.get(k) != v)
-    out = {"changed": bool(keys), "keys": keys, "address": a["address"],
-           "previous_address": cur_addr, "check": bool(a.get("check"))}
-    if not keys or a.get("check"):
+    port = a.get("sync_port")
+    want_listen = listen_addresses(int(port)) if port else None
+    listen_changed = bool(want_listen) and get_options(cur_addr, tls, key).get("listenAddress") != want_listen
+    out = {"changed": bool(keys) or listen_changed,
+           "keys": keys + (["listenAddress"] if listen_changed else []),
+           "address": a["address"], "previous_address": cur_addr, "check": bool(a.get("check"))}
+    if not out["changed"] or a.get("check"):
         return out
 
-    status, _, body = request(cur_addr, tls, "PATCH", "/rest/config/gui",
-                              body={k: desired[k] for k in keys}, headers={"X-API-Key": key})
-    if status != 200:
-        # Syncthing's error text describes the rejected setting; it does not echo values.
-        raise RuntimeError("PATCH /rest/config/gui (keys %s) returned HTTP %d: %s"
-                           % (keys, status, body.decode(errors="replace").strip()[:200]))
+    # Sync listeners first (over the current admin address), then the admin
+    # address itself, which may move the GUI listener.
+    if listen_changed:
+        status, _, body = request(cur_addr, tls, "PATCH", "/rest/config/options",
+                                  body={"listenAddress": want_listen}, headers={"X-API-Key": key})
+        if status != 200:
+            raise RuntimeError("PATCH /rest/config/options returned HTTP %d: %s"
+                               % (status, body.decode(errors="replace").strip()[:200]))
+    if keys:
+        status, _, body = request(cur_addr, tls, "PATCH", "/rest/config/gui",
+                                  body={k: desired[k] for k in keys}, headers={"X-API-Key": key})
+        if status != 200:
+            # Syncthing's error text describes the rejected setting; it does not echo values.
+            raise RuntimeError("PATCH /rest/config/gui (keys %s) returned HTTP %d: %s"
+                               % (keys, status, body.decode(errors="replace").strip()[:200]))
     wait_healthy(a["address"], tls)  # the listener moves if the address changed
     after = get_gui(a["address"], tls, key)
     residual = sorted(k for k, v in desired.items() if after.get(k) != v)
+    if want_listen and get_options(a["address"], tls, key).get("listenAddress") != want_listen:
+        residual.append("listenAddress")
     if residual:
         raise RuntimeError("settings not applied by Syncthing: %s" % residual)
     return out
