@@ -35,7 +35,7 @@ hive_deployments:
       - path: /home/nanotest/vault
         mode: "0775"
     # Hive is the designated Vault Manager for this deployment's vault
-    # (architecture doc v0.4 section 11.3). The sentinel lives outside the
+    # (architecture doc v0.5 section 8.2). The sentinel lives outside the
     # deployment home and outside every Syncthing folder.
     vault_manager: true
     vault_path: /home/nanotest/vault
