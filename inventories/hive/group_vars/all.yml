@@ -1,0 +1,7 @@
+# Platform-wide settings shared by roles and verification. No secrets.
+
+# Root of host-owned, unsynchronized per-deployment role designations.
+# Sentinel path: {{ hive_vault_sentinel_root }}/<deployment>/vault-manager
+hive_vault_sentinel_root: /etc/hive/deployments
+# Owner of the sentinel tree. Must not be a deployment user.
+hive_vault_sentinel_owner: root

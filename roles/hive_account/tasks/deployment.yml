@@ -1,0 +1,89 @@
+# Converge one deployment account. Safety rules:
+#  * never remove or recreate a user, never change an existing UID/GID/home
+#  * never rewrite an existing subuid/subgid range (would orphan Docker state)
+#  * never chown recursively
+- name: "{{ deployment.name }} | look up existing account"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ deployment.name }}"
+    fail_key: false
+
+- name: "{{ deployment.name }} | existing account matches declared identity"
+  vars:
+    pw: "{{ ansible_facts['getent_passwd'][deployment.name] }}"
+  ansible.builtin.assert:
+    that:
+      - pw[1] | int == deployment.uid | int
+      - pw[2] | int == deployment.gid | int
+      - pw[4] == deployment.home
+    fail_msg: >-
+      Account {{ deployment.name }} exists with uid={{ pw[1] }} gid={{ pw[2] }}
+      home={{ pw[4] }}, but the inventory declares uid={{ deployment.uid }}
+      gid={{ deployment.gid }} home={{ deployment.home }}. Refusing to modify an
+      existing identity; fix the inventory instead.
+    quiet: true
+  when: ansible_facts['getent_passwd'][deployment.name] is not none
+
+- name: "{{ deployment.name }} | primary group"
+  ansible.builtin.group:
+    name: "{{ deployment.name }}"
+    gid: "{{ deployment.gid }}"
+    state: present
+
+- name: "{{ deployment.name }} | user account"
+  ansible.builtin.user:
+    name: "{{ deployment.name }}"
+    uid: "{{ deployment.uid }}"
+    group: "{{ deployment.name }}"
+    groups: "{{ deployment.groups | default([]) }}"
+    append: true
+    home: "{{ deployment.home }}"
+    shell: "{{ deployment.shell | default('/bin/bash') }}"
+    create_home: true
+    move_home: false
+    # Deployment accounts have no usable password: operators enter with
+    # `manage <user>` (machinectl) and git uses SSH keys.
+    password_lock: true
+    state: present
+
+- name: "{{ deployment.name }} | subordinate ID entries"
+  ansible.builtin.include_tasks: subid.yml
+  loop: [subuid, subgid]
+  loop_control:
+    loop_var: subid_file
+
+- name: "{{ deployment.name }} | systemd lingering"
+  ansible.builtin.command: loginctl enable-linger {{ deployment.name }}
+  args:
+    creates: /var/lib/systemd/linger/{{ deployment.name }}
+  when: deployment.linger | default(true)
+
+- name: "{{ deployment.name }} | home directory"
+  ansible.builtin.file:
+    path: "{{ deployment.home }}"
+    state: directory
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0700"
+
+- name: "{{ deployment.name }} | platform directories in home"
+  ansible.builtin.file:
+    path: "{{ deployment.home }}/{{ item.rel }}"
+    state: directory
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ hive_account_home_dirs }}"
+  loop_control:
+    label: "{{ item.rel }}"
+
+- name: "{{ deployment.name }} | persistent deployment paths"
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default(deployment.name) }}"
+    group: "{{ item.group | default(deployment.name) }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ deployment.persistent_paths | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"

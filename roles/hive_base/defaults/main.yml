@@ -1,0 +1,20 @@
+# Host-level packages required by Hive deployments (rootless Docker and
+# Syncthing packages are installed by their own roles). state=present only:
+# provisioning never upgrades or removes packages.
+hive_base_packages:
+  - uidmap
+  - slirp4netns
+  - fuse-overlayfs
+  - dbus-user-session
+  - systemd-container   # machinectl, used by /usr/local/bin/manage
+  - tmux                # manage attaches to a tmux session
+  - git
+  - unattended-upgrades
+
+# Sleep states are masked: hive is an always-on server.
+hive_base_masked_units:
+  - sleep.target
+  - suspend.target
+  - hibernate.target
+  - hybrid-sleep.target
+  - suspend-then-hibernate.target

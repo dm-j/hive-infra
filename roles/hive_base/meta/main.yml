@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: hive_base
+  author: hive-infra
+  description: Host baseline for Hive (apt sources, packages, power, operator tools)
+  license: proprietary
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [trixie]
+dependencies: []

@@ -1,0 +1,24 @@
+# ansible-lint configuration. Rules are skipped only where the project
+# deliberately differs from the default style; nothing here hides a defect.
+profile: basic
+
+exclude_paths:
+  # Task file included by verify.yml, not a playbook (the linter would
+  # otherwise report every task as an invalid play attribute).
+  - playbooks/verify-deployment.yml
+  - logs/
+
+skip_list:
+  # Task names deliberately start with "<deployment> | " so that logs show
+  # which deployment each step acted on.
+  - name[template]
+  # Deployment definitions (hive_deployments, hive_private) are shared
+  # inventory variables used by every role, not role-private variables.
+  - var-naming[no-role-prefix]
+  # become is enabled for the whole play (site.yml); become_user then selects
+  # the deployment account for its user-level systemd tasks.
+  - partial-become
+  # Read-only probes in verification run commands (some with pipes) and
+  # report; they never change state.
+  - risky-shell-pipe
+  - command-instead-of-module

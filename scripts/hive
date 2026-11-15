@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# hive-infra operator entry point. Run from a normal terminal on hive.
+#
+#   scripts/hive lint      syntax-check playbooks (no sudo needed)
+#   scripts/hive dryrun    show what provisioning would change (--check --diff)
+#   scripts/hive apply     converge the host (asks for confirmation)
+#   scripts/hive verify    read-only verification of the declared state
+#   scripts/hive accept    acceptance test: apply twice, prove no further
+#                          changes, verify, and prove protected state untouched
+#   scripts/hive snapshot  print the protected-state fingerprint
+#   scripts/hive inspect   re-run the read-only as-built inspection
+#   scripts/hive syncthing-password <deployment>
+#                          set the Syncthing admin password (stores only a
+#                          bcrypt hash in the private vars file; no sudo)
+#
+# Extra arguments after the command are passed to ansible-playbook
+# (e.g. `scripts/hive dryrun --tags docker`).
+#
+# The sudo password is asked once per invocation and held only in a 0600 file
+# in $XDG_RUNTIME_DIR (tmpfs, private to you), removed on exit.
+#
+# Private deployment variables (secrets, never in this repo) are loaded from
+# $HIVE_PRIVATE_VARS (default ~/hive-private/hive.yml) when present. The file
+# must be mode 0600/0400 in a 0700 directory; it may be ansible-vault
+# encrypted, in which case the vault password is asked for.
+set -euo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$REPO"
+export ANSIBLE_CONFIG="$REPO/ansible.cfg"
+export ANSIBLE_FORCE_COLOR=${ANSIBLE_FORCE_COLOR:-1}
+LOGDIR="$REPO/logs"; mkdir -p "$LOGDIR"
+STAMP=$(date +%Y%m%d-%H%M%S)
+CMD=${1:-help}; shift || true
+
+deployments() {
+  ansible-inventory --host hive 2>/dev/null |
+    python3 -c 'import json,sys; print(" ".join(d["name"] for d in json.load(sys.stdin).get("hive_deployments", [])))'
+}
+
+PRIVATE=${HIVE_PRIVATE_VARS:-$HOME/hive-private/hive.yml}
+PRIVATE_ARGS=()
+load_private() {
+  [[ -f $PRIVATE ]] || { echo "note: no private vars at $PRIVATE (needed for Syncthing admin auth)"; return; }
+  local fm dm
+  fm=$(stat -c %a "$PRIVATE"); dm=$(stat -c %a "$(dirname "$PRIVATE")")
+  if [[ $fm != 600 && $fm != 400 ]] || [[ $dm != 700 ]] || [[ $(stat -c %U "$PRIVATE") != "$USER" ]]; then
+    echo "refusing $PRIVATE: needs owner $USER, mode 0600/0400, directory 0700 (have $fm, dir $dm)" >&2; exit 1
+  fi
+  PRIVATE_ARGS=(-e "@$PRIVATE")
+  head -c 14 "$PRIVATE" | grep -q '^\$ANSIBLE_VAULT' && PRIVATE_ARGS+=(--ask-vault-pass)
+  return 0
+}
+
+PWFILE=""
+NOPASS=0   # 1 when sudo needs no password (then no password file is created)
+cleanup() { [[ -n $PWFILE && -f $PWFILE ]] && shred -u "$PWFILE" 2>/dev/null || rm -f "$PWFILE"; }
+trap cleanup EXIT
+
+need_sudo() {
+  [[ -n $PWFILE || $NOPASS == 1 ]] && return
+  load_private
+  if sudo -n true 2>/dev/null; then NOPASS=1; return; fi
+  local dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  PWFILE=$(umask 077; mktemp "$dir/hive-infra.XXXXXX")
+  local pw
+  read -r -s -p "[sudo] password for $USER: " pw; echo
+  printf '%s\n' "$pw" > "$PWFILE"; unset pw
+  sudo -k
+  if ! sudo -S -p '' -v < "$PWFILE" 2>/dev/null; then
+    echo "sudo authentication failed" >&2; exit 1
+  fi
+}
+as_root() { if [[ $NOPASS == 1 ]]; then sudo -n "$@"; else sudo -S -p '' "$@" < "$PWFILE"; fi; }
+
+# Run a playbook, tee to a log, and print "changed failed" from the recap.
+play() { # name playbook [args...]
+  local name=$1 pb=$2; shift 2
+  local log="$LOGDIR/$STAMP-$name.log"
+  echo; echo "=== $name: ansible-playbook $pb $*  (log: ${log#$REPO/})"
+  set +e
+  local become=(); [[ $NOPASS == 1 ]] || become=(--become-password-file "$PWFILE")
+  ansible-playbook "$pb" "${become[@]}" "${PRIVATE_ARGS[@]}" "$@" 2>&1 | tee "$log"
+  local rc=${PIPESTATUS[0]}
+  set -e
+  local recap
+  recap=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^[^ ]+ +: ok=' || true)
+  LAST_CHANGED=$(grep -oE 'changed=[0-9]+' <<<"$recap" | awk -F= '{s+=$2} END {print s+0}' || true)
+  LAST_FAILED=$(grep -oE '(failed|unreachable)=[0-9]+' <<<"$recap" | awk -F= '{s+=$2} END {print s+0}' || true)
+  LAST_RC=$rc
+  [[ -z $recap ]] && { LAST_CHANGED="?"; LAST_FAILED="?"; }
+  return 0
+}
+
+case "$CMD" in
+  lint)
+    ansible-playbook playbooks/site.yml --syntax-check
+    ansible-playbook playbooks/verify.yml --syntax-check
+    bash -n scripts/hive scripts/inspect-host.sh scripts/snapshot-protected.sh
+    command -v ansible-lint >/dev/null && ansible-lint playbooks roles || echo "(ansible-lint not installed - skipped)"
+    ;;
+
+  dryrun)
+    need_sudo
+    play dryrun playbooks/site.yml --check --diff "$@"
+    echo; echo "Dry run: would change $LAST_CHANGED task(s); failures: $LAST_FAILED. Nothing was modified."
+    [[ $LAST_RC -eq 0 ]]
+    ;;
+
+  apply)
+    need_sudo
+    if [[ ${HIVE_YES:-} != 1 ]]; then
+      read -r -p "Apply provisioning to $(hostname)? Run 'scripts/hive dryrun' first. Type 'apply' to continue: " ans
+      [[ $ans == apply ]] || { echo "aborted"; exit 1; }
+    fi
+    play apply playbooks/site.yml --diff "$@"
+    echo; echo "Apply: changed $LAST_CHANGED task(s); failures: $LAST_FAILED."
+    [[ $LAST_RC -eq 0 ]]
+    ;;
+
+  verify)
+    need_sudo
+    play verify playbooks/verify.yml "$@"
+    if [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]]; then
+      echo; echo "VERIFY: PASS"
+    else
+      echo; echo "VERIFY: FAIL (changed=$LAST_CHANGED failed=$LAST_FAILED rc=$LAST_RC)"; exit 1
+    fi
+    ;;
+
+  snapshot)
+    need_sudo
+    as_root bash scripts/snapshot-protected.sh $(deployments)
+    ;;
+
+  inspect)
+    need_sudo
+    for u in $(deployments); do
+      out="$LOGDIR/$STAMP-inspect-$u.txt"
+      as_root bash scripts/inspect-host.sh "$u" > "$out" 2>&1
+      echo "wrote ${out#$REPO/}"
+    done
+    ;;
+
+  accept)
+    need_sudo
+    DEPS=$(deployments)
+    declare -a RESULTS=()
+    pass=true
+    record() { RESULTS+=("$(printf '%-4s %s' "$1" "$2")"); [[ $1 == PASS || $1 == INFO ]] || pass=false; }
+
+    play syntax-site playbooks/site.yml --syntax-check
+    play syntax-verify playbooks/verify.yml --syntax-check
+    [[ $LAST_RC -eq 0 ]] && record PASS "A0 playbooks parse" || record FAIL "A0 playbooks parse"
+
+    as_root bash scripts/snapshot-protected.sh $DEPS > "$LOGDIR/$STAMP-snapshot-before.txt"
+    echo "protected-state snapshot (before): logs/$STAMP-snapshot-before.txt"
+
+    play apply-1 playbooks/site.yml --diff
+    if [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 ]]; then
+      record INFO "A1 first apply converged (changed=$LAST_CHANGED; 0 once adopted - first-time changes are listed in logs/$STAMP-apply-1.log)"
+    else
+      record FAIL "A1 first apply (rc=$LAST_RC failed=$LAST_FAILED)"
+    fi
+
+    play apply-2 playbooks/site.yml --diff
+    [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]] \
+      && record PASS "A2 second apply makes no changes (changed=0)" \
+      || record FAIL "A2 second apply (changed=$LAST_CHANGED failed=$LAST_FAILED)"
+
+    play check-3 playbooks/site.yml --check --diff
+    [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]] \
+      && record PASS "A3 dry run reports no pending changes (changed=0)" \
+      || record FAIL "A3 dry run (changed=$LAST_CHANGED failed=$LAST_FAILED)"
+
+    play verify-4 playbooks/verify.yml
+    [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]] \
+      && record PASS "A4 verification passes" \
+      || record FAIL "A4 verification (changed=$LAST_CHANGED failed=$LAST_FAILED)"
+
+    as_root bash scripts/snapshot-protected.sh $DEPS > "$LOGDIR/$STAMP-snapshot-after.txt"
+    if diff -u "$LOGDIR/$STAMP-snapshot-before.txt" "$LOGDIR/$STAMP-snapshot-after.txt" > "$LOGDIR/$STAMP-snapshot.diff"; then
+      record PASS "A5 protected state untouched (users, subids, docker objects, credentials, vault, checkouts, service PIDs)"
+      rm -f "$LOGDIR/$STAMP-snapshot.diff"
+    else
+      record FAIL "A5 protected state changed - see logs/$STAMP-snapshot.diff"
+      cat "$LOGDIR/$STAMP-snapshot.diff"
+    fi
+
+    echo; echo "================ ACCEPTANCE SUMMARY ($STAMP) ================"
+    printf '%s\n' "${RESULTS[@]}" | tee "$LOGDIR/$STAMP-acceptance.txt"
+    if $pass; then echo "RESULT: PASS" | tee -a "$LOGDIR/$STAMP-acceptance.txt"
+    else echo "RESULT: FAIL" | tee -a "$LOGDIR/$STAMP-acceptance.txt"; exit 1; fi
+    ;;
+
+  syncthing-password)
+    dep=${1:?usage: scripts/hive syncthing-password <deployment>}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    if [[ -f $PRIVATE ]] && head -c 14 "$PRIVATE" | grep -q '^\$ANSIBLE_VAULT'; then
+      echo "$PRIVATE is vault-encrypted; use: ansible-vault edit $PRIVATE" >&2
+      echo "and set hive_private.$dep.syncthing_gui_password_hash to a bcrypt hash." >&2; exit 1
+    fi
+    read -r -s -p "New Syncthing admin password for $dep: " p1; echo
+    read -r -s -p "Repeat: " p2; echo
+    [[ $p1 == "$p2" ]] || { echo "passwords differ" >&2; exit 1; }
+    (( ${#p1} >= 12 )) || { echo "use at least 12 characters" >&2; exit 1; }
+    (( $(printf %s "$p1" | wc -c) <= 72 )) || { echo "use at most 72 bytes (bcrypt limit)" >&2; exit 1; }
+    (umask 077; mkdir -p "$(dirname "$PRIVATE")"); chmod 700 "$(dirname "$PRIVATE")"
+    # Password goes to python on stdin only (never argv/env); only the hash is stored.
+    STORE_HASH_PY=$(cat <<'PY'
+import bcrypt, os, sys, yaml
+path, dep = sys.argv[1], sys.argv[2]
+pw = sys.stdin.buffer.read()
+if not 12 <= len(pw) <= 72:
+    sys.exit("refusing: password must be 12-72 bytes (bcrypt limit)")
+h = bcrypt.hashpw(pw, bcrypt.gensalt(10)).decode()
+data = {}
+if os.path.exists(path):
+    with open(path) as f:
+        data = yaml.safe_load(f) or {}
+data.setdefault("hive_private", {}).setdefault(dep, {})["syncthing_gui_password_hash"] = h
+tmp = path + ".tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    f.write("# Private Hive deployment variables. NOT part of hive-infra; never commit.\n")
+    yaml.safe_dump(data, f, default_flow_style=False, sort_keys=True)
+os.replace(tmp, path)
+PY
+)
+    printf '%s' "$p1" | python3 -c "$STORE_HASH_PY" "$PRIVATE" "$dep"
+    unset p1 p2
+    echo "Stored bcrypt hash for $dep in $PRIVATE (mode 0600)."
+    echo "Apply it with: scripts/hive dryrun --tags syncthing && scripts/hive apply --tags syncthing"
+    ;;
+
+  help|-h|--help|*)
+    sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+    ;;
+esac

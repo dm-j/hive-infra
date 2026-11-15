@@ -1,0 +1,9 @@
+hive_deployments: []
+
+# Root of host-owned per-deployment role designations. Root-owned and outside
+# every deployment home, so a deployment (or any worker it launches) can read
+# but never create, modify or delete its sentinel, and Syncthing - which runs
+# as the deployment user over folders inside its home - can never replicate it.
+hive_vault_sentinel_root: /etc/hive/deployments
+hive_vault_sentinel_name: vault-manager
+hive_vault_sentinel_owner: root

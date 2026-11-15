@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+    echo "Usage: manage <username>" >&2
+    exit 2
+fi
+
+user="$1"
+
+if [[ "$user" == "root" ]]; then
+    echo "Refusing to manage root." >&2
+    exit 1
+fi
+
+if ! id -- "$user" &>/dev/null; then
+    echo "Unknown user: $user" >&2
+    exit 1
+fi
+
+exec sudo machinectl shell "${user}@.host" \
+    /usr/bin/tmux new-session -A -s main

@@ -1,0 +1,95 @@
+# Read-only verification of the declared state.
+#
+#   scripts/hive verify
+#
+# The whole play runs in check mode; the only tasks that execute are
+# read-only probes explicitly marked check_mode: false. A clean run reports
+# ok/skipped only - any 'failed' is a deviation, any 'changed' is a bug.
+- name: Verify Hive host baseline
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: true
+  tasks:
+    - name: Base packages present
+      ansible.builtin.package_facts:
+      check_mode: false
+
+    - name: Required packages are installed
+      vars:
+        required: >-
+          {{ ['uidmap', 'slirp4netns', 'fuse-overlayfs', 'dbus-user-session',
+              'systemd-container', 'tmux', 'git', 'unattended-upgrades', 'syncthing',
+              'docker-ce', 'docker-ce-cli', 'containerd.io', 'docker-ce-rootless-extras'] }}
+      ansible.builtin.assert:
+        that: required | difference(ansible_facts.packages.keys() | list) | length == 0
+        fail_msg: "Missing: {{ required | difference(ansible_facts.packages.keys() | list) }}"
+        success_msg: All required packages installed.
+
+    - name: Probe system unit state
+      ansible.builtin.command: systemctl is-enabled {{ item }}
+      loop: [docker.service, docker.socket, sleep.target, suspend.target, hibernate.target,
+             hybrid-sleep.target, suspend-then-hibernate.target, unattended-upgrades.service]
+      register: verify_sys_units
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: System Docker disabled, sleep masked, unattended-upgrades enabled
+      vars:
+        st: "{{ dict(verify_sys_units.results | map(attribute='item') | zip(verify_sys_units.results | map(attribute='stdout'))) }}"
+      ansible.builtin.assert:
+        that:
+          - st['docker.service'] == 'disabled'
+          - st['docker.socket'] == 'disabled'
+          - st['sleep.target'] == 'masked'
+          - st['suspend.target'] == 'masked'
+          - st['hibernate.target'] == 'masked'
+          - st['hybrid-sleep.target'] == 'masked'
+          - st['suspend-then-hibernate.target'] == 'masked'
+          - st['unattended-upgrades.service'] == 'enabled'
+        fail_msg: "Unexpected unit states: {{ st }}"
+        success_msg: "System units as declared: {{ st }}"
+
+    - name: Rootful Docker socket is absent
+      ansible.builtin.stat:
+        path: /run/docker.sock
+      register: verify_rootful_sock
+
+    - name: No rootful Docker daemon socket
+      ansible.builtin.assert:
+        that: not verify_rootful_sock.stat.exists
+        success_msg: /run/docker.sock absent (system daemon not running).
+
+    - name: Managed files match repository copies (check mode diff)
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../roles/hive_base/files/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: manage, dest: /usr/local/bin/manage, mode: "0755" }
+        - { src: docker.sources, dest: /etc/apt/sources.list.d/docker.sources, mode: "0644" }
+        - { src: docker.asc, dest: /etc/apt/keyrings/docker.asc, mode: "0644" }
+        - { src: 90-hive-updates, dest: /etc/apt/apt.conf.d/90-hive-updates, mode: "0644" }
+      register: verify_files
+
+    - name: No drift in managed host files
+      ansible.builtin.assert:
+        that: verify_files.results | selectattr('changed') | list | length == 0
+        fail_msg: "Drift in: {{ verify_files.results | selectattr('changed') | map(attribute='item.dest') | list }}"
+        success_msg: Managed host files match the repository.
+
+- name: Verify Hive deployments
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Verify each deployment
+      ansible.builtin.include_tasks: verify-deployment.yml
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        loop_var: deployment
+        label: "{{ deployment.name }}"

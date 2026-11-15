@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: hive_rootless_docker
+  author: hive-infra
+  description: Per-deployment rootless Docker daemon as a systemd user service
+  license: proprietary
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [trixie]
+dependencies: []

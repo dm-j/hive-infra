@@ -1,0 +1,12 @@
+hive_deployments: []
+
+# Directories inside each deployment home that the platform depends on
+# (systemd user units, XDG data/state for rootless Docker and Syncthing).
+# Modes match the as-built state on hive. Never applied recursively.
+hive_account_home_dirs:
+  - { rel: .config, mode: "0775" }
+  - { rel: .config/systemd, mode: "0775" }
+  - { rel: .config/systemd/user, mode: "0775" }
+  - { rel: .local, mode: "0711" }
+  - { rel: .local/share, mode: "0711" }
+  - { rel: .local/state, mode: "0775" }

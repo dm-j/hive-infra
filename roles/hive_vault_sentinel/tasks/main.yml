@@ -1,0 +1,39 @@
+- name: Vault paths are unique across deployments on this host
+  ansible.builtin.assert:
+    that: >-
+      (hive_deployments | selectattr('vault_path', 'defined') | map(attribute='vault_path') | list | length)
+      == (hive_deployments | selectattr('vault_path', 'defined') | map(attribute='vault_path') | unique | list | length)
+    fail_msg: Two deployments declare the same vault_path; a vault may have only one manager.
+    quiet: true
+
+- name: Sentinel owner is not a deployment account
+  ansible.builtin.assert:
+    that: hive_vault_sentinel_owner not in (hive_deployments | map(attribute='name') | list)
+    fail_msg: The sentinel must not be owned by a deployment user (it would be writable by that deployment's workers).
+    quiet: true
+
+- name: Guard sentinel placement for every deployment (before any change)
+  ansible.builtin.include_tasks: guard.yml
+  loop: "{{ hive_deployments | selectattr('vault_path', 'defined') | list }}"
+  loop_control:
+    loop_var: deployment
+    label: "{{ deployment.name }}"
+
+- name: Sentinel root directories (root-owned)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ hive_vault_sentinel_owner }}"
+    group: "{{ hive_vault_sentinel_owner }}"
+    mode: "0755"
+  loop:
+    - "{{ hive_vault_sentinel_root | dirname }}"
+    - "{{ hive_vault_sentinel_root }}"
+  when: hive_deployments | selectattr('vault_manager', 'defined') | selectattr('vault_manager') | list | length > 0
+
+- name: Manage sentinel per deployment
+  ansible.builtin.include_tasks: deployment.yml
+  loop: "{{ hive_deployments | selectattr('vault_path', 'defined') | list }}"
+  loop_control:
+    loop_var: deployment
+    label: "{{ deployment.name }}"

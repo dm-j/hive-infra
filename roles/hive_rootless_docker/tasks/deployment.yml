@@ -1,0 +1,50 @@
+- name: "{{ deployment.name }} | not a member of the rootful docker group"
+  vars:
+    docker_group: "{{ ansible_facts['getent_group']['docker'] | default(['x', '', ''], true) }}"
+  ansible.builtin.assert:
+    that: deployment.name not in (docker_group[2] | default('', true)).split(',')
+    fail_msg: >-
+      {{ deployment.name }} is in the 'docker' group, which grants root-equivalent
+      access to the system daemon. Remove it manually (gpasswd -d) - this role
+      will not change group membership it did not create.
+    quiet: true
+
+- name: "{{ deployment.name }} | rootless Docker user unit"
+  ansible.builtin.copy:
+    src: docker-rootless.service
+    dest: "{{ deployment.home }}/.config/systemd/user/docker.service"
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0664"
+  register: hive_rootless_docker_unit
+
+- name: "{{ deployment.name }} | reload user systemd after unit change"
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  become_user: "{{ deployment.name }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
+  when: hive_rootless_docker_unit is changed and not ansible_check_mode
+
+- name: "{{ deployment.name }} | rootless Docker enabled and running (no restart)"
+  ansible.builtin.systemd_service:
+    name: docker.service
+    scope: user
+    enabled: true
+    state: started
+  become_user: "{{ deployment.name }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
+  register: hive_rootless_docker_service
+
+- name: "{{ deployment.name }} | restart deliberately NOT performed"
+  ansible.builtin.debug:
+    msg: >-
+      The rootless Docker unit for {{ deployment.name }} changed while the daemon
+      was running. It was NOT restarted (that would stop agent containers).
+      Restart it at a convenient time with:
+      manage {{ deployment.name }}  ->  systemctl --user restart docker
+  when:
+    - hive_rootless_docker_unit is changed
+    - hive_rootless_docker_service is not changed

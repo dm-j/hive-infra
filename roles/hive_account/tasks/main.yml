@@ -1,0 +1,51 @@
+- name: Validate deployment definitions
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z][a-z0-9_-]{0,30}$')
+      - item.name != 'root'
+      - item.uid | int >= 1000
+      - item.gid | int >= 1000
+      - item.home is match('^/')
+      - item.subid_start | int >= 100000
+      - item.subid_count | int >= 65536
+    fail_msg: "Invalid deployment definition: {{ item.name | default('?') }}"
+    quiet: true
+  loop: "{{ hive_deployments }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Subordinate ID ranges do not overlap (desired vs other users)
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import json, sys
+        declared = json.loads(sys.argv[1])
+        problems = []
+        for f in ("/etc/subuid", "/etc/subgid"):
+            ranges = {}
+            for line in open(f):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                u, s, c = line.split(":")
+                ranges[u] = (int(s), int(c))
+            for d in declared:
+                ranges[d["name"]] = (int(d["subid_start"]), int(d["subid_count"]))
+            items = sorted(ranges.items(), key=lambda kv: kv[1][0])
+            for (u1, (s1, c1)), (u2, (s2, c2)) in zip(items, items[1:]):
+                if s1 + c1 > s2:
+                    problems.append(f"{f}: {u1} {s1}+{c1} overlaps {u2} {s2}")
+        if problems:
+            print("\n".join(problems)); sys.exit(1)
+      - "{{ hive_deployments | to_json }}"
+  changed_when: false
+  check_mode: false
+
+- name: Configure each deployment account
+  ansible.builtin.include_tasks: deployment.yml
+  loop: "{{ hive_deployments }}"
+  loop_control:
+    loop_var: deployment
+    label: "{{ deployment.name }}"

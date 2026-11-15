@@ -1,0 +1,24 @@
+- name: Docker CE packages are installed (never upgraded here)
+  ansible.builtin.apt:
+    name: "{{ hive_rootless_docker_packages }}"
+    state: present
+
+- name: System (rootful) Docker is disabled and stopped
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: "{{ hive_rootless_docker_system_units_disabled }}"
+
+- name: Look up the docker group
+  ansible.builtin.getent:
+    database: group
+    key: docker
+    fail_key: false
+
+- name: Configure rootless Docker per deployment
+  ansible.builtin.include_tasks: deployment.yml
+  loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+  loop_control:
+    loop_var: deployment
+    label: "{{ deployment.name }}"

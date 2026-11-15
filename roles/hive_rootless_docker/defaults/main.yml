@@ -1,0 +1,18 @@
+hive_deployments: []
+
+# Docker CE packages from download.docker.com (source configured by hive_base).
+# state=present only: versions are left to unattended-upgrades / the operator.
+hive_rootless_docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-ce-rootless-extras
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# The rootful (system) Docker daemon stays off: every deployment runs its own
+# rootless daemon. containerd.service is left as found (enabled on hive); it is
+# not used by rootless Docker - see docs/as-built.md "Findings".
+hive_rootless_docker_system_units_disabled:
+  - docker.socket
+  - docker.service

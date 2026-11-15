@@ -1,0 +1,26 @@
+# Converge Hive hosts to the declared state.
+#
+#   Dry run:  scripts/hive dryrun     (ansible-playbook --check --diff)
+#   Apply:    scripts/hive apply
+#
+# Never deletes or recreates users, Docker state, credentials, vault contents
+# or source checkouts, and never restarts running user services.
+- name: Hive host baseline
+  hosts: hive_hosts
+  become: true
+  roles:
+    - role: hive_base
+      tags: [base]
+
+- name: Hive deployments
+  hosts: hive_hosts
+  become: true
+  roles:
+    - role: hive_account
+      tags: [account]
+    - role: hive_rootless_docker
+      tags: [docker]
+    - role: hive_syncthing
+      tags: [syncthing]
+    - role: hive_vault_sentinel
+      tags: [sentinel]

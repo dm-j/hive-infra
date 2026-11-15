@@ -1,0 +1,17 @@
+- name: "{{ deployment.name }} | system-wide syncthing@ instance stays disabled (avoid a second instance)"
+  ansible.builtin.systemd_service:
+    name: syncthing@{{ deployment.name }}.service
+    enabled: false
+
+- name: "{{ deployment.name }} | Syncthing user service enabled and running (no restart)"
+  ansible.builtin.systemd_service:
+    name: syncthing.service
+    scope: user
+    enabled: true
+    state: started
+  become_user: "{{ deployment.name }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
+
+- name: "{{ deployment.name }} | authenticated, local-only admin GUI/API"
+  ansible.builtin.include_tasks: gui.yml

@@ -1,0 +1,36 @@
+- name: "{{ deployment.name }} | read /etc/{{ subid_file }}"
+  ansible.builtin.slurp:
+    src: /etc/{{ subid_file }}
+  register: hive_account_subid_raw
+
+- name: "{{ deployment.name }} | existing /etc/{{ subid_file }} entries"
+  ansible.builtin.set_fact:
+    hive_account_subid_existing: >-
+      {{ (hive_account_subid_raw.content | b64decode).splitlines()
+         | select('match', '^' ~ deployment.name ~ ':') | list }}
+    hive_account_subid_wanted: "{{ deployment.name }}:{{ deployment.subid_start }}:{{ deployment.subid_count }}"
+
+# useradd auto-allocates a range when creating a brand-new account. If the
+# account was created in this run, replacing that fresh range is safe.
+- name: "{{ deployment.name }} | refuse to rewrite an established {{ subid_file }} range"
+  ansible.builtin.assert:
+    that: >-
+      hive_account_subid_existing | length == 0
+      or hive_account_subid_existing == [hive_account_subid_wanted]
+      or (ansible_facts['getent_passwd'][deployment.name] is none)
+    fail_msg: >-
+      /etc/{{ subid_file }} has {{ hive_account_subid_existing }} for
+      {{ deployment.name }} but the inventory declares
+      {{ hive_account_subid_wanted }}. Changing an in-use range orphans rootless
+      Docker state, so this is never done automatically.
+    quiet: true
+
+- name: "{{ deployment.name }} | /etc/{{ subid_file }} entry"
+  ansible.builtin.lineinfile:
+    path: /etc/{{ subid_file }}
+    regexp: "^{{ deployment.name }}:"
+    line: "{{ hive_account_subid_wanted }}"
+    owner: root
+    group: root
+    mode: "0644"
+    create: false

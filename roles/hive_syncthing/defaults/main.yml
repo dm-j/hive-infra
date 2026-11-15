@@ -1,0 +1,28 @@
+hive_deployments: []
+
+# Syncthing runs as each deployment's own systemd *user* service
+# (/usr/lib/systemd/user/syncthing.service from the Debian package), not the
+# system template syncthing@<user>.service.
+#
+# Syncthing's config.xml (device IDs, folders, keys) is deployment data and is
+# never templated or rewritten. The only settings this role manages are the
+# admin GUI/API settings, and it changes them live through Syncthing's REST
+# API (files/syncthing_gui.py), without restarting Syncthing:
+#   address                listener: loopback TCP or a Unix socket path
+#   user, password         GUI authentication (bcrypt hash, from private vars)
+#   unixSocketPermissions  socket mode, when the address is a socket
+#   insecureAdminAccess=false, insecureSkipHostcheck=false, authMode=static
+#
+# Per deployment (inventory, non-secret):
+#   syncthing_gui:
+#     address: 127.0.0.1:8384          # or /run/user/<uid>/syncthing-gui.sock
+#     user: <name>
+#     unix_socket_permissions: "0600"  # socket only; default 0600
+#
+# Private, outside the repo (see docs/secrets-and-data.md), set with
+# `scripts/hive syncthing-password <deployment>`:
+#   hive_private:
+#     <deployment>:
+#       syncthing_gui_password_hash: "$2a$10$..."
+hive_private: {}
+hive_syncthing_gui_socket_permissions_default: "0600"

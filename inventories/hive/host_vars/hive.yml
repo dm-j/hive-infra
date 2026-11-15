@@ -1,0 +1,45 @@
+# Desired state for host "hive" (Debian 13). Values were taken from the
+# as-built inspection on 2026-11-13 (see docs/as-built.md). Changing a value
+# here changes the host - review with `scripts/hive dryrun` first.
+#
+# This file holds infrastructure configuration only. It must never contain
+# secrets or private deployment data (credentials, vault notes, Syncthing
+# device IDs/API keys, tokens). See docs/secrets-and-data.md.
+
+# Deployments hosted on this machine. Adoption scope: nanotest only.
+hive_deployments:
+  - name: nanotest
+    uid: 1001
+    gid: 1001
+    home: /home/nanotest
+    shell: /bin/bash
+    groups: [users]
+    # Subordinate ID range for rootless Docker. NEVER change this for an
+    # existing deployment: files in ~/.local/share/docker are owned by IDs in
+    # this range. The roles refuse to rewrite a differing entry.
+    subid_start: 165536
+    subid_count: 65536
+    linger: true
+    rootless_docker: true
+    syncthing: true
+    # Syncthing admin GUI/API: authenticated and reachable only on this host.
+    # The password is NOT here: its bcrypt hash lives in the private vars file
+    # (scripts/hive syncthing-password nanotest). To move to a Unix socket
+    # later, set address to e.g. /run/user/1001/syncthing-gui.sock.
+    syncthing_gui:
+      address: 127.0.0.1:8384
+      user: nanotest
+    # Persistent, deployment-specific paths. Created if missing and kept at
+    # this owner/mode. Ownership is never applied recursively.
+    persistent_paths:
+      - path: /home/nanotest/vault
+        mode: "0775"
+    # Hive is the designated Vault Manager for this deployment's vault
+    # (architecture doc v0.4 section 11.3). The sentinel lives outside the
+    # deployment home and outside every Syncthing folder.
+    vault_manager: true
+    vault_path: /home/nanotest/vault
+    # Source checkouts that belong to the deployment. Verified to exist;
+    # never cloned, pulled, reset or otherwise modified by provisioning.
+    source_checkouts:
+      - /home/nanotest/hive-nanoclaw

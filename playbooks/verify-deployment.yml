@@ -1,0 +1,331 @@
+# Per-deployment verification (included by verify.yml). Read-only.
+- name: "{{ deployment.name }} | account record"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ deployment.name }}"
+  check_mode: false
+
+- name: "{{ deployment.name }} | account identity"
+  vars:
+    pw: "{{ ansible_facts['getent_passwd'][deployment.name] }}"
+  ansible.builtin.assert:
+    that:
+      - pw[1] | int == deployment.uid | int
+      - pw[2] | int == deployment.gid | int
+      - pw[4] == deployment.home
+      - pw[5] == deployment.shell | default('/bin/bash')
+    success_msg: "uid={{ pw[1] }} gid={{ pw[2] }} home={{ pw[4] }} shell={{ pw[5] }}"
+
+- name: "{{ deployment.name }} | probe account state"
+  ansible.builtin.shell: |
+    set -eu
+    echo "groups=$(id -nG {{ deployment.name | quote }} | tr ' ' ',')"
+    echo "subuid=$(grep -c '^{{ deployment.name }}:' /etc/subuid):$(grep '^{{ deployment.name }}:' /etc/subuid || true)"
+    echo "subgid=$(grep -c '^{{ deployment.name }}:' /etc/subgid):$(grep '^{{ deployment.name }}:' /etc/subgid || true)"
+    echo "pwstatus=$(passwd -S {{ deployment.name | quote }} | awk '{print $2}')"
+    echo "linger_file=$(test -e /var/lib/systemd/linger/{{ deployment.name }} && echo yes || echo no)"
+    echo "linger=$(loginctl show-user {{ deployment.name | quote }} -p Linger --value 2>/dev/null || echo unknown)"
+    echo "user_manager=$(systemctl is-active user@{{ deployment.uid }}.service || true)"
+  args:
+    executable: /bin/bash
+  register: verify_acct_raw
+  changed_when: false
+  check_mode: false
+
+- name: "{{ deployment.name }} | account state"
+  vars:
+    a: "{{ dict(verify_acct_raw.stdout_lines | map('split', '=', 1)) }}"
+    want: "{{ deployment.name }}:{{ deployment.subid_start }}:{{ deployment.subid_count }}"
+  ansible.builtin.assert:
+    that:
+      - a.subuid == '1:' ~ want
+      - a.subgid == '1:' ~ want
+      - a.pwstatus == 'L'
+      - "'docker' not in a.groups.split(',')"
+      - (deployment.groups | default([])) | difference(a.groups.split(',')) | length == 0
+      - not (deployment.linger | default(true)) or (a.linger_file == 'yes' and a.linger == 'yes')
+      - a.user_manager == 'active'
+    fail_msg: "Account state deviates: {{ a }}"
+    success_msg: "Account state OK: {{ a }}"
+
+- name: "{{ deployment.name }} | stat owned paths"
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  loop: >-
+    {{ [{'path': deployment.home, 'mode': '0700'}]
+       + (deployment.persistent_paths | default([])) }}
+  loop_control:
+    label: "{{ item.path }}"
+  register: verify_paths
+
+- name: "{{ deployment.name }} | owned paths exist with declared owner and mode"
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists and item.stat.isdir
+      - item.stat.pw_name == (item.item.owner | default(deployment.name))
+      - item.stat.gr_name == (item.item.group | default(deployment.name))
+      - item.stat.mode == item.item.mode
+    fail_msg: "{{ item.item.path }}: {{ item.stat | default({}) | dict2items | selectattr('key', 'in', ['exists','pw_name','gr_name','mode']) | items2dict }}"
+    success_msg: "{{ item.item.path }} {{ item.stat.pw_name }}:{{ item.stat.gr_name }} {{ item.stat.mode }}"
+  loop: "{{ verify_paths.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+
+- name: "{{ deployment.name }} | stat preserved data (existence only, never modified)"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: >-
+    {{ (deployment.source_checkouts | default([]) | map('regex_replace', '$', '/.git') | list)
+       + ([deployment.home ~ '/.local/share/docker'] if deployment.rootless_docker | default(false) else [])
+       + ([deployment.home ~ '/.local/state/syncthing'] if deployment.syncthing | default(false) else []) }}
+  register: verify_preserved
+
+- name: "{{ deployment.name }} | preserved data present and owned by the deployment"
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.pw_name == deployment.name
+    fail_msg: "{{ item.item }} missing or not owned by {{ deployment.name }}"
+    success_msg: "{{ item.item }} present ({{ item.stat.pw_name }})"
+  loop: "{{ verify_preserved.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# ---------------------------------------------------------------- docker
+- name: "{{ deployment.name }} | probe rootless Docker"
+  ansible.builtin.shell: |
+    echo "enabled=$(systemctl --user is-enabled docker.service 2>&1)"
+    echo "active=$(systemctl --user is-active docker.service 2>&1)"
+    docker info --format 'root={{ '{{' }}.DockerRootDir{{ '}}' }}' 2>&1
+    docker info --format 'secopts={{ '{{' }}join .SecurityOptions ","{{ '}}' }}' 2>&1
+    echo "containers=$(docker ps -aq | wc -l)"
+  args:
+    executable: /bin/bash
+  become_user: "{{ deployment.name }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
+    DOCKER_HOST: unix:///run/user/{{ deployment.uid }}/docker.sock
+  register: verify_docker_raw
+  changed_when: false
+  check_mode: false
+  when: deployment.rootless_docker | default(false)
+
+- name: "{{ deployment.name }} | rootless Docker healthy"
+  vars:
+    d: "{{ dict(verify_docker_raw.stdout_lines | select('search', '=') | map('split', '=', 1)) }}"
+  ansible.builtin.assert:
+    that:
+      - d.enabled == 'enabled'
+      - d.active == 'active'
+      - d.root == deployment.home ~ '/.local/share/docker'
+      - "'name=rootless' in d.secopts"
+    fail_msg: "Rootless Docker deviates: {{ verify_docker_raw.stdout_lines }}"
+    success_msg: "Rootless Docker OK: {{ d }}"
+  when: deployment.rootless_docker | default(false)
+
+- name: "{{ deployment.name }} | rootless Docker unit matches repository"
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../roles/hive_rootless_docker/files/docker-rootless.service"
+    dest: "{{ deployment.home }}/.config/systemd/user/docker.service"
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0664"
+  register: verify_docker_unit
+  failed_when: verify_docker_unit is changed
+  when: deployment.rootless_docker | default(false)
+
+# ------------------------------------------------------------- syncthing
+- name: "{{ deployment.name }} | probe Syncthing services"
+  ansible.builtin.shell: |
+    echo "enabled=$(systemctl --user is-enabled syncthing.service 2>&1)"
+    echo "active=$(systemctl --user is-active syncthing.service 2>&1)"
+  args:
+    executable: /bin/bash
+  become_user: "{{ deployment.name }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
+  register: verify_st_raw
+  changed_when: false
+  check_mode: false
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | probe system syncthing@ instance"
+  ansible.builtin.command: systemctl is-enabled syncthing@{{ deployment.name }}.service
+  register: verify_st_sys
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | Syncthing settings (non-secret)"
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "-c"
+      - "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/hive_syncthing/files/syncthing_facts.py') }}"
+      - "{{ deployment.home }}"
+  register: verify_st_cfg
+  changed_when: false
+  check_mode: false
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | Syncthing user service healthy, single instance"
+  vars:
+    s: "{{ dict(verify_st_raw.stdout_lines | map('split', '=', 1)) }}"
+    c: "{{ verify_st_cfg.stdout | from_json }}"
+  ansible.builtin.assert:
+    that:
+      - s.enabled == 'enabled'
+      - s.active == 'active'
+      - verify_st_sys.stdout in ['disabled', '']
+      - c.config_found
+    fail_msg: "Syncthing deviates: {{ s }} system={{ verify_st_sys.stdout }}"
+    success_msg: "Syncthing OK: {{ s }} folders={{ c.folders | map(attribute='path') | list }}"
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | admin GUI configured as declared (config.xml, non-secret fields)"
+  vars:
+    c: "{{ verify_st_cfg.stdout | from_json }}"
+    want: "{{ deployment.syncthing_gui | default({}) }}"
+  ansible.builtin.assert:
+    that:
+      - c.gui_address == want.address | default('<undeclared>')
+      - >-
+        c.gui_address is match('^(127\.0\.0\.1|\[::1\]):[0-9]{1,5}$')
+        or c.gui_address is match('^/')
+      - c.gui_user == want.user | default('<undeclared>')
+      - c.gui_password_set
+      - not c.gui_insecure_admin_access
+      - not c.gui_insecure_skip_hostcheck
+    fail_msg: >-
+      Admin GUI deviates: address={{ c.gui_address }} (want {{ want.address | default('?') }}),
+      user={{ c.gui_user }} (want {{ want.user | default('?') }}), password_set={{ c.gui_password_set }},
+      insecureAdminAccess={{ c.gui_insecure_admin_access }}, insecureSkipHostcheck={{ c.gui_insecure_skip_hostcheck }}
+    success_msg: "Admin GUI: {{ c.gui_address }}, user {{ c.gui_user }}, password set, no insecure overrides"
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | admin password matches the private hash (live API, check only)"
+  ansible.builtin.command:
+    argv: [python3, "-c", "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/hive_syncthing/files/syncthing_gui.py') }}"]
+    stdin: >-
+      {{ {'mode': 'converge', 'check': true, 'home': deployment.home,
+          'address': deployment.syncthing_gui.address, 'user': deployment.syncthing_gui.user,
+          'unix_socket_permissions': deployment.syncthing_gui.unix_socket_permissions | default('0600'),
+          'password_hash': (hive_private[deployment.name] | default({}, true)).syncthing_gui_password_hash | default('')}
+         | to_json }}
+  register: verify_st_gui
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | live admin settings have no pending differences"
+  vars:
+    r: "{{ verify_st_gui.stdout | from_json }}"
+    have_hash: "{{ ((hive_private | default({}))[deployment.name] | default({}, true)).syncthing_gui_password_hash is defined }}"
+  ansible.builtin.assert:
+    that:
+      - have_hash
+      - r.ok
+      - r['keys'] | length == 0
+    fail_msg: >-
+      {{ 'Private vars with the Syncthing password hash were not loaded (scripts/hive loads ~/hive-private/hive.yml).'
+         if not have_hash else ('Live settings differ: ' ~ (r['keys'] | default([]) | join(', ')) ~ ' ' ~ (r.error | default(''))) }}
+    success_msg: Live admin GUI settings, including the password hash, match the declared state.
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | probe anonymous admin access"
+  ansible.builtin.command:
+    argv: [python3, "-c", "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/hive_syncthing/files/syncthing_gui.py') }}"]
+    stdin: "{{ {'mode': 'probe', 'home': deployment.home} | to_json }}"
+  register: verify_st_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | anonymous local clients cannot administer Syncthing"
+  vars:
+    p: "{{ verify_st_probe.stdout | from_json }}"
+  ansible.builtin.assert:
+    that:
+      - p.ok
+      - not p.anonymous_admin_possible
+    fail_msg: "Anonymous admin access possible or probe failed: {{ p }}"
+    success_msg: "Anonymous REST request rejected (HTTP {{ p.anonymous_rest_status }}) on {{ p.address }}"
+  when: deployment.syncthing | default(false)
+
+- name: "{{ deployment.name }} | stat admin socket"
+  ansible.builtin.stat:
+    path: "{{ deployment.syncthing_gui.address }}"
+  register: verify_st_sock
+  when:
+    - deployment.syncthing | default(false)
+    - deployment.syncthing_gui.address is match('^/')
+
+- name: "{{ deployment.name }} | admin socket is private to the deployment"
+  ansible.builtin.assert:
+    that:
+      - verify_st_sock.stat.exists and verify_st_sock.stat.issock
+      - verify_st_sock.stat.pw_name == deployment.name
+      - verify_st_sock.stat.mode[-2:] == '00'
+    fail_msg: "{{ deployment.syncthing_gui.address }}: {{ verify_st_sock.stat | default({}) }}"
+    success_msg: "{{ deployment.syncthing_gui.address }} {{ verify_st_sock.stat.pw_name }} {{ verify_st_sock.stat.mode }}"
+  when:
+    - deployment.syncthing | default(false)
+    - deployment.syncthing_gui.address is match('^/')
+
+# -------------------------------------------------------------- sentinel
+- name: "{{ deployment.name }} | stat sentinel"
+  ansible.builtin.stat:
+    path: "{{ hive_vault_sentinel_root }}/{{ deployment.name }}/vault-manager"
+  register: verify_sentinel
+  when: deployment.vault_path is defined
+
+- name: "{{ deployment.name }} | sentinel presence matches role designation"
+  ansible.builtin.assert:
+    that: >-
+      verify_sentinel.stat.exists == (deployment.vault_manager | default(false))
+    fail_msg: "sentinel exists={{ verify_sentinel.stat.exists }} but vault_manager={{ deployment.vault_manager | default(false) }}"
+    success_msg: "sentinel exists={{ verify_sentinel.stat.exists }} (vault_manager={{ deployment.vault_manager | default(false) }})"
+  when: deployment.vault_path is defined
+
+- name: "{{ deployment.name }} | probe whether the deployment user can alter the sentinel"
+  ansible.builtin.shell: |
+    f={{ hive_vault_sentinel_root }}/{{ deployment.name }}/vault-manager
+    d=$(dirname "$f")
+    test -r "$f" && echo readable=yes || echo readable=no
+    test -w "$f" && echo file_writable=yes || echo file_writable=no
+    test -w "$d" && echo dir_writable=yes || echo dir_writable=no
+  args:
+    executable: /bin/bash
+  become_user: "{{ deployment.name }}"
+  register: verify_sentinel_perm
+  changed_when: false
+  check_mode: false
+  when: deployment.vault_manager | default(false)
+
+- name: "{{ deployment.name }} | sentinel is root-owned, readable, and immutable for the deployment"
+  vars:
+    p: "{{ dict(verify_sentinel_perm.stdout_lines | map('split', '=', 1)) }}"
+    roots: >-
+      {{ [deployment.home, deployment.vault_path]
+         + ((verify_st_cfg.stdout | default('{\"folders\": []}', true) | from_json).folders
+            | map(attribute='path') | list) }}
+  ansible.builtin.assert:
+    that:
+      - verify_sentinel.stat.pw_name == hive_vault_sentinel_owner
+      - verify_sentinel.stat.gr_name == hive_vault_sentinel_owner
+      - verify_sentinel.stat.mode == '0644'
+      - p.readable == 'yes'
+      - p.file_writable == 'no'
+      - p.dir_writable == 'no'
+      # not equal to, nor below, the home, the vault or any Syncthing folder
+      - >-
+        (verify_sentinel.stat.path ~ '/') is not match(
+          '(' ~ (roots | map('regex_replace', '/*$', '/') | map('regex_escape') | join('|')) ~ ')')
+    fail_msg: "Sentinel permissions deviate: {{ p }} owner={{ verify_sentinel.stat.pw_name }} mode={{ verify_sentinel.stat.mode }}"
+    success_msg: "Sentinel OK: root:root 0644, {{ p }}; outside {{ roots }}"
+  when: deployment.vault_manager | default(false)

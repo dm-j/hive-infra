@@ -1,0 +1,184 @@
+"""Converge or probe a Syncthing instance's admin GUI/API settings.
+
+Reads one JSON object on stdin and prints one JSON object on stdout. Never
+prints the API key or password hash, including in error messages.
+
+Input:
+  {"mode": "converge", "home": "/home/x", "check": false,
+   "address": "127.0.0.1:8384" | "/run/user/1001/syncthing-gui.sock",
+   "user": "x", "password_hash": "$2a$10$...",
+   "unix_socket_permissions": "0600"}          # optional, socket only
+
+An address that starts with "/" is a Unix socket path (Syncthing's own
+format; it rejects "unix://" URLs).
+  {"mode": "probe", "home": "/home/x"}
+
+converge: compares the live GUI configuration (GET /rest/config/gui, using
+the API key from config.xml) with the desired settings, and PATCHes only the
+keys that differ unless check is true. Syncthing stores a bcrypt hash
+verbatim, so the plaintext password never passes through provisioning and the
+comparison is exact. GUI changes are applied by Syncthing without a process
+restart.
+
+probe: acts as an anonymous local client. It fetches the GUI page for a CSRF
+token and then calls an authenticated REST endpoint without credentials.
+Status 200 means anyone on the host can administer the instance; 401/403
+means authentication is enforced.
+"""
+import http.client
+import json
+import os
+import socket
+import ssl
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+ENFORCED = {"insecureAdminAccess": False, "insecureSkipHostcheck": False, "authMode": "static"}
+
+
+def is_socket(address):
+    return address.startswith("/")
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._path)
+        self.sock = s
+
+
+def connection(address, tls, timeout=10):
+    if is_socket(address):
+        return UnixHTTPConnection(address, timeout)
+    host, _, port = address.rpartition(":")
+    host = host.strip("[]")
+    if tls:  # loopback only; Syncthing's GUI certificate is self-signed
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return http.client.HTTPSConnection(host, int(port), timeout=timeout, context=ctx)
+    return http.client.HTTPConnection(host, int(port), timeout=timeout)
+
+
+def request(address, tls, method, path, body=None, headers=None):
+    c = connection(address, tls)
+    try:
+        h = {"Host": "localhost" if is_socket(address) else address}
+        h.update(headers or {})
+        data = json.dumps(body).encode() if body is not None else None
+        if data is not None:
+            h["Content-Type"] = "application/json"
+        c.request(method, path, body=data, headers=h)
+        r = c.getresponse()
+        return r.status, r.getheaders(), r.read()
+    finally:
+        c.close()
+
+
+def read_config(home):
+    for p in (os.path.join(home, ".local/state/syncthing/config.xml"),
+              os.path.join(home, ".config/syncthing/config.xml")):
+        if os.path.isfile(p):
+            gui = ET.parse(p).getroot().find("gui")
+            return {"apikey": gui.findtext("apikey") or "",
+                    "address": gui.findtext("address") or "",
+                    "tls": (gui.get("tls") or "false").lower() == "true"}
+    raise RuntimeError("no Syncthing config.xml under %s" % home)
+
+
+def wait_healthy(address, tls, seconds=30):
+    deadline = time.time() + seconds
+    last = None
+    while time.time() < deadline:
+        try:
+            status, _, _ = request(address, tls, "GET", "/rest/noauth/health")
+            if status == 200:
+                return
+            last = "HTTP %d" % status
+        except OSError as e:
+            last = type(e).__name__
+        time.sleep(0.5)
+    raise RuntimeError("Syncthing GUI/API not reachable at %s (%s)" % (address, last))
+
+
+def get_gui(address, tls, key):
+    status, _, body = request(address, tls, "GET", "/rest/config/gui", headers={"X-API-Key": key})
+    if status != 200:
+        raise RuntimeError("GET /rest/config/gui returned HTTP %d" % status)
+    return json.loads(body)
+
+
+def check_unix_path(address):
+    if is_socket(address) and len(address.encode()) > 107:
+        raise RuntimeError("unix socket path must be at most 107 bytes")
+
+
+def converge(a):
+    check_unix_path(a["address"])
+    cfg = read_config(a["home"])
+    cur_addr, tls, key = cfg["address"], cfg["tls"], cfg["apikey"]
+    if not key:
+        raise RuntimeError("config.xml has no API key")
+    wait_healthy(cur_addr, tls)
+    live = get_gui(cur_addr, tls, key)
+
+    desired = dict(ENFORCED, address=a["address"], user=a["user"], password=a["password_hash"])
+    if is_socket(a["address"]) and a.get("unix_socket_permissions"):
+        desired["unixSocketPermissions"] = a["unix_socket_permissions"]
+    keys = sorted(k for k, v in desired.items() if live.get(k) != v)
+    out = {"changed": bool(keys), "keys": keys, "address": a["address"],
+           "previous_address": cur_addr, "check": bool(a.get("check"))}
+    if not keys or a.get("check"):
+        return out
+
+    status, _, body = request(cur_addr, tls, "PATCH", "/rest/config/gui",
+                              body={k: desired[k] for k in keys}, headers={"X-API-Key": key})
+    if status != 200:
+        # Syncthing's error text describes the rejected setting; it does not echo values.
+        raise RuntimeError("PATCH /rest/config/gui (keys %s) returned HTTP %d: %s"
+                           % (keys, status, body.decode(errors="replace").strip()[:200]))
+    wait_healthy(a["address"], tls)  # the listener moves if the address changed
+    after = get_gui(a["address"], tls, key)
+    residual = sorted(k for k, v in desired.items() if after.get(k) != v)
+    if residual:
+        raise RuntimeError("settings not applied by Syncthing: %s" % residual)
+    return out
+
+
+def probe(a):
+    cfg = read_config(a["home"])
+    addr, tls = cfg["address"], cfg["tls"]
+    wait_healthy(addr, tls)
+    status, headers, _ = request(addr, tls, "GET", "/")
+    cookie_name = cookie_val = None
+    for k, v in headers:
+        if k.lower() == "set-cookie" and v.startswith("CSRF-Token-"):
+            cookie_name, _, rest = v.partition("=")
+            cookie_val = rest.split(";", 1)[0]
+    hdrs = {}
+    if cookie_name:
+        hdrs = {"Cookie": "%s=%s" % (cookie_name, cookie_val), "X-" + cookie_name: cookie_val}
+    rest_status, _, _ = request(addr, tls, "GET", "/rest/system/status", headers=hdrs)
+    return {"address": addr, "gui_page_status": status, "csrf_token_issued": bool(cookie_name),
+            "anonymous_rest_status": rest_status,
+            "anonymous_admin_possible": rest_status == 200}
+
+
+def main():
+    try:
+        a = json.load(sys.stdin)
+        out = converge(a) if a.get("mode") == "converge" else probe(a)
+        out["ok"] = True
+    except Exception as e:  # message never contains the API key or hash
+        out = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
+    print(json.dumps(out))
+    sys.exit(0 if out["ok"] else 1)
+
+
+main()

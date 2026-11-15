@@ -1,0 +1,17 @@
+# Run logs, snapshots and inspection output may describe private deployment
+# layout. Never commit them.
+logs/
+inspect*.txt
+*.retry
+.ansible/
+
+# Private deployment data and secrets never live in this repository.
+# If a future role needs a secret, load it from outside the repo, e.g.
+#   ansible-playbook ... -e @~/hive-private/<deployment>.vault.yml
+private/
+*.vault.yml
+*.vault.yaml
+.vault-pass*
+*.pem
+*.key
+.env

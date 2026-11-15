@@ -1,0 +1,21 @@
+- name: Syncthing package is installed (never upgraded here)
+  ansible.builtin.apt:
+    name: syncthing
+    state: present
+
+- name: Admin GUI listeners are unique across deployments
+  vars:
+    addrs: >-
+      {{ hive_deployments | selectattr('syncthing', 'defined') | selectattr('syncthing')
+         | map(attribute='syncthing_gui.address', default='') | list }}
+  ansible.builtin.assert:
+    that: addrs | length == addrs | unique | length
+    fail_msg: "Two deployments declare the same syncthing_gui.address: {{ addrs }}"
+    quiet: true
+
+- name: Configure Syncthing per deployment
+  ansible.builtin.include_tasks: deployment.yml
+  loop: "{{ hive_deployments | selectattr('syncthing', 'defined') | selectattr('syncthing') | list }}"
+  loop_control:
+    loop_var: deployment
+    label: "{{ deployment.name }}"
