@@ -86,6 +86,9 @@
   become: true
   check_mode: true
   gather_facts: true
+  vars_files:
+    # Single source of truth for the pinned Node.js version and path.
+    - ../roles/hive_node/defaults/main.yml
   tasks:
     - name: Pinned Node.js reports the declared version
       ansible.builtin.command: "{{ hive_node_root }}/current/bin/node --version"

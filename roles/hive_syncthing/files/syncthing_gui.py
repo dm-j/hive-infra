@@ -149,7 +149,7 @@ def converge(a):
     keys = sorted(k for k, v in desired.items() if live.get(k) != v)
     port = a.get("sync_port")
     want_listen = listen_addresses(int(port)) if port else None
-    listen_changed = bool(want_listen) and get_options(cur_addr, tls, key).get("listenAddress") != want_listen
+    listen_changed = bool(want_listen) and get_options(cur_addr, tls, key).get("listenAddresses") != want_listen
     out = {"changed": bool(keys) or listen_changed,
            "keys": keys + (["listenAddress"] if listen_changed else []),
            "address": a["address"], "previous_address": cur_addr, "check": bool(a.get("check"))}
@@ -160,7 +160,7 @@ def converge(a):
     # address itself, which may move the GUI listener.
     if listen_changed:
         status, _, body = request(cur_addr, tls, "PATCH", "/rest/config/options",
-                                  body={"listenAddress": want_listen}, headers={"X-API-Key": key})
+                                  body={"listenAddresses": want_listen}, headers={"X-API-Key": key})
         if status != 200:
             raise RuntimeError("PATCH /rest/config/options returned HTTP %d: %s"
                                % (status, body.decode(errors="replace").strip()[:200]))
@@ -174,7 +174,7 @@ def converge(a):
     wait_healthy(a["address"], tls)  # the listener moves if the address changed
     after = get_gui(a["address"], tls, key)
     residual = sorted(k for k, v in desired.items() if after.get(k) != v)
-    if want_listen and get_options(a["address"], tls, key).get("listenAddress") != want_listen:
+    if want_listen and get_options(a["address"], tls, key).get("listenAddresses") != want_listen:
         residual.append("listenAddress")
     if residual:
         raise RuntimeError("settings not applied by Syncthing: %s" % residual)
