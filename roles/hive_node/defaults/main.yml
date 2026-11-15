@@ -1,0 +1,17 @@
+# Pinned, official Node.js (nodejs.org) shared by Hive host services
+# (PrefixRouter, host tooling) and available to tenant tooling. Installed
+# root-owned under /opt/hive/node/<version>; /opt/hive/node/current points at it.
+# Not installed from apt: Debian 13 ships Node 20, older than PrefixRouter and
+# NanoClaw require (22+).
+#
+# To upgrade: change the version and both checksums (from
+# https://nodejs.org/dist/v<version>/SHASUMS256.txt), then dry-run and apply.
+# Older versions stay on disk until removed by hand; services follow `current`.
+hive_node_version: "24.22.3"   # "Krypton" LTS line
+hive_node_sha256:
+  x64: 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+  arm64: 6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
+hive_node_arch_map:
+  x86_64: x64
+  aarch64: arm64
+hive_node_root: /opt/hive/node

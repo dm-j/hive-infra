@@ -47,3 +47,19 @@ hive_deployments:
     # never cloned, pulled, reset or otherwise modified by provisioning.
     source_checkouts:
       - /home/nanotest/hive-nanoclaw
+
+# Unprivileged accounts for host-level platform services (not tenants):
+# PrefixRouter and the host OneCLI run here. No Syncthing, no vault.
+hive_host_users:
+  - name: hive-host
+    uid: 1100
+    gid: 1100
+    home: /home/hive-host
+    shell: /bin/bash
+    groups: [users]
+    # Next free range after nanotest (165536 + 65536); reserved in case the
+    # host OneCLI needs rootless Docker. Never change once in use.
+    subid_start: 231072
+    subid_count: 65536
+    linger: true
+    persistent_paths: []

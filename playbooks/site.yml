@@ -11,6 +11,8 @@
   roles:
     - role: hive_base
       tags: [base]
+    - role: hive_node
+      tags: [node]
 
 - name: Hive deployments
   hosts: hive_hosts

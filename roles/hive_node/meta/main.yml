@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: Pinned official Node.js, root-owned, shared by host services
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

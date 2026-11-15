@@ -81,6 +81,62 @@
         fail_msg: "Drift in: {{ verify_files.results | selectattr('changed') | map(attribute='item.dest') | list }}"
         success_msg: Managed host files match the repository.
 
+- name: Verify host services substrate
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: true
+  tasks:
+    - name: Pinned Node.js reports the declared version
+      ansible.builtin.command: "{{ hive_node_root }}/current/bin/node --version"
+      register: verify_node
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Node.js is the pinned version
+      ansible.builtin.assert:
+        that: verify_node.stdout == 'v' ~ hive_node_version
+        fail_msg: "Node.js reports '{{ verify_node.stdout }}', expected v{{ hive_node_version }}."
+        success_msg: "Node.js {{ verify_node.stdout }} (pinned)."
+
+    - name: Node.js tree is root-owned and not writable by others
+      ansible.builtin.stat:
+        path: "{{ hive_node_root }}/current/bin/node"
+        follow: true
+      register: verify_node_stat
+
+    - name: Node.js binary ownership and mode
+      ansible.builtin.assert:
+        that:
+          - verify_node_stat.stat.pw_name == 'root'
+          - verify_node_stat.stat.mode[-2:] in ['55', '44', '45', '54']
+        fail_msg: "Node.js binary is {{ verify_node_stat.stat.pw_name }} mode {{ verify_node_stat.stat.mode }}."
+        success_msg: Node.js binary is root-owned and not group/other-writable.
+
+    - name: Look up host service users
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ item.name }}"
+      loop: "{{ hive_host_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Host service users match the inventory and are not deployments
+      vars:
+        pw: "{{ ansible_facts['getent_passwd'][item.name] }}"
+      ansible.builtin.assert:
+        that:
+          - pw[1] | int == item.uid | int
+          - pw[2] | int == item.gid | int
+          - pw[4] == item.home
+          - item.name not in (hive_deployments | map(attribute='name') | list)
+        fail_msg: "Host service user {{ item.name }} deviates from the inventory."
+        success_msg: "{{ item.name }} uid={{ pw[1] }} home={{ pw[4] }}"
+      loop: "{{ hive_host_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+
 - name: Verify Hive deployments
   hosts: hive_hosts
   become: true

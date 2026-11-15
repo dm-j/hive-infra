@@ -12,9 +12,10 @@ only provides the host substrate each deployment runs on.
 | Role | Manages |
 |---|---|
 | `hive_base` | Docker CE apt source and key, base packages (install only), unattended-upgrades policy, masked sleep targets, `/usr/local/bin/manage` |
-| `hive_account` | Deployment group and user (locked password), subordinate UID/GID range, systemd lingering, home and platform directory ownership, deployment-specific persistent paths |
+| `hive_account` | Deployment and host-service (`hive-host`) groups and users (locked password), subordinate UID/GID range, systemd lingering, home and platform directory ownership, deployment-specific persistent paths |
 | `hive_rootless_docker` | Docker CE packages, system (rootful) Docker kept disabled, per-deployment rootless `docker.service` user unit enabled and running |
 | `hive_syncthing` | Syncthing package, per-deployment Syncthing user service enabled and running, no duplicate `syncthing@` instance, **authenticated admin GUI/API** on loopback TCP or a private Unix socket (set live through the REST API, password hash from private vars) |
+| `hive_node` | Pinned official Node.js (root-owned, `/opt/hive/node`); see docs/host-services.md |
 | `hive_vault_sentinel` | Host-owned, unsynchronized Vault Manager sentinel at `/etc/hive/deployments/<deployment>/vault-manager` |
 
 Desired state is in `inventories/hive/host_vars/hive.yml` (deployments) and

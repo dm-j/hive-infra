@@ -17,6 +17,9 @@ document is newer and governs.
 | 2026-11-15 | Each deployment declares a fixed Syncthing sync port, counting up from 23400 (TCP and QUIC) | Below the ephemeral range (32768+) so outgoing connections never take it, clear of the default 22000, and deterministic so peers and firewalls can be configured |
 | 2026-11-15 | The host provisions a **PrefixRouter** (inference proxy, records usage) and a **host OneCLI** that holds the *operator's* inference-provider secrets for it | Platform-funded inference is controlled and accounted at host scope (architecture v0.5 sections 3, 10, 11) |
 | 2026-11-15 | Each agent deployment has its own **tenant OneCLI** holding *that agent's* secrets, configured by the agent's owner. It does **not** handle inference | Platform inference credentials and tenant external-service credentials never share a store (v0.5 design rule 7) |
+| 2026-11-15 | Host services run as the unprivileged user `hive-host` (uid/gid 1100), declared in `hive_host_users`, separate from deployments | v0.5 section 3.2: host service identity must differ from tenant accounts |
+| 2026-11-15 | Node.js is the official tarball pinned by version and SHA-256, root-owned under `/opt/hive/node` (currently v24.22.3, "Krypton" LTS) | Debian 13 ships Node 20 but PrefixRouter and NanoClaw need 22+; a pin is reproducible and works on x64 and arm64 |
+| 2026-11-15 | Hive-specific PrefixRouter changes live on branch `hive` of `dm-j/PrefixRouter`; provisioning pins a commit of it | Keeps `main` unaffected; see host-services.md |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage

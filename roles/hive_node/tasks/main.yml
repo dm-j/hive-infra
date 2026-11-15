@@ -1,0 +1,66 @@
+- name: Supported CPU architecture
+  ansible.builtin.assert:
+    that: ansible_facts['architecture'] in hive_node_arch_map
+    fail_msg: "No pinned Node.js build for architecture {{ ansible_facts['architecture'] }}."
+    quiet: true
+
+- name: Node.js install directories (root-owned)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_node_root | dirname }}"
+    - "{{ hive_node_root }}"
+    - "{{ hive_node_root }}/downloads"
+
+- name: Look for the download directory and archive (absent on a first dry run)
+  vars:
+    arch: "{{ hive_node_arch_map[ansible_facts['architecture']] }}"
+  ansible.builtin.stat:
+    path: "{{ hive_node_root }}/downloads/node-v{{ hive_node_version }}-linux-{{ arch }}.tar.xz"
+  register: hive_node_archive
+
+- name: Look for the download directory
+  ansible.builtin.stat:
+    path: "{{ hive_node_root }}/downloads"
+  register: hive_node_downloads
+
+- name: Node.js release archive (checksum-verified)
+  vars:
+    arch: "{{ hive_node_arch_map[ansible_facts['architecture']] }}"
+  ansible.builtin.get_url:
+    url: "https://nodejs.org/dist/v{{ hive_node_version }}/node-v{{ hive_node_version }}-linux-{{ arch }}.tar.xz"
+    dest: "{{ hive_node_root }}/downloads/node-v{{ hive_node_version }}-linux-{{ arch }}.tar.xz"
+    checksum: "sha256:{{ hive_node_sha256[arch] }}"
+    owner: root
+    group: root
+    mode: "0644"
+  # A dry run cannot download into a directory that does not exist yet.
+  when: not ansible_check_mode or hive_node_downloads.stat.exists
+
+- name: Node.js unpacked (root-owned)
+  vars:
+    arch: "{{ hive_node_arch_map[ansible_facts['architecture']] }}"
+  ansible.builtin.unarchive:
+    src: "{{ hive_node_root }}/downloads/node-v{{ hive_node_version }}-linux-{{ arch }}.tar.xz"
+    dest: "{{ hive_node_root }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ hive_node_root }}/node-v{{ hive_node_version }}-linux-{{ arch }}/bin/node"
+  when: not ansible_check_mode or hive_node_archive.stat.exists
+
+- name: Symlink current points at the pinned version
+  vars:
+    arch: "{{ hive_node_arch_map[ansible_facts['architecture']] }}"
+  ansible.builtin.file:
+    src: "{{ hive_node_root }}/node-v{{ hive_node_version }}-linux-{{ arch }}"
+    dest: "{{ hive_node_root }}/current"
+    state: link
+    owner: root
+    group: root
+    # In a dry run the unpacked tree does not exist yet, so the link target is not checked.
+    force: "{{ ansible_check_mode }}"

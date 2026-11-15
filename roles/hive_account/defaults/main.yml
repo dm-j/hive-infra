@@ -1,5 +1,11 @@
 hive_deployments: []
 
+# Unprivileged accounts that run host-level platform services (PrefixRouter,
+# host OneCLI), separate from every tenant deployment. Same fields as a
+# deployment (name, uid, gid, home, shell, groups, subid_start, subid_count,
+# linger, persistent_paths); they get the same safety guards.
+hive_host_users: []
+
 # Directories inside each deployment home that the platform depends on
 # (systemd user units, XDG data/state for rootless Docker and Syncthing).
 # Modes match the as-built state on hive. Never applied recursively.

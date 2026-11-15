@@ -1,4 +1,17 @@
-- name: Validate deployment definitions
+- name: All managed accounts (deployments and host service users)
+  ansible.builtin.set_fact:
+    hive_account_all: "{{ hive_deployments + hive_host_users }}"
+
+- name: Account names, UIDs and GIDs are unique
+  ansible.builtin.assert:
+    that:
+      - hive_account_all | map(attribute='name') | list | length == hive_account_all | map(attribute='name') | unique | list | length
+      - hive_account_all | map(attribute='uid') | list | length == hive_account_all | map(attribute='uid') | unique | list | length
+      - hive_account_all | map(attribute='gid') | list | length == hive_account_all | map(attribute='gid') | unique | list | length
+    fail_msg: Two accounts declare the same name, UID or GID.
+    quiet: true
+
+- name: Validate account definitions
   ansible.builtin.assert:
     that:
       - item.name is match('^[a-z][a-z0-9_-]{0,30}$')
@@ -10,7 +23,7 @@
       - item.subid_count | int >= 65536
     fail_msg: "Invalid deployment definition: {{ item.name | default('?') }}"
     quiet: true
-  loop: "{{ hive_deployments }}"
+  loop: "{{ hive_account_all }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -39,13 +52,13 @@
                     problems.append(f"{f}: {u1} {s1}+{c1} overlaps {u2} {s2}")
         if problems:
             print("\n".join(problems)); sys.exit(1)
-      - "{{ hive_deployments | to_json }}"
+      - "{{ hive_account_all | to_json }}"
   changed_when: false
   check_mode: false
 
-- name: Configure each deployment account
+- name: Configure each account
   ansible.builtin.include_tasks: deployment.yml
-  loop: "{{ hive_deployments }}"
+  loop: "{{ hive_account_all }}"
   loop_control:
     loop_var: deployment
     label: "{{ deployment.name }}"
