@@ -1,24 +1,16 @@
-# Host OneCLI: the credential vault and TLS-intercepting gateway that holds the
-# OPERATOR's inference-provider secrets for PrefixRouter. It is not a tenant's
-# OneCLI. Runs as a Docker Compose project under the host service user's own
-# rootless Docker, managed as that user's systemd service `onecli`.
-# Design and findings: docs/host-services.md.
+# OneCLI: the credential vault and TLS-intercepting gateway that holds a user's
+# provider keys and other secrets. Users fund their own inference, so there is one
+# stack per account (hive_inference_stacks): the user's own OneCLI in their own
+# rootless Docker, managed as that account's systemd user service `onecli`.
+# Design: docs/host-services.md.
 #
 # Pinned to the version NanoClaw's /add-onecli skill sanctions (gateway 1.45.0).
 # Images are pinned by digest (multi-architecture index digests, resolved
 # 2026-11-15 with `docker buildx imagetools inspect`); to move versions change
 # the tag AND the digest, dry-run, apply.
-hive_onecli_user: hive-host
 hive_onecli_version: "1.45.0"
 hive_onecli_image: ghcr.io/onecli/onecli:1.45.0@sha256:d0177458b1f9ecece4abbe9abb6c5f925475357c1734f50a675d83a2ef9c8687
 hive_onecli_postgres_image: postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
-
-# Published on 127.0.0.1 only. These ports must also be listed in
-# hive_loopback_guards_extra (restricted to the owner), or the role refuses to
-# deploy: local accounts share loopback, and in v1.45.0's default local mode the
-# dashboard has no login.
-hive_onecli_dashboard_port: 10254
-hive_onecli_gateway_port: 10255
 
 hive_onecli_dir_name: .onecli
 hive_onecli_project: onecli

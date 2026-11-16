@@ -1,0 +1,143 @@
+# Read-only verification of one inference stack (loop variable: stack).
+# Included once per entry of hive_inference_stacks from verify.yml.
+- name: "{{ stack.account }} | stack facts"
+  ansible.builtin.set_fact:
+    vs_acct: "{{ (hive_deployments + hive_host_users) | selectattr('name', 'equalto', stack.account) | list | first }}"
+    vs_user: "{{ stack.account }}"
+    vs_dash: "{{ stack.onecli_dashboard_port | int }}"
+    vs_gate: "{{ stack.onecli_gateway_port | int }}"
+    vs_port: "{{ stack.prefixrouter_port | int }}"
+    vs_auth: "{{ stack.prefixrouter_auth | default('off') }}"
+
+- name: "{{ stack.account }} | OneCLI service and containers"
+  ansible.builtin.shell: |
+    set -o pipefail
+    export XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }} DOCKER_HOST=unix:///run/user/{{ vs_acct.uid }}/docker.sock
+    echo "unit=$(systemctl --user is-active onecli.service)"
+    {% raw %}docker inspect --format 'container={{.Name}} state={{.State.Status}} health={{.State.Health.Status}}' onecli onecli-postgres-1{% endraw %}
+  args:
+    executable: /bin/bash
+  become_user: "{{ vs_user }}"
+  register: vs_onecli
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ stack.account }} | OneCLI is running and healthy"
+  ansible.builtin.assert:
+    that:
+      - "'unit=active' in vs_onecli.stdout"
+      - "'container=/onecli state=running health=healthy' in vs_onecli.stdout"
+      - "'container=/onecli-postgres-1 state=running health=healthy' in vs_onecli.stdout"
+    fail_msg: "OneCLI for {{ stack.account }} is not healthy: {{ vs_onecli.stdout }} {{ vs_onecli.stderr }}"
+    success_msg: "{{ stack.account }}: OneCLI service active; application and database containers healthy."
+
+- name: "{{ stack.account }} | OneCLI files, secrets and exposure"
+  ansible.builtin.shell: |
+    d={{ vs_acct.home }}/{{ hive_onecli_dir_name }}
+    echo "env=$(stat -c '%U:%G %a' $d/.env)"
+    echo "compose=$(stat -c '%U:%G %a' $d/docker-compose.yml)"
+    echo "digests=$(grep -cE '^[[:space:]]+image: .+@sha256:[0-9a-f]{64}$' $d/docker-compose.yml)"
+    echo "latest=$(grep -c ':latest' $d/docker-compose.yml)"
+    echo "dbports=$(grep -c '5432:5432' $d/docker-compose.yml)"
+    echo "bound=$(ss -ltn | grep -cE '127\.0\.0\.1:({{ vs_dash }}|{{ vs_gate }}) ')"
+    echo "exposed=$(ss -ltn | grep -E ':({{ vs_dash }}|{{ vs_gate }}) ' | grep -vc '127\.0\.0\.1:')"
+  register: vs_files
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ stack.account }} | OneCLI secrets private, images pinned, database unpublished, ports loopback-only"
+  vars:
+    o: "{{ vs_files.stdout }}"
+  ansible.builtin.assert:
+    that:
+      - "'env=' ~ vs_user ~ ':' ~ vs_user ~ ' 600' in o"
+      - "'compose=' ~ vs_user ~ ':' ~ vs_user ~ ' 600' in o"
+      - "'digests=2' in o"
+      - "'latest=0' in o"
+      - "'dbports=0' in o"
+      - "'bound=2' in o"
+      - "'exposed=0' in o"
+    fail_msg: "OneCLI hardening for {{ stack.account }} deviates: {{ o }}"
+    success_msg: "{{ stack.account }}: OneCLI hardening as declared."
+
+- name: "{{ stack.account }} | Dashboard answers for the account"
+  ansible.builtin.command:
+    argv: [runuser, -u, "{{ vs_user }}", --, python3, -I, -c,
+           "import urllib.request as u; print(u.urlopen('http://127.0.0.1:{{ vs_dash }}/', timeout=10).status)"]
+  register: vs_http
+  changed_when: false
+  failed_when: vs_http.stdout != '200'
+  check_mode: false
+
+- name: "{{ stack.account }} | PrefixRouter state"
+  ansible.builtin.shell: |
+    h={{ vs_acct.home }}; d=$h/{{ hive_prefixrouter_data_dir_name | default('prefixrouter-data') }}
+    echo "data=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+    echo "ledger=$(stat -c '%U %a' $d/ledger 2>/dev/null || echo missing)"
+    echo "proxyenv=$(stat -c '%U %a %s' $h/prefixrouter-proxy.env 2>/dev/null || echo missing)"
+    echo "ca=$(head -c 27 $d/onecli-ca.pem 2>/dev/null || echo missing)"
+    echo "config=$(python3 -I -c "
+    import json
+    c = json.load(open('$d/config.json'))
+    t = open('$d/config.json').read()
+    i = c['ledger'].get('identity', {})
+    print(c['auth']['mode'], c['host'], c['port'], i.get('tenantId'), i.get('deploymentId'), 'apikeys=%d' % t.lower().count('apikey'))
+    " 2>/dev/null || echo missing)"
+    export XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }}
+    echo "unit=$(runuser -u {{ vs_user }} -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR \
+      systemctl --user is-active prefixrouter.service 2>&1)"
+    echo "listen=$(ss -ltn | grep -E ':{{ vs_port }} ' | awk '{print $4}' | tr '\n' ',')"
+    echo "owner_status=$(runuser -u {{ vs_user }} -- python3 -I -c "
+    import urllib.request as u, urllib.error as e
+    try: print(u.urlopen('http://127.0.0.1:{{ vs_port }}/', timeout=5).status)
+    except e.HTTPError as x: print(x.code)
+    except Exception: print('down')
+    ")"
+  args:
+    executable: /bin/bash
+  register: vs_pr
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ stack.account }} | PrefixRouter files and configuration are as declared"
+  vars:
+    o: "{{ vs_pr.stdout }}"
+    ident: "{{ stack.tenant_id | default(stack.account) }} {{ stack.deployment_id | default(stack.account) }}"
+  ansible.builtin.assert:
+    that:
+      - "'data=' ~ vs_user ~ ' 700' in o"
+      - "'ledger=' ~ vs_user ~ ' 750' in o"
+      - "'proxyenv=' ~ vs_user ~ ' 600 ' in o"
+      - "'ca=-----BEGIN CERTIFICATE-----' in o"
+      - "'config=' ~ vs_auth ~ ' 127.0.0.1 ' ~ vs_port ~ ' ' ~ ident ~ ' apikeys=0' in o"
+    fail_msg: "PrefixRouter for {{ stack.account }} deviates from the declared state: {{ o }}"
+    success_msg: "{{ stack.account }}: PrefixRouter files, auth ({{ vs_auth }}), loopback bind, ledger identity and absence of provider keys as declared."
+
+- name: "PENDING: {{ stack.account }}'s OneCLI proxy credential is not provided"
+  ansible.builtin.debug:
+    msg: "PENDING: {{ stack.account }}: configure OneCLI, then run scripts/hive prefixrouter-proxy {{ stack.account }}"
+  when: "'proxyenv=' ~ vs_user ~ ' 600 0' in vs_pr.stdout"
+
+- name: "{{ stack.account }} | Without the proxy credential PrefixRouter must NOT be running (it would bypass OneCLI)"
+  vars:
+    listening: "{{ vs_pr.stdout | regex_findall('listen=([^\\n]*)') | first | default('') }}"
+  ansible.builtin.assert:
+    that:
+      - "'unit=active' not in vs_pr.stdout"
+      - listening == ''
+    fail_msg: "PrefixRouter for {{ stack.account }} is running without the OneCLI proxy credential: {{ vs_pr.stdout }}"
+    success_msg: "{{ stack.account }}: PrefixRouter is stopped until the proxy credential is provided (fail-closed)."
+  when: "'proxyenv=' ~ vs_user ~ ' 600 0' in vs_pr.stdout"
+
+- name: "{{ stack.account }} | When running, PrefixRouter is on loopback only and answers its owner as configured"
+  ansible.builtin.assert:
+    that:
+      - "'unit=active' in vs_pr.stdout"
+      - "'listen=127.0.0.1:' ~ vs_port ~ ',' in vs_pr.stdout"
+      - "'owner_status=' ~ ('401' if vs_auth == 'token' else '200') in vs_pr.stdout"
+    fail_msg: "PrefixRouter running state for {{ stack.account }} deviates: {{ vs_pr.stdout }}"
+    success_msg: "{{ stack.account }}: PrefixRouter active, loopback only, answering as configured."
+  when: "'proxyenv=' ~ vs_user ~ ' 600 0' not in vs_pr.stdout"

@@ -1,0 +1,7 @@
+# PrefixRouter's code, installed ONCE per host, root-owned, under
+# /opt/hive/prefixrouter/<commit12>. Every deployment's PrefixRouter runs from it
+# with its own configuration and data in its own account, so users never need
+# access to the (private) repository: only the host service user's read-only
+# deploy key does. Branch `hive` of the repository; pin a COMMIT (a tag can move).
+hive_prefixrouter_code_user: hive-host
+hive_prefixrouter_repo: git@github.com:dm-j/PrefixRouter.git

@@ -185,16 +185,20 @@ them. Before the guard, any local account could reach `nanotest`'s Syncthing
 admin port; afterwards only root, the operator and `nanotest` can (the
 verification proves it with real connections as a blocked and an allowed user).
 
-## 8d. Host OneCLI
+## 8d. Inference stacks (OneCLI and PrefixRouter, one per account)
 
-Added 15 November 2026 (v1.45.0, under `hive-host`, behind the loopback guard).
-Apply order matters and is enforced: the guard rules for OneCLI's ports are
-applied before OneCLI starts, and the role refuses to deploy without them. First
-start pulls the images (a few minutes). Afterwards, as the operator: open the
-dashboard through an SSH tunnel, create the `prefixrouter` agent and enter the
-provider keys yourself; then back up
-`~hive-host/.onecli/.env` (it holds the encryption key). See
-`host-services.md`.
+Added 15 November 2026, reworked the same day once it was decided that users fund
+their own inference: each deployment account gets its own OneCLI (v1.45.0) and
+PrefixRouter, declared in `hive_inference_stacks`. PrefixRouter's code is installed
+once, root-owned and pinned, from a private repository using a read-only deploy
+key generated on the host. Apply order is enforced: the loopback guard rules for a
+stack's ports are loaded before its OneCLI starts (the role checks the *loaded*
+rules). The first start pulls the images (a few minutes; a stalled pull can exceed
+the unit's start timeout, in which case re-run the apply). Afterwards, as the
+user: open the account's dashboard through an SSH tunnel, create a `prefixrouter`
+agent and enter their own provider keys, then run
+`scripts/hive prefixrouter-proxy <account>`. Back up
+`~<account>/.onecli/.env` (it holds the encryption key). See `host-services.md`.
 
 ## 9. Troubleshooting
 

@@ -1,9 +1,0 @@
-- name: Restart PrefixRouter
-  ansible.builtin.systemd_service:
-    name: prefixrouter.service
-    scope: user
-    state: restarted
-  become_user: "{{ hive_prefixrouter_user }}"
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
-  when: not ansible_check_mode and hive_prefixrouter_proxy_provided | default(false)

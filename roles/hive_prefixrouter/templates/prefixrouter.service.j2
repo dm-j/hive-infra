@@ -9,10 +9,10 @@ ConditionFileNotEmpty=%h/{{ hive_prefixrouter_proxy_env_name }}
 
 [Service]
 Type=simple
-WorkingDirectory=%h/{{ hive_prefixrouter_code_dir_name }}
+WorkingDirectory={{ hive_prefixrouter_code_dir }}
 EnvironmentFile=%h/{{ hive_prefixrouter_data_dir_name }}/env
 EnvironmentFile=%h/{{ hive_prefixrouter_proxy_env_name }}
-ExecStart=/opt/hive/node/current/bin/node --use-env-proxy %h/{{ hive_prefixrouter_code_dir_name }}/cli.js serve
+ExecStart=/opt/hive/node/current/bin/node --use-env-proxy {{ hive_prefixrouter_code_dir }}/cli.js serve
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

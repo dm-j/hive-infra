@@ -1,8 +1,13 @@
 {{ {
   'port': hive_prefixrouter_port | int,
   'host': hive_prefixrouter_bind,
-  'auth': {'mode': 'token', 'tokensFile': hive_prefixrouter_data_dir ~ '/tokens.json'},
-  'ledger': {'dir': hive_prefixrouter_data_dir ~ '/ledger', 'hostId': hive_prefixrouter_host_id, 'segmentMinutes': hive_prefixrouter_ledger_segment_minutes | int},
+  'auth': hive_prefixrouter_auth,
+  'ledger': {
+    'dir': hive_prefixrouter_data_dir ~ '/ledger',
+    'hostId': hive_prefixrouter_host_id,
+    'segmentMinutes': hive_prefixrouter_ledger_segment_minutes | int,
+    'identity': {'tenantId': hive_prefixrouter_tenant_id, 'deploymentId': hive_prefixrouter_deployment_id}
+  },
   'endpoints': hive_prefixrouter_endpoints,
   'rules': hive_prefixrouter_rules
 } | to_nice_json }}

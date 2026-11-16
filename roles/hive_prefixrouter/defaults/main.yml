@@ -1,26 +1,12 @@
-# PrefixRouter: the host's inference proxy. Runs as the host service user's
-# systemd user service, pinned to one commit of branch `hive` of the (private)
-# repository, fetched with a read-only deploy key generated on the host.
-# Provider keys are NOT here or in its config: it goes out through the host
-# OneCLI gateway, which injects them. Design: docs/host-services.md.
-hive_prefixrouter_user: hive-host
-hive_prefixrouter_repo: git@github.com:dm-j/PrefixRouter.git
-# Pin a COMMIT (a tag can move). The tag is for humans.
-hive_prefixrouter_commit: 91c65b60afe4343b9c27f1d75cfacddcd061e594
-hive_prefixrouter_tag: hive-v0.2.0
-
-# Listen address and port. Loopback: tenant gateways on this host reach it
-# here; every request needs a deployment token (auth mode "token").
+# PrefixRouter per inference stack: one per account that runs agents. Users fund
+# their own inference, so each runs its own router, in its own account, going out
+# through that account's own OneCLI (keys are the user's). The code is the one
+# root-owned, pinned copy installed by hive_prefixrouter_code.
 hive_prefixrouter_bind: 127.0.0.1
-hive_prefixrouter_port: 8787
 hive_prefixrouter_host_id: "{{ inventory_hostname }}"
 hive_prefixrouter_ledger_segment_minutes: 60
 
-# OneCLI gateway (proxy) and dashboard ports, from hive_onecli.
-hive_prefixrouter_onecli_dashboard_port: 10254
-hive_prefixrouter_onecli_gateway_port: 10255
-
-# Routing. No keys: the OneCLI gateway injects provider credentials.
+# Routing. No keys: this account's OneCLI gateway injects the user's credentials.
 hive_prefixrouter_endpoints:
   anthropic:
     target: https://api.anthropic.com
@@ -35,5 +21,5 @@ hive_prefixrouter_rules:
   - { match: "anthropic/*", endpoint: anthropic, stripPrefix: true }
   - { match: "openai/*", endpoint: openai, stripPrefix: true }
 
-hive_prefixrouter_code_dir_name: prefixrouter
 hive_prefixrouter_data_dir_name: prefixrouter-data
+hive_prefixrouter_proxy_env_name: prefixrouter-proxy.env

@@ -9,6 +9,11 @@ hive_loopback_guard_derived: >-
       {%- set _ = out.append({'name': 'syncthing-admin-' ~ d.name, 'port': (a.split(':')[-1] | int), 'users': [d.name]}) -%}
     {%- endif -%}
   {%- endfor -%}
+  {%- for s in hive_inference_stacks | default([]) -%}
+    {%- set _ = out.append({'name': 'onecli-dashboard-' ~ s.account, 'port': s.onecli_dashboard_port | int, 'users': [s.account]}) -%}
+    {%- set _ = out.append({'name': 'onecli-gateway-' ~ s.account, 'port': s.onecli_gateway_port | int, 'users': [s.account]}) -%}
+    {%- set _ = out.append({'name': 'prefixrouter-' ~ s.account, 'port': s.prefixrouter_port | int, 'users': [s.account]}) -%}
+  {%- endfor -%}
   {{ out | to_json }}
 
 hive_loopback_guard_rules: >-

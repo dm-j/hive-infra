@@ -37,6 +37,11 @@
     validate: /usr/sbin/nft -c -f %s
   notify: Reload loopback guard rules
 
+# Apply changed rules NOW (not at the end of the play): later roles rely on them, and a
+# failure further on would otherwise leave stale rules loaded while the file looks right.
+- name: Apply changed rules before any later role relies on them
+  ansible.builtin.meta: flush_handlers
+
 - name: Loopback guard unit
   ansible.builtin.copy:
     src: hive-loopback-guard.service

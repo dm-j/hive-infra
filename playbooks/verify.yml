@@ -93,7 +93,6 @@
     # file does not override any inventory variable).
     - ../roles/hive_loopback_guard/vars/main.yml
     - ../roles/hive_onecli/defaults/main.yml
-    - ../roles/hive_prefixrouter/defaults/main.yml
   vars:
     # Connects to a loopback TCP port and reports what happened. A dropped
     # connection times out; an allowed connection to a port with no listener is
@@ -183,159 +182,46 @@
       failed_when: verify_guard_allowed.stdout not in ['connected', 'refused']
       check_mode: false
 
-    - name: OneCLI service and containers
+    - name: Shared PrefixRouter code state
       vars:
-        acct: "{{ hive_host_users | selectattr('name', 'equalto', hive_onecli_user) | list | first }}"
+        keyhome: "{{ (hive_host_users | selectattr('name', 'equalto', 'hive-host') | list | first).home }}"
       ansible.builtin.shell: |
-        set -o pipefail
-        export XDG_RUNTIME_DIR=/run/user/{{ acct.uid }} DOCKER_HOST=unix:///run/user/{{ acct.uid }}/docker.sock
-        echo "unit=$(systemctl --user is-active onecli.service)"
-        {% raw %}docker inspect --format 'container={{.Name}} state={{.State.Status}} health={{.State.Health.Status}}' onecli onecli-postgres-1{% endraw %}
+        d={{ hive_prefixrouter_code_root }}/{{ hive_prefixrouter_commit[:12] }}
+        echo "dir=$(stat -c '%U %a' {{ hive_prefixrouter_code_root }} 2>/dev/null || echo missing)"
+        echo "head=$(git -c safe.directory='*' -C $d rev-parse HEAD 2>/dev/null || echo none)"
+        echo "owner=$(stat -c '%U' $d/cli.js 2>/dev/null || echo none)"
+        echo "writable_by_others=$(find $d -maxdepth 1 -perm /022 ! -type l 2>/dev/null | wc -l)"
+        echo "key=$(stat -c '%U %a' {{ keyhome }}/.ssh/prefixrouter_deploy 2>/dev/null || echo missing)"
       args:
         executable: /bin/bash
-      become_user: "{{ hive_onecli_user }}"
-      register: verify_onecli
+      register: verify_code
       changed_when: false
       failed_when: false
       check_mode: false
 
-    - name: OneCLI is running, healthy and pinned
-      ansible.builtin.assert:
-        that:
-          - "'unit=active' in verify_onecli.stdout"
-          - "'container=/onecli state=running health=healthy' in verify_onecli.stdout"
-          - "'container=/onecli-postgres-1 state=running health=healthy' in verify_onecli.stdout"
-        fail_msg: "OneCLI is not healthy: {{ verify_onecli.stdout }} {{ verify_onecli.stderr }}"
-        success_msg: OneCLI service active; application and database containers healthy.
-
-    - name: OneCLI files, secrets and exposure
-      vars:
-        acct: "{{ hive_host_users | selectattr('name', 'equalto', hive_onecli_user) | list | first }}"
-      ansible.builtin.shell: |
-        d={{ acct.home }}/{{ hive_onecli_dir_name }}
-        echo "env=$(stat -c '%U:%G %a' $d/.env)"
-        echo "compose=$(stat -c '%U:%G %a' $d/docker-compose.yml)"
-        echo "digests=$(grep -cE '^[[:space:]]+image: .+@sha256:[0-9a-f]{64}$' $d/docker-compose.yml)"
-        echo "latest=$(grep -c ':latest' $d/docker-compose.yml)"
-        echo "dbports=$(grep -c '5432:5432' $d/docker-compose.yml)"
-        echo "db_listeners=$(ss -ltn | grep -c ':5432 ')"
-        echo "bound=$(ss -ltn | grep -cE '127\.0\.0\.1:({{ hive_onecli_dashboard_port }}|{{ hive_onecli_gateway_port }}) ')"
-        echo "exposed=$(ss -ltn | grep -E ':({{ hive_onecli_dashboard_port }}|{{ hive_onecli_gateway_port }}) ' | grep -vc '127\.0\.0\.1:')"
-      register: verify_onecli_files
-      changed_when: false
-      failed_when: false
-      check_mode: false
-
-    - name: OneCLI secrets are private, images pinned, database unpublished, ports loopback-only
-      vars:
-        o: "{{ verify_onecli_files.stdout }}"
-      ansible.builtin.assert:
-        that:
-          - "'env=' ~ hive_onecli_user ~ ':' ~ hive_onecli_user ~ ' 600' in o"
-          - "'compose=' ~ hive_onecli_user ~ ':' ~ hive_onecli_user ~ ' 600' in o"
-          - "'digests=2' in o"
-          - "'latest=0' in o"
-          - "'dbports=0' in o"
-          - "'db_listeners=0' in o"
-          - "'bound=2' in o"
-          - "'exposed=0' in o"
-        fail_msg: "OneCLI hardening deviates: {{ o }}"
-        success_msg: "OneCLI hardening as declared: {{ o | replace('\n', ', ') }}"
-
-    - name: Dashboard answers for the service user
-      ansible.builtin.command:
-        argv: [runuser, -u, "{{ hive_onecli_user }}", --, python3, -I, -c,
-               "import urllib.request as u; print(u.urlopen('http://127.0.0.1:{{ hive_onecli_dashboard_port }}/', timeout=10).status)"]
-      register: verify_onecli_http
-      changed_when: false
-      failed_when: verify_onecli_http.stdout != '200'
-      check_mode: false
-
-    - name: PrefixRouter state
-      vars:
-        acct: "{{ hive_host_users | selectattr('name', 'equalto', hive_prefixrouter_user) | list | first }}"
-      ansible.builtin.shell: |
-        h={{ acct.home }}; d=$h/{{ hive_prefixrouter_data_dir_name }}; c=$h/{{ hive_prefixrouter_code_dir_name }}
-        echo "key=$(stat -c '%U %a' $h/.ssh/prefixrouter_deploy 2>/dev/null || echo missing)"
-        echo "data=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
-        echo "ledger=$(stat -c '%U %a' $d/ledger 2>/dev/null || echo missing)"
-        echo "proxyenv=$(stat -c '%U %a %s' $h/prefixrouter-proxy.env 2>/dev/null || echo missing)"
-        echo "ca=$(head -c 27 $d/onecli-ca.pem 2>/dev/null || echo missing)"
-        echo "head=$(runuser -u {{ hive_prefixrouter_user }} -- git -C $c rev-parse HEAD 2>/dev/null || echo none)"
-        echo "config=$(python3 -I -c "
-        import json, sys
-        c = json.load(open('$d/config.json'))
-        t = open('$d/config.json').read()
-        print(c['auth']['mode'], c['host'], c['port'], 'ledger' if c.get('ledger') else 'noledger', 'apikeys=%d' % t.lower().count('apikey'))
-        " 2>/dev/null || echo missing)"
-        export XDG_RUNTIME_DIR=/run/user/{{ acct.uid }}
-        echo "unit=$(runuser -u {{ hive_prefixrouter_user }} -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR \
-          systemctl --user is-active prefixrouter.service 2>&1)"
-        echo "listen=$(ss -ltn | grep -E ':{{ hive_prefixrouter_port }} ' | awk '{print $4}' | tr '\n' ',')"
-        echo "anon=$(runuser -u nobody -- python3 -I -c "
-        import urllib.request as u, urllib.error as e
-        try: print(u.urlopen('http://127.0.0.1:{{ hive_prefixrouter_port }}/', timeout=5).status)
-        except e.HTTPError as x: print(x.code)
-        except Exception: print('down')
-        ")"
-      args:
-        executable: /bin/bash
-      register: verify_pr
-      changed_when: false
-      failed_when: false
-      check_mode: false
-
-    - name: PrefixRouter files and configuration are as declared
-      vars:
-        o: "{{ verify_pr.stdout }}"
-      ansible.builtin.assert:
-        that:
-          - "'key=' ~ hive_prefixrouter_user ~ ' 600' in o"
-          - "'data=' ~ hive_prefixrouter_user ~ ' 700' in o"
-          - "'ledger=' ~ hive_prefixrouter_user ~ ' 750' in o"
-          - "'proxyenv=' ~ hive_prefixrouter_user ~ ' 600 ' in o"
-          - "'ca=-----BEGIN CERTIFICATE-----' in o"
-          - "'config=token ' ~ hive_prefixrouter_bind ~ ' ' ~ hive_prefixrouter_port ~ ' ledger apikeys=0' in o"
-        fail_msg: "PrefixRouter deviates from the declared state: {{ o }}"
-        success_msg: "PrefixRouter files, token authentication, loopback bind, ledger and absence of provider keys as declared."
-
-    - name: "PENDING: PrefixRouter code is not deployed (the deploy key must be added on GitHub, then apply)"
+    - name: "PENDING: PrefixRouter code not installed (add the deploy key, then apply)"
       ansible.builtin.debug:
-        msg: "PENDING: PrefixRouter code not deployed (add the deploy key, then apply)"
-      when: "'head=none' in verify_pr.stdout"
+        msg: "PENDING: PrefixRouter code not installed (add the deploy key, then apply)"
+      when: "'head=none' in verify_code.stdout"
 
-    - name: The deployed PrefixRouter code is the pinned commit
-      ansible.builtin.assert:
-        that: "'head=' ~ hive_prefixrouter_commit in verify_pr.stdout"
-        fail_msg: "PrefixRouter is not at {{ hive_prefixrouter_commit }}: {{ verify_pr.stdout }}"
-        success_msg: "PrefixRouter is at the pinned commit {{ hive_prefixrouter_commit[:12] }} ({{ hive_prefixrouter_tag }})."
-      when: "'head=none' not in verify_pr.stdout"
-
-    - name: "PENDING: PrefixRouter proxy credential not provided"
-      ansible.builtin.debug:
-        msg: "PENDING: OneCLI proxy credential missing (run scripts/hive prefixrouter-proxy)"
-      when: "'proxyenv=' ~ hive_prefixrouter_user ~ ' 600 0' in verify_pr.stdout"
-
-    - name: Without the proxy credential PrefixRouter must NOT be running (it would bypass OneCLI)
-      vars:
-        listening: "{{ verify_pr.stdout | regex_findall('listen=([^\\n]*)') | first | default('') }}"
+    - name: The shared PrefixRouter code is the pinned commit, root-owned and not writable by others
       ansible.builtin.assert:
         that:
-          - "'unit=active' not in verify_pr.stdout"
-          - listening == ''
-        fail_msg: "PrefixRouter is running without the OneCLI proxy credential: {{ verify_pr.stdout }}"
-        success_msg: PrefixRouter is stopped until the operator provides the proxy credential (fail-closed).
-      when: "'proxyenv=' ~ hive_prefixrouter_user ~ ' 600 0' in verify_pr.stdout"
+          - "'head=' ~ hive_prefixrouter_commit in verify_code.stdout"
+          - "'owner=root' in verify_code.stdout"
+          - "'writable_by_others=0' in verify_code.stdout"
+          - "'dir=root 755' in verify_code.stdout"
+          - "'key=hive-host 600' in verify_code.stdout"
+        fail_msg: "Shared PrefixRouter code deviates: {{ verify_code.stdout }}"
+        success_msg: "PrefixRouter {{ hive_prefixrouter_commit[:12] }} ({{ hive_prefixrouter_tag }}) is installed root-owned; deploy key private."
+      when: "'head=none' not in verify_code.stdout"
 
-    - name: When running, PrefixRouter listens on loopback only and refuses unauthenticated requests
-      ansible.builtin.assert:
-        that:
-          - "'unit=active' in verify_pr.stdout"
-          - "'listen=' ~ hive_prefixrouter_bind ~ ':' ~ hive_prefixrouter_port ~ ',' in verify_pr.stdout"
-          - "'anon=401' in verify_pr.stdout"
-        fail_msg: "PrefixRouter running state deviates: {{ verify_pr.stdout }}"
-        success_msg: "PrefixRouter active, loopback only, unauthenticated requests get 401."
-      when: "'proxyenv=' ~ hive_prefixrouter_user ~ ' 600 0' not in verify_pr.stdout and 'head=none' not in verify_pr.stdout"
+    - name: Verify each inference stack
+      ansible.builtin.include_tasks: verify-inference-stack.yml
+      loop: "{{ hive_inference_stacks }}"
+      loop_control:
+        loop_var: stack
+        label: "{{ stack.account }}"
 
     - name: Look up host service users
       ansible.builtin.getent:

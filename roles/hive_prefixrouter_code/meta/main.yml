@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: Host-wide, root-owned, pinned PrefixRouter code (one copy shared by every inference stack)
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

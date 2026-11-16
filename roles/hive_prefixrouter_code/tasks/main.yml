@@ -1,0 +1,99 @@
+- name: Look up the host service account that holds the deploy key
+  ansible.builtin.set_fact:
+    hive_prefixrouter_code_account: "{{ hive_host_users | selectattr('name', 'equalto', hive_prefixrouter_code_user) | list | first | default({}) }}"
+
+- name: The account is a host service user
+  ansible.builtin.assert:
+    that: hive_prefixrouter_code_account.name is defined
+    fail_msg: "{{ hive_prefixrouter_code_user }} must be in hive_host_users."
+    quiet: true
+
+- name: Fix the paths that depend on the account
+  ansible.builtin.set_fact:
+    hive_prefixrouter_key: "{{ hive_prefixrouter_code_account.home }}/.ssh/prefixrouter_deploy"
+    hive_prefixrouter_known_hosts: "{{ hive_prefixrouter_code_account.home }}/.ssh/known_hosts_github"
+    hive_prefixrouter_code_dir: "{{ hive_prefixrouter_code_root }}/{{ hive_prefixrouter_commit[:12] }}"
+
+- name: The .ssh directory of the service user
+  ansible.builtin.file:
+    path: "{{ hive_prefixrouter_code_account.home }}/.ssh"
+    state: directory
+    owner: "{{ hive_prefixrouter_code_user }}"
+    group: "{{ hive_prefixrouter_code_user }}"
+    mode: "0700"
+
+- name: Look for the .ssh directory (absent on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_code_account.home }}/.ssh"
+  register: hive_prefixrouter_ssh_stat
+
+# Read-only deploy key, generated on the host. The private key never leaves it.
+- name: Deploy key for the private repository (generated once)
+  ansible.builtin.command:
+    argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "hive-prefixrouter-deploy@{{ inventory_hostname }}", -f, "{{ hive_prefixrouter_key }}"]
+    creates: "{{ hive_prefixrouter_key }}"
+  become_user: "{{ hive_prefixrouter_code_user }}"
+  when: not ansible_check_mode or hive_prefixrouter_ssh_stat.stat.exists
+
+- name: GitHub's published SSH host keys (so the first connection is not trusted blindly)
+  ansible.builtin.copy:
+    src: github_known_hosts
+    dest: "{{ hive_prefixrouter_known_hosts }}"
+    owner: "{{ hive_prefixrouter_code_user }}"
+    group: "{{ hive_prefixrouter_code_user }}"
+    mode: "0644"
+  when: not ansible_check_mode or hive_prefixrouter_ssh_stat.stat.exists
+
+- name: Can the deploy key read the repository?
+  vars:
+    ssh_cmd: >-
+      ssh -i {{ hive_prefixrouter_key }} -o IdentitiesOnly=yes -o BatchMode=yes
+      -o UserKnownHostsFile={{ hive_prefixrouter_known_hosts }} -o StrictHostKeyChecking=yes
+  ansible.builtin.command:
+    argv: [git, ls-remote, "{{ hive_prefixrouter_repo }}", HEAD]
+  environment:
+    GIT_SSH_COMMAND: "{{ ssh_cmd }}"
+  become_user: "{{ hive_prefixrouter_code_user }}"
+  register: hive_prefixrouter_access
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the deploy key's public half
+  ansible.builtin.slurp:
+    src: "{{ hive_prefixrouter_key }}.pub"
+  register: hive_prefixrouter_pub
+  failed_when: false
+
+- name: "PENDING: add the deploy key to GitHub (read-only), then apply again"
+  ansible.builtin.debug:
+    msg: >-
+      PENDING: the deploy key cannot read {{ hive_prefixrouter_repo }} yet. Add this PUBLIC key as a
+      READ-ONLY deploy key on that repository (leave "Allow write access" unchecked):
+      {{ (hive_prefixrouter_pub.content | default('') | b64decode) | trim }}
+  when: hive_prefixrouter_access.rc != 0
+
+- name: Root-owned code directory
+  ansible.builtin.file:
+    path: "{{ hive_prefixrouter_code_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Look for the code directory (absent on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_code_root }}"
+  register: hive_prefixrouter_root_stat
+
+# Cloned as root (so the tree is root-owned and read-only to every tenant) with the
+# service user's key, which root can read. One immutable directory per commit.
+- name: The pinned PrefixRouter commit is installed, root-owned
+  ansible.builtin.git:
+    repo: "{{ hive_prefixrouter_repo }}"
+    dest: "{{ hive_prefixrouter_code_dir }}"
+    version: "{{ hive_prefixrouter_commit }}"
+    key_file: "{{ hive_prefixrouter_key }}"
+    ssh_opts: "-o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile={{ hive_prefixrouter_known_hosts }} -o StrictHostKeyChecking=yes"
+    force: false
+  when: hive_prefixrouter_access.rc == 0 and (not ansible_check_mode or hive_prefixrouter_root_stat.stat.exists)

@@ -28,7 +28,10 @@
       tags: [sentinel]
     - role: hive_loopback_guard
       tags: [guard]
-    # After the guard, so OneCLI's ports are never reachable unguarded.
+    # Shared, root-owned PrefixRouter code (needs only the host service user's deploy key).
+    - role: hive_prefixrouter_code
+      tags: [prefixrouter, prefixrouter_code]
+    # After the guard, so each stack's ports are never reachable unguarded.
     - role: hive_onecli
       tags: [onecli]
     - role: hive_prefixrouter

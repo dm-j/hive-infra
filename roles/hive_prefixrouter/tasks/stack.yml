@@ -1,0 +1,159 @@
+- name: Which account and port this PrefixRouter uses
+  ansible.builtin.set_fact:
+    hive_prefixrouter_user: "{{ stack.account }}"
+    hive_prefixrouter_account: "{{ (hive_deployments + hive_host_users) | selectattr('name', 'equalto', stack.account) | list | first | default({}) }}"
+    hive_prefixrouter_port: "{{ stack.prefixrouter_port | int }}"
+    hive_prefixrouter_onecli_dashboard_port: "{{ stack.onecli_dashboard_port | int }}"
+    hive_prefixrouter_onecli_gateway_port: "{{ stack.onecli_gateway_port | int }}"
+    hive_prefixrouter_tenant_id: "{{ stack.tenant_id | default(stack.account) }}"
+    hive_prefixrouter_deployment_id: "{{ stack.deployment_id | default(stack.account) }}"
+
+- name: The account exists
+  ansible.builtin.assert:
+    that: hive_prefixrouter_account.name is defined
+    fail_msg: "{{ stack.account }} must be a deployment or host user."
+    quiet: true
+
+- name: Fix the paths and settings that depend on the account
+  ansible.builtin.set_fact:
+    hive_prefixrouter_home: "{{ hive_prefixrouter_account.home }}"
+    hive_prefixrouter_data_dir: "{{ hive_prefixrouter_account.home }}/{{ hive_prefixrouter_data_dir_name }}"
+    hive_prefixrouter_code_dir: "{{ hive_prefixrouter_code_root }}/{{ hive_prefixrouter_commit[:12] }}"
+    # With the loopback guard restricting the port to this account, token
+    # authentication is optional (stack.prefixrouter_auth: token to add it).
+    hive_prefixrouter_auth: >-
+      {{ {'mode': 'token', 'tokensFile': hive_prefixrouter_account.home ~ '/' ~ hive_prefixrouter_data_dir_name ~ '/tokens.json'}
+         if (stack.prefixrouter_auth | default('off')) == 'token' else {'mode': 'off'} }}
+
+- name: Private directories (this account only)
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ hive_prefixrouter_data_dir }}", mode: "0700" }
+    - { path: "{{ hive_prefixrouter_data_dir }}/logs", mode: "0700" }
+    - { path: "{{ hive_prefixrouter_data_dir }}/ledger", mode: "0750" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Look for the data directory (absent on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_data_dir }}"
+  register: hive_prefixrouter_data_stat
+
+- name: Look for the installed code (absent until the deploy key is added)
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_code_dir }}/cli.js"
+  register: hive_prefixrouter_code_stat
+
+- name: The OneCLI gateway CA (public certificate, refreshed only if it changed)
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - -c
+      - "{{ lookup('ansible.builtin.file', 'fetch_ca.py') }}"
+      - "http://127.0.0.1:{{ hive_prefixrouter_onecli_dashboard_port }}/v1/gateway/ca"
+      - "{{ hive_prefixrouter_data_dir }}/onecli-ca.pem"
+      - "{{ ansible_check_mode }}"
+  become_user: "{{ hive_prefixrouter_user }}"
+  register: hive_prefixrouter_ca
+  changed_when: hive_prefixrouter_ca.stdout == 'changed'
+  failed_when: false
+  check_mode: false
+  when: hive_prefixrouter_data_stat.stat.exists
+
+- name: "PENDING: the OneCLI gateway is not reachable, so its CA could not be fetched"
+  ansible.builtin.debug:
+    msg: "PENDING: OneCLI for {{ stack.account }} is not up yet, so its CA was not fetched (apply --tags onecli)"
+  when: hive_prefixrouter_data_stat.stat.exists and hive_prefixrouter_ca.rc | default(0) != 0
+
+- name: PrefixRouter configuration (no secrets; keys live in the user's OneCLI)
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ hive_prefixrouter_data_dir }}/config.json"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0640"
+  when: not ansible_check_mode or hive_prefixrouter_data_stat.stat.exists
+
+- name: PrefixRouter environment (not secret)
+  ansible.builtin.template:
+    src: prefixrouter.env.j2
+    dest: "{{ hive_prefixrouter_data_dir }}/env"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0640"
+  register: hive_prefixrouter_env
+  when: not ansible_check_mode or hive_prefixrouter_data_stat.stat.exists
+
+# The OneCLI proxy credential is the user's to provide (scripts/hive
+# prefixrouter-proxy <account>). The role only makes sure the file exists,
+# private and never overwritten.
+- name: Proxy credential file exists and is private (contents never touched)
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_proxy_env_name }}"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0600"
+    force: false
+
+- name: Has the proxy credential been provided?
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_proxy_env_name }}"
+  register: hive_prefixrouter_proxy_stat
+
+- name: Remember whether the credential and the code are in place
+  ansible.builtin.set_fact:
+    hive_prefixrouter_proxy_provided: "{{ hive_prefixrouter_proxy_stat.stat.exists and hive_prefixrouter_proxy_stat.stat.size > 0 }}"
+
+- name: "PENDING: the OneCLI proxy credential for this PrefixRouter is not provided"
+  ansible.builtin.debug:
+    msg: "PENDING: {{ stack.account }}: configure OneCLI, then run scripts/hive prefixrouter-proxy {{ stack.account }}"
+  when: not hive_prefixrouter_proxy_provided
+
+- name: PrefixRouter user service unit
+  ansible.builtin.template:
+    src: prefixrouter.service.j2
+    dest: "{{ hive_prefixrouter_account.home }}/.config/systemd/user/prefixrouter.service"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0644"
+  register: hive_prefixrouter_unit
+
+- name: Reload the user systemd after a unit change
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  become_user: "{{ hive_prefixrouter_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
+  when: hive_prefixrouter_unit is changed and not ansible_check_mode
+
+- name: PrefixRouter enabled (and running once the credential and code are in place)
+  ansible.builtin.systemd_service:
+    name: prefixrouter.service
+    scope: user
+    enabled: true
+    state: "{{ 'started' if (hive_prefixrouter_proxy_provided and hive_prefixrouter_code_stat.stat.exists) else omit }}"
+  become_user: "{{ hive_prefixrouter_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
+  when: not ansible_check_mode or hive_prefixrouter_unit is not changed
+
+# Code, environment and unit changes need a restart; configuration is re-read per request.
+- name: Restart PrefixRouter after a code, environment or CA change
+  ansible.builtin.systemd_service:
+    name: prefixrouter.service
+    scope: user
+    state: restarted
+  become_user: "{{ hive_prefixrouter_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
+  when: >-
+    not ansible_check_mode and hive_prefixrouter_proxy_provided and hive_prefixrouter_code_stat.stat.exists
+    and (hive_prefixrouter_env is changed or hive_prefixrouter_ca is changed)

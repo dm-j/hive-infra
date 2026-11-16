@@ -6,6 +6,7 @@ exclude_paths:
   # Task file included by verify.yml, not a playbook (the linter would
   # otherwise report every task as an invalid play attribute).
   - playbooks/verify-deployment.yml
+  - playbooks/verify-inference-stack.yml
   - logs/
 
 skip_list:

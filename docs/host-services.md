@@ -1,9 +1,12 @@
-# Host services: PrefixRouter, host OneCLI, Node.js
+# Host services and inference stacks: Node, PrefixRouter, OneCLI
 
-Host-level platform services run under the unprivileged host service user
-`hive-host`, separate from `david` (operator) and from every tenant
-deployment account. Tenants never get access to this account, its credentials
-or its files. Design basis: architecture v0.5 sections 3, 10, 11.
+The unprivileged host service user `hive-host` (separate from `david` the operator
+and from every tenant deployment) holds the host's read-only deploy key and is the
+identity for any future host services. **Inference itself is not a host service:**
+users fund their own inference, so each deployment account runs its own OneCLI and
+PrefixRouter (see "Scope change"). The shared pieces are Node.js and PrefixRouter's
+pinned, root-owned code. Original design basis: architecture v0.5 sections 3, 10, 11
+(superseded in part, as described below).
 
 ## Scope change (decided 2026-11-15): users fund their own inference
 
@@ -28,18 +31,18 @@ What follows from that:
 * The host-level sealed ledger is no longer a billing mechanism. Per-tenant
   usage records, if wanted, belong to that tenant; operator-side visibility is
   optional.
-* **Open question:** the stack built under `hive-host` (OneCLI v1.45.0 and
-  PrefixRouter) was written for the host. Either every deployment, including
-  the operator's `nanotest`, gets its own stack and the `hive-host` one is
-  retired (uniform, recommended), or the host stack is kept to serve only
-  operator-owned deployments. The roles take the account and ports as
-  parameters, so either is a modest change; ports and compose project names
-  must be allocated per instance.
+* **Resolved (option A, 2026-11-15): every deployment, including the operator's
+  `nanotest`, has its own stack.** The stack first built under `hive-host` was
+  retired: its services stopped and disabled, its data left on disk (it held no
+  secrets). One pattern for everyone; ports and compose project names are
+  allocated per stack (see `hive_inference_stacks`).
 * Optional shared local inference (for example Ollama over Tailscale) remains a
   possible host service, offered as an endpoint tenants may list; the operator's
   hardware, so not billed to anyone.
 
-The sections below describe the host stack as built; read them with this change in mind.
+The sections below were first written for the host stack; they now describe the
+per-account stack, and `hive-host` remains the unprivileged identity that fetches the
+shared PrefixRouter code and could run future host services.
 
 ## Layout
 
@@ -47,8 +50,8 @@ The sections below describe the host stack as built; read them with this change 
 |---|---|---|
 | Host service user | `hive-host` (uid/gid 1100, home `/home/hive-host`), declared in `hive_host_users` | itself |
 | Node.js (pinned, official) | `/opt/hive/node/node-v<ver>-linux-<arch>/`, `/opt/hive/node/current` link | root |
-| PrefixRouter checkout | pinned branch/commit of `dm-j/PrefixRouter` branch `hive` (to be provisioned) | `hive-host` |
-| Host OneCLI | to be decided (see below) | `hive-host` |
+| PrefixRouter code | one pinned commit of `dm-j/PrefixRouter` branch `hive` under `/opt/hive/prefixrouter/<commit12>`, shared by every stack | root (fetched with `hive-host`'s read-only deploy key) |
+| Inference stack (OneCLI + PrefixRouter), per account | the account's own rootless Docker and user services; state in `~/.onecli` and `~/prefixrouter-data` | that account |
 
 ## Node.js
 
@@ -98,9 +101,9 @@ ports from every user except root, the operator accounts
 (`hive_operator_users`) and the port's owner.**
 
 * Rules are derived automatically for each deployment's loopback Syncthing
-  admin port (owner: that deployment's user). Other services are added in
+  admin port and for each inference stack's three ports (owner: that account). Other services are added in
   `hive_loopback_guards_extra`, e.g. the host OneCLI:
-  `- { name: onecli, port: 10255, users: [hive-host] }`.
+  `- { name: some-service, port: 12345, users: [someuser] }`.
 * Verified on 2026-11-15: before the guard, `nobody` and `hive-host` could reach
   `nanotest`'s Syncthing admin port (8384); after it they time out, while
   `nanotest`, `david` and `root` connect. `scripts/hive verify` repeats this
@@ -112,63 +115,103 @@ ports from every user except root, the operator accounts
 * Limits: TCP on loopback only. It does not restrict ports on external
   interfaces, and root can always connect.
 
-## PrefixRouter deployment (role `hive_prefixrouter`)
+## PrefixRouter deployment (roles `hive_prefixrouter_code`, `hive_prefixrouter`)
 
-* Runs as the user service `prefixrouter.service` of `hive-host`
-  (`node --use-env-proxy cli.js serve`), hardened (`NoNewPrivileges`,
-  `PrivateTmp`, `ProtectSystem=strict`, read-only home except
-  `~/prefixrouter-data`, no address families beyond IP and Unix sockets).
-* Code: **pinned to one commit** of branch `hive` (currently `hive-v0.2.0`,
-  `91c65b6`), fetched with a **read-only deploy key** generated on the host
-  (private half never leaves it) and GitHub's published SSH host keys (fetched
+**Code, once per host (`hive_prefixrouter_code`).**
+* One **pinned commit** of branch `hive` of the private repository, installed
+  **root-owned and read-only** under `/opt/hive/prefixrouter/<commit12>`, shared by
+  every stack. Users never need access to the repository.
+* Fetched with a **read-only deploy key** generated on the host for `hive-host`
+  (the private half never leaves it) and GitHub's published SSH host keys (taken
   over TLS from GitHub's API, so the first connection is not trusted blindly).
-  To upgrade: change `hive_prefixrouter_commit` / `_tag` in
-  `roles/hive_prefixrouter/defaults/main.yml`, dry-run, apply (restarts the service).
-* State in `~/prefixrouter-data/` (mode 0700): `config.json` (managed; **no provider
-  keys**), `tokens.json` (hashes), `logs/`, `ledger/` (0750; only `ledger/sealed/`
-  is meant to be replicated), `onecli-ca.pem`, `env`.
-* **Authentication is on** (`auth.mode: token`) and the router listens on
-  `127.0.0.1:8787` only. With no tokens issued every request gets 401
-  (fail-closed). Issuing per-deployment tokens and delivering them to each
-  tenant's egress gateway is the next step.
-* **Outbound through OneCLI:** `HTTPS_PROXY=http://x:<agent token>@127.0.0.1:10255`
-  and `NODE_EXTRA_CA_CERTS` (the gateway CA, fetched by the role from OneCLI
-  and refreshed if it changes). Local backends bypass via `NO_PROXY`.
+* Deployed version is set in the inventory (`group_vars/all.yml`:
+  `hive_prefixrouter_commit`, `_tag`, `_code_root`). To upgrade: change the commit
+  and tag, dry-run, apply (each stack's PrefixRouter restarts).
+
+**Per inference stack (`hive_prefixrouter`), in the stack's own account.**
+* User service `prefixrouter.service` (`node --use-env-proxy cli.js serve`),
+  hardened (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, home
+  read-only except `~/prefixrouter-data`, no address families beyond IP and Unix
+  sockets).
+* State in `~/prefixrouter-data/` (0700): `config.json` (managed; **no provider
+  keys**), `logs/`, `ledger/` (0750; only `ledger/sealed/` is meant to be
+  replicated, if the user wants), `onecli-ca.pem`, `env`.
+* Listens on `127.0.0.1:<prefixrouter_port>` only, and the loopback guard
+  restricts that port to the account. Because of that, **token authentication is
+  off by default** for a per-account router (`prefixrouter_auth: token` in the
+  stack entry turns it on). The ledger carries a fixed identity
+  (`tenant_id`/`deployment_id`, default the account name).
+* **Outbound through the account's own OneCLI:**
+  `HTTPS_PROXY=http://x:<agent token>@127.0.0.1:<onecli_gateway_port>` and
+  `NODE_EXTRA_CA_CERTS` (the gateway CA, fetched by the role and refreshed if it
+  changes). Local backends bypass it via `NO_PROXY`.
 * **Fail-closed on the credential:** the unit has
-  `ConditionFileNotEmpty=~/prefixrouter-proxy.env`, so PrefixRouter will not
-  start until the operator provides the OneCLI proxy credential (it would
-  otherwise bypass OneCLI). Verification asserts it is stopped in that state.
+  `ConditionFileNotEmpty=~/prefixrouter-proxy.env`, so PrefixRouter will not start
+  until the user's OneCLI proxy credential is provided (it would otherwise bypass
+  OneCLI). Verification asserts it is stopped in that state.
 
-### Operator steps to bring it up
+### Stacks in the inventory
 
-1. **Deploy key.** Add the host's *public* key as a **read-only** deploy key
-   on `dm-j/PrefixRouter` (GitHub: Settings, Deploy keys, leave "Allow write
-   access" unticked). The key is printed by `scripts/hive apply --tags
-   prefixrouter` ("PENDING: add the deploy key...") or
-   `sudo cat /home/hive-host/.ssh/prefixrouter_deploy.pub`. Then
-   `scripts/hive apply --tags prefixrouter` deploys the pinned code.
-2. **OneCLI agent and keys.** Open the OneCLI dashboard through the SSH tunnel,
-   create an agent `prefixrouter`, enter the provider keys there (never
-   through provisioning or an assistant), grant them to that agent.
-3. **Proxy credential.** `scripts/hive prefixrouter-proxy` reads the agent
-   token silently, writes `HTTPS_PROXY=...` to `~hive-host/prefixrouter-proxy.env`
-   (0600) and restarts the service. `scripts/hive verify` lists any step still
-   pending.
+```yaml
+# inventories/hive/group_vars/all.yml
+hive_inference_stacks:
+  - account: nanotest
+    onecli_dashboard_port: 10254     # + 10 per additional stack
+    onecli_gateway_port: 10255       # + 10 per additional stack
+    prefixrouter_port: 8787          # + 1 per additional stack
+```
 
-## Ledger and accounting layout
+Ports must be unique on the host (the roles check). The loopback guard rules for
+all three ports are **derived from this list**, so a stack cannot be deployed
+unguarded; the OneCLI role also checks the *loaded* kernel rules name the
+account before it starts anything.
 
-The router's ledger directory (`ledger.dir`, owned by `hive-host`) holds
-`active/` (never replicated) and `sealed/` (the only part to replicate, to the
-operator-owned accounting collector over a separate Syncthing folder, never an
-agent vault; architecture v0.5 11.3). Importers de-duplicate by `eventId`.
-Costs are estimates, not invoices. Provisioning must create the directory
-outside any tenant-accessible path, mode 0750.
+### Operator steps to bring a stack up
 
-## Host OneCLI (built 2026-11-15)
+1. **Deploy key (once per host).** If `scripts/hive verify` lists "PrefixRouter code
+   not installed", add the host's *public* key as a **read-only** deploy key on
+   `dm-j/PrefixRouter` (GitHub: Settings, Deploy keys, leave "Allow write access"
+   unticked): `sudo cat /home/hive-host/.ssh/prefixrouter_deploy.pub`. Then
+   `scripts/hive apply --tags prefixrouter`. Done for this host.
+2. **The user's OneCLI.** Open the account's dashboard through the SSH tunnel
+   (`ssh -L <dashboard_port>:127.0.0.1:<dashboard_port> hive`), create an agent
+   `prefixrouter`, enter **the user's own provider keys** there (never through
+   provisioning or an assistant), grant them to that agent. The user pays for
+   their own inference, so this is the user's step. (How a non-operator human
+   reaches their dashboard, given non-login accounts, is a control-plane question
+   still open.)
+3. **Proxy credential.** `scripts/hive prefixrouter-proxy <account>` reads the
+   agent token silently, writes `HTTPS_PROXY=...` to
+   `~<account>/prefixrouter-proxy.env` (0600) and restarts that PrefixRouter.
+   `scripts/hive verify` lists every step still pending.
 
-**Status: deployed** as v1.45.0 under `hive-host`, behind the loopback guard (role
-`hive_onecli`, details at the end of this section). The research and reasoning
-follow.
+### Leftovers of the retired `hive-host` stack
+
+Its OneCLI and PrefixRouter services are stopped and disabled; their data was
+left on disk: `~hive-host/.onecli` (containers and volumes
+`onecli_app-data`, `onecli_pgdata`; the database held no secrets),
+`~hive-host/prefixrouter` and `~hive-host/prefixrouter-data`. They are inert and
+can be removed by hand when convenient (provisioning never deletes data), for
+example `sudo -u hive-host XDG_RUNTIME_DIR=/run/user/1100
+DOCKER_HOST=unix:///run/user/1100/docker.sock docker compose -p onecli -f
+/home/hive-host/.onecli/docker-compose.yml down -v`, then `rm -rf` those
+directories. `~hive-host/PrefixRouter` is the clone used to run PrefixRouter's
+tests as `hive-host` (see the end of this document).
+
+## Ledger layout
+
+Each stack's ledger directory (`~/prefixrouter-data/ledger`, 0750, owned by the
+account) holds `active/` (never replicated) and `sealed/` (the part that may be
+replicated, if the user wants their own usage record). Since users fund their own
+inference the ledger is no longer a billing mechanism; any operator-side
+aggregation is optional. Importers de-duplicate by `eventId`. Costs are
+estimates, not invoices.
+
+## OneCLI (researched and built 2026-11-15)
+
+**Status: deployed** as v1.45.0 in each inference stack's account, behind the
+loopback guard (role `hive_onecli`). Originally built for `hive-host`, now per
+account. The research and reasoning follow.
 
 Holds the *operator's* inference-provider secrets for PrefixRouter. It is not
 the tenant OneCLI (each agent deployment has its own, owned by the agent's
@@ -214,9 +257,9 @@ inference).
    Postgres password): `.env` mode 0600, created only if absent, never in the
    inventory, Git, logs or command arguments. `SECRET_ENCRYPTION_KEY` must be
    backed up: losing it orphans every stored secret.
-4. **Needs rootless Docker for `hive-host`** (system Docker is disabled by
-   design). Done: the rootless Docker role now covers host service users and
-   `hive-host` runs its own daemon (Docker Compose v5.7.0 available).
+4. **Needs rootless Docker for the account** (system Docker is disabled by
+   design). Done: the rootless Docker role covers deployments and host service
+   users; Docker Compose v5.7.0 is available.
 5. **How PrefixRouter will use it.** PrefixRouter goes out through the host
    OneCLI gateway: `HTTPS_PROXY=http://x:<token>@127.0.0.1:10255` plus
    `NODE_EXTRA_CA_CERTS=<gateway CA pem>` (the CA is downloadable from the
@@ -244,26 +287,27 @@ inference).
 
 ### What the role does (`hive_onecli`)
 
-* Runs a Docker Compose project (`onecli`) under `hive-host`'s own rootless
-  Docker, managed as the user service `onecli.service`
-  (`systemctl --user` as `hive-host`). `stop` keeps containers and volumes.
+* Runs a Docker Compose project (`onecli`) under the stack account's own rootless
+  Docker, managed as that account's user service `onecli.service`
+  (`systemctl --user`). `stop` keeps containers and volumes.
 * Vendors upstream's compose file (Apache-2.0) as a template, with deliberate
   changes noted in its header: **images pinned by digest** (OneCLI
   `1.45.0@sha256:d017...`, Postgres `18-alpine@sha256:b697...`; multi-arch),
   **Postgres not published** on the host, **database password required**
   (generated), ports fixed to `127.0.0.1`, `no-new-privileges`.
-* Generates `~hive-host/.onecli/.env` **once** (mode 0600, by `hive-host`):
+* Generates `~<account>/.onecli/.env` **once** (mode 0600, by the account):
   `POSTGRES_PASSWORD` and `SECRET_ENCRYPTION_KEY`. Never rewritten, never in
   the inventory, Git, logs or arguments. **Back up `SECRET_ENCRYPTION_KEY`**
   (an operator task): losing it makes every stored secret unrecoverable. The
-  file is readable only by `hive-host`, so the operator needs `sudo` (copy it
+  file is readable only by its account, so the operator needs `sudo` (copy it
   with `sudo install -m 600 -o <operator> ...` rather than printing it). The
   key alone is not a full backup: the secrets live in the Postgres database,
   which needs its own dump; keep dump and key apart. A scheduled, tested
   encrypted dump is not built yet.
-* Ports: dashboard `127.0.0.1:10254`, gateway proxy `127.0.0.1:10255`,
-  guarded to `hive-host` (+ root + operators). Verified: `nobody` and
-  `nanotest` time out; `hive-host` and the operator connect.
+* Ports per stack (`hive_inference_stacks`): dashboard and gateway proxy on
+  `127.0.0.1`, guarded to the stack's account (+ root + operators). Verified for
+  `nanotest` (10254/10255): `nobody` and `hive-host` time out; `nanotest` and the
+  operator connect.
 * `scripts/hive verify` checks: service active, both containers healthy,
   images pinned by digest and no `latest`, no database port mapping or
   listener, secrets file private, ports loopback-only, dashboard answers, and
@@ -272,7 +316,7 @@ inference).
 ### Using the dashboard (operator)
 
 ```bash
-ssh -L 10254:127.0.0.1:10254 hive      # from your own machine; then open
+ssh -L 10254:127.0.0.1:10254 hive      # nanotest's stack; from your own machine; then open
 # http://127.0.0.1:10254
 ```
 
@@ -303,14 +347,15 @@ branch. Provisioning pins a commit of `hive`, not a moving branch tip.
 
 | Piece | State |
 |---|---|
-| `hive_node` role, `hive_host_users` / `hive-host` | Written, dry-run clean; applied only after approval |
-| PrefixRouter role (`hive_prefixrouter`) and user service | Built and applied up to the two operator steps: deploy key on GitHub, then the OneCLI proxy credential (see below). Fails closed: stays stopped without the credential |
-| Host OneCLI role | Not started (install method undecided) |
-| PrefixRouter `hive` branch: bind address, private debug dump, token authentication | Done, tests pass as `hive-host` with no network (commit `2b29380`) |
-| PrefixRouter `hive` branch: sealed ledger | Done, tests pass as `hive-host` with no network (commit `57ec8ab`) |
-| PrefixRouter `hive` branch: outbound proxy wiring (`hive-v0.2.0`) | Done |
-| PrefixRouter `hive` branch: SQLite identity columns | Not started |
-| Per-deployment PrefixRouter tokens and delivery to tenant gateways | Not started (until then every request is refused: 401) |
+| Node (`hive_node`), `hive-host` account, rootless Docker, loopback guard | Done, verified |
+| PrefixRouter code (`hive_prefixrouter_code`): shared, root-owned, pinned `hive-v0.3.0` | Done, verified |
+| Per-account stack for `nanotest`: OneCLI v1.45.0 (healthy) and PrefixRouter (stopped until the proxy credential exists, by design) | Applied; operator steps pending |
+| Retired `hive-host` stack | Stopped and disabled; data left on disk (see above) |
+| PrefixRouter `hive` branch: bind address, private debug dump, token authentication, sealed ledger, outbound proxy wiring, static ledger identity | Done, tests pass as `hive-host` with no network (`hive-v0.3.0`) |
+| Operator steps for `nanotest` (dashboard keys, `scripts/hive prefixrouter-proxy nanotest`) | Pending (yours) |
+| OneCLI database backup (scheduled, encrypted, restore-tested) | Not built |
+| How a non-operator human reaches their own OneCLI dashboard (non-login accounts) | Open (control plane) |
+| NanoClaw install role, using the account's existing OneCLI (`/add-onecli --reuse`) | Not started |
 
 ## Running PrefixRouter's tests (development)
 

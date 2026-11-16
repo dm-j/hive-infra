@@ -9,8 +9,9 @@
 # Rules come from two places, merged by port:
 #   * derived: every deployment's loopback Syncthing admin port, allowed only to
 #     that deployment's own user (plus root and the operators);
-#   * hive_loopback_guards_extra (inventory): other local services, e.g. the
-#     host OneCLI:  - { name: onecli, port: 10255, users: [hive-host] }
+#   * every inference stack's OneCLI dashboard, OneCLI gateway and PrefixRouter ports
+#     (hive_inference_stacks), allowed only to that stack's account;
+#   * hive_loopback_guards_extra (inventory): other local services.
 hive_deployments: []
 hive_operator_users: []
 hive_loopback_guards_extra: []

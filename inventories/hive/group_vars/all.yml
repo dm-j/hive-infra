@@ -10,11 +10,25 @@ hive_vault_sentinel_owner: root
 # access, e.g. over an SSH tunnel). Deployment users get only their own.
 hive_operator_users: [david]
 
-# Extra loopback-restricted services (merged by port with the derived
-# Syncthing admin ports). Added here when a service exists, e.g. host OneCLI:
-#   - { name: onecli, port: 10255, users: [hive-host] }
-hive_loopback_guards_extra:
-  # Host OneCLI (hive_onecli): the dashboard has no login in v1.45.0's local
-  # mode, so only hive-host (and root and the operators) may connect.
-  - { name: onecli-dashboard, port: 10254, users: [hive-host] }
-  - { name: onecli-gateway, port: 10255, users: [hive-host] }
+# Extra loopback-restricted services (merged by port with the derived rules for
+# Syncthing admin ports and inference stacks). None needed at present.
+hive_loopback_guards_extra: []
+
+# PrefixRouter: the deployed version. One root-owned, pinned copy per host under
+# hive_prefixrouter_code_root/<commit12>, shared by every inference stack.
+# Branch `hive` of the private repository; pin a COMMIT (a tag can move).
+hive_prefixrouter_commit: 32084608077e0626fc3b5882dcd96be17571064f
+hive_prefixrouter_tag: hive-v0.3.0
+hive_prefixrouter_code_root: /opt/hive/prefixrouter
+
+# Inference stacks: users fund their own inference, so each account that runs
+# agents gets its own OneCLI (their keys) and PrefixRouter, in its own account.
+# Ports are allocated per stack: OneCLI dashboard 10254 + 10n, gateway 10255 + 10n,
+# PrefixRouter 8787 + n (n = 0, 1, 2 ...). They must be unique on the host; the
+# loopback guard restricts each to its account automatically.
+# prefixrouter_auth: off (default; the guard restricts the port) or token.
+hive_inference_stacks:
+  - account: nanotest
+    onecli_dashboard_port: 10254
+    onecli_gateway_port: 10255
+    prefixrouter_port: 8787
