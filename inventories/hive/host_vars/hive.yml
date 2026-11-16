@@ -43,6 +43,16 @@ hive_deployments:
     # deployment home and outside every Syncthing folder.
     vault_manager: true
     vault_path: /home/nanotest/vault
+    # Top-level vault folders (names are data; see docs/decisions.md).
+    # 0x inbox, 1x entities, 2x periodic notes, 99 archive.
+    syncthing_vault_dirs:
+      - 00-Inbox
+      - 10-Entities
+      - 20-Daily
+      - 21-Weekly
+      - 22-Monthly
+      - 23-Yearly
+      - 99-Archive
     # Source checkouts that belong to the deployment. Verified to exist;
     # never cloned, pulled, reset or otherwise modified by provisioning.
     source_checkouts:

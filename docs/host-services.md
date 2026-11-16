@@ -459,8 +459,8 @@ filesystem (architecture v0.5 section 8). Role `hive_syncthing` (`vault.yml`) pr
 * The top-level folders, **configurable per deployment** (`syncthing_vault_dirs`; account-owned,
   0775, created if missing, never recursive, never removed or renamed). The default is the
   architecture v0.5 layout (`Transcripts/`, `Inbox/`, `Entities/`, `Projects/`, `Personal/`,
-  `History/`); a vault with another convention, such as a numbered `00-Inbox`, `05-Entities`,
-  `07-Daily` ... layout, overrides it. Names must be plain and unique ignoring case (Windows and
+  `History/`); a vault with another convention overrides it. `nanotest` uses `00-Inbox`, `10-Entities`,
+  `20-Daily`, `21-Weekly`, `22-Monthly`, `23-Yearly`, `99-Archive`. Names must be plain and unique ignoring case (Windows and
   Obsidian ignore case). Verify checks every declared folder exists. Only top-level names are
   provisioned; what goes inside (for example dated transcripts, digests, journals) belongs to the
   writers and the curator, and the worker mounts that enforce who may write where will need a
