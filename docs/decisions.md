@@ -20,12 +20,16 @@ document is newer and governs.
 | 2026-11-15 | Host services run as the unprivileged user `hive-host` (uid/gid 1100), declared in `hive_host_users`, separate from deployments | v0.5 section 3.2: host service identity must differ from tenant accounts |
 | 2026-11-15 | Node.js is the official tarball pinned by version and SHA-256, root-owned under `/opt/hive/node` (currently v24.22.3, "Krypton" LTS) | Debian 13 ships Node 20 but PrefixRouter and NanoClaw need 22+; a pin is reproducible and works on x64 and arm64 |
 | 2026-11-15 | Hive-specific PrefixRouter changes live on branch `hive` of `dm-j/PrefixRouter`; provisioning pins a commit of it | Keeps `main` unaffected; see host-services.md |
+| 2026-11-15 | PrefixRouter authenticates callers with a **per-deployment token** first (`x-prefixrouter-token`, hash-only storage, `prefixrouter token add/list/revoke`). **Mutual TLS between each deployment's egress gateway and PrefixRouter is the planned stronger mode** (architecture v0.5 section 10.2) and is a recorded future feature | A token is simple to provision and revoke; mTLS needs enrollment, rotation and revocation designed first. The router separates the credential from the identity it yields, so mTLS can be added without changing routing, logging or the ledger |
+| 2026-11-15 | PrefixRouter development tests run as `hive-host` inside an empty network namespace (no network), never as the operator account | Minimises exposure: the code under test cannot reach the internet or the LAN, and the operator account stays clean |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage
 
 * Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
   device pairing as an automated role.
+* mTLS between deployment gateways and PrefixRouter (token is the interim credential); certificate enrollment, rotation, revocation.
+* A read-only GitHub deploy key for `hive-host` so provisioning can clone the private PrefixRouter repo (today `hive-host` has no GitHub access and gets code by git bundle).
 * Authentication of control-plane command records (filenames are not proof of
   authorship).
 * Installing NanoClaw into a deployment; the upstream-sync account.

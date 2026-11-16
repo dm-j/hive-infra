@@ -35,14 +35,21 @@ follow the `current` link; old versions stay on disk until removed by hand.
 * Its start script sets `HTTPS_PROXY=http://127.0.0.1:10254`, a local
   credential-injecting proxy (OneCLI). So provider keys can live in the host
   OneCLI and never in PrefixRouter's own config.
-* **Gaps against the architecture**, to be closed on the `hive` branch of the
-  PrefixRouter repo (not in Ansible): it listens on all interfaces; it has no
-  caller authentication (attribution headers such as `x-agent-group` are
-  caller-supplied and forgeable); its logs are rotated away, not sealed
-  append-only segments (v0.5 section 11.3); only a macOS launchd installer
-  exists (Hive needs a hardened systemd unit); its own roadmap notes a proxy
-  credential leaking through container process arguments, to be understood
-  before go-live.
+* **Gaps against the architecture**, closed on the `hive` branch of the
+  PrefixRouter repo (not in Ansible) as follows:
+
+  | Gap | State |
+  |---|---|
+  | Listened on all interfaces with no way to restrict it | Done: `--host` / `PREFIXROUTER_HOST` / config `host` (default unchanged) |
+  | Wrote every OpenAI-shaped request body (prompts) to a fixed world-readable `/tmp/prefixrouter-last-request.json` | Done: opt-in via `PREFIXROUTER_DEBUG_LAST_REQUEST`, mode 0600. Found because the test suite failed for any account but the first to run it |
+  | No caller authentication; attribution headers forgeable | Done (token mode): per-deployment token, verified `tenantId`/`deploymentId` in logs. **mTLS planned** |
+  | Verified identity only in JSONL logs, not SQLite | Open: with the ledger change |
+  | Logs rotated away after 5 days, not sealed append-only segments (v0.5 11.3) | Open |
+  | Only a macOS launchd installer | Open: hardened systemd unit |
+  | Roadmap note: a proxy credential leaking via container process arguments | Open: understand before go-live |
+
+  Deploying with `auth.mode: "token"` also requires the router to be reachable
+  only on loopback or a private network (the token is a shared secret).
 
 ## Host OneCLI
 
@@ -69,4 +76,20 @@ branch. Provisioning pins a commit of `hive`, not a moving branch tip.
 | `hive_node` role, `hive_host_users` / `hive-host` | Written, dry-run clean; applied only after approval |
 | PrefixRouter role and systemd unit | Not started |
 | Host OneCLI role | Not started (install method undecided) |
-| PrefixRouter `hive` branch changes (bind address, authentication, ledger) | Not started |
+| PrefixRouter `hive` branch: bind address, private debug dump, token authentication | Done, tests pass as `hive-host` with no network (commit `2b29380`) |
+| PrefixRouter `hive` branch: sealed ledger, SQLite identity columns, systemd unit | Not started |
+
+## Running PrefixRouter's tests (development)
+
+Tests run as `hive-host`, not the operator account, inside an empty network
+namespace so the code under test cannot reach the internet or the LAN:
+
+```bash
+# one-time: hive-host holds a clone at ~hive-host/PrefixRouter (private repo,
+# so it is updated from a git bundle until it has a read-only deploy key)
+sudo unshare --net bash -c 'ip link set lo up && exec setpriv --reuid=$(id -u hive-host) \
+  --regid=$(id -g hive-host) --init-groups env -i HOME=/home/hive-host \
+  PATH=/opt/hive/node/current/bin:/usr/bin:/bin bash -c "cd ~/PrefixRouter && node test.js"'
+```
+
+Expected last line: `all tests passed`.
