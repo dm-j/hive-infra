@@ -456,8 +456,15 @@ safe (they are encrypted) and is a separate, open decision.
 The vault is a **directory**, not a container: `~/vault` on the account's own
 filesystem (architecture v0.5 section 8). Role `hive_syncthing` (`vault.yml`) provisions:
 
-* The layout: `Transcripts/`, `Inbox/`, `Entities/`, `Projects/`, `Personal/`, `History/`
-  (account-owned, 0775, created if missing, never recursive).
+* The top-level folders, **configurable per deployment** (`syncthing_vault_dirs`; account-owned,
+  0775, created if missing, never recursive, never removed or renamed). The default is the
+  architecture v0.5 layout (`Transcripts/`, `Inbox/`, `Entities/`, `Projects/`, `Personal/`,
+  `History/`); a vault with another convention, such as a numbered `00-Inbox`, `05-Entities`,
+  `07-Daily` ... layout, overrides it. Names must be plain and unique ignoring case (Windows and
+  Obsidian ignore case). Verify checks every declared folder exists. Only top-level names are
+  provisioned; what goes inside (for example dated transcripts, digests, journals) belongs to the
+  writers and the curator, and the worker mounts that enforce who may write where will need a
+  mapping from roles (inbox, entities, daily ...) to these names.
 * `.stignore` (managed, overwritten on every apply): device-local `**/tmp`, rebuildable
   worker state `.hive-local`, and editor/OS metadata (Obsidian workspace and cache,
   `.DS_Store`, `Thumbs.db`, `desktop.ini`, `~$*`). It first `#include`s `.stignore-user`,

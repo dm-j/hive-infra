@@ -11,6 +11,21 @@
     fail_msg: "vault_path {{ deployment.vault_path }} must be a clean absolute path below {{ deployment.home }}."
     quiet: true
 
+- name: "{{ deployment.name }} | vault directory names are plain, unique top-level names"
+  vars:
+    dirs: "{{ deployment.syncthing_vault_dirs | default(hive_syncthing_vault_dirs) }}"
+  ansible.builtin.assert:
+    that:
+      - dirs | length == dirs | unique | length
+      - dirs | select('match', '^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$') | list | length == dirs | length
+      - dirs | map('lower') | list | length == dirs | map('lower') | unique | list | length
+    fail_msg: >-
+      syncthing_vault_dirs for {{ deployment.name }} must be unique (ignoring case, which Windows and
+      Obsidian do), start with a letter or digit, and contain only letters, digits, space, dot, underscore
+      or hyphen. No slashes or hidden names: {{ dirs }}
+    quiet: true
+
+# Created if missing, never removed or renamed: a directory that is no longer listed is left alone.
 - name: "{{ deployment.name }} | vault top-level directories"
   ansible.builtin.file:
     path: "{{ deployment.vault_path }}/{{ item }}"
@@ -18,7 +33,7 @@
     owner: "{{ deployment.name }}"
     group: "{{ deployment.name }}"
     mode: "0775"
-  loop: "{{ hive_syncthing_vault_dirs }}"
+  loop: "{{ deployment.syncthing_vault_dirs | default(hive_syncthing_vault_dirs) }}"
 
 - name: "{{ deployment.name }} | vault ignore patterns (managed)"
   ansible.builtin.copy:

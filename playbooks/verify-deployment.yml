@@ -217,6 +217,26 @@
     success_msg: "Vault folder {{ r.folder }} at {{ r.path }}: state {{ r.state }}, no errors."
   when: deployment.syncthing | default(false) and deployment.vault_path is defined
 
+- name: "{{ deployment.name }} | declared vault directories"
+  ansible.builtin.stat:
+    path: "{{ deployment.vault_path }}/{{ item }}"
+  loop: "{{ deployment.syncthing_vault_dirs | default(hive_syncthing_vault_dirs) }}"
+  register: verify_vault_dirs
+  when: deployment.syncthing | default(false) and deployment.vault_path is defined
+
+- name: "{{ deployment.name }} | every declared vault directory exists, owned by the account"
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isdir
+      - item.stat.pw_name == deployment.name
+    fail_msg: "Vault directory {{ item.item }} is missing or not an account-owned directory."
+    quiet: true
+  loop: "{{ verify_vault_dirs.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: deployment.syncthing | default(false) and deployment.vault_path is defined
+
 - name: "{{ deployment.name }} | vault ignore patterns match the managed copy"
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../roles/hive_syncthing/files/vault.stignore"
