@@ -76,6 +76,49 @@ ports from every user except root, the operator accounts
 * Limits: TCP on loopback only. It does not restrict ports on external
   interfaces, and root can always connect.
 
+## PrefixRouter deployment (role `hive_prefixrouter`)
+
+* Runs as the user service `prefixrouter.service` of `hive-host`
+  (`node --use-env-proxy cli.js serve`), hardened (`NoNewPrivileges`,
+  `PrivateTmp`, `ProtectSystem=strict`, read-only home except
+  `~/prefixrouter-data`, no address families beyond IP and Unix sockets).
+* Code: **pinned to one commit** of branch `hive` (currently `hive-v0.2.0`,
+  `91c65b6`), fetched with a **read-only deploy key** generated on the host
+  (private half never leaves it) and GitHub's published SSH host keys (fetched
+  over TLS from GitHub's API, so the first connection is not trusted blindly).
+  To upgrade: change `hive_prefixrouter_commit` / `_tag` in
+  `roles/hive_prefixrouter/defaults/main.yml`, dry-run, apply (restarts the service).
+* State in `~/prefixrouter-data/` (mode 0700): `config.json` (managed; **no provider
+  keys**), `tokens.json` (hashes), `logs/`, `ledger/` (0750; only `ledger/sealed/`
+  is meant to be replicated), `onecli-ca.pem`, `env`.
+* **Authentication is on** (`auth.mode: token`) and the router listens on
+  `127.0.0.1:8787` only. With no tokens issued every request gets 401
+  (fail-closed). Issuing per-deployment tokens and delivering them to each
+  tenant's egress gateway is the next step.
+* **Outbound through OneCLI:** `HTTPS_PROXY=http://x:<agent token>@127.0.0.1:10255`
+  and `NODE_EXTRA_CA_CERTS` (the gateway CA, fetched by the role from OneCLI
+  and refreshed if it changes). Local backends bypass via `NO_PROXY`.
+* **Fail-closed on the credential:** the unit has
+  `ConditionFileNotEmpty=~/prefixrouter-proxy.env`, so PrefixRouter will not
+  start until the operator provides the OneCLI proxy credential (it would
+  otherwise bypass OneCLI). Verification asserts it is stopped in that state.
+
+### Operator steps to bring it up
+
+1. **Deploy key.** Add the host's *public* key as a **read-only** deploy key
+   on `dm-j/PrefixRouter` (GitHub: Settings, Deploy keys, leave "Allow write
+   access" unticked). The key is printed by `scripts/hive apply --tags
+   prefixrouter` ("PENDING: add the deploy key...") or
+   `sudo cat /home/hive-host/.ssh/prefixrouter_deploy.pub`. Then
+   `scripts/hive apply --tags prefixrouter` deploys the pinned code.
+2. **OneCLI agent and keys.** Open the OneCLI dashboard through the SSH tunnel,
+   create an agent `prefixrouter`, enter the provider keys there (never
+   through provisioning or an assistant), grant them to that agent.
+3. **Proxy credential.** `scripts/hive prefixrouter-proxy` reads the agent
+   token silently, writes `HTTPS_PROXY=...` to `~hive-host/prefixrouter-proxy.env`
+   (0600) and restarts the service. `scripts/hive verify` lists any step still
+   pending.
+
 ## Ledger and accounting layout
 
 The router's ledger directory (`ledger.dir`, owned by `hive-host`) holds
@@ -146,9 +189,10 @@ inference).
    them to it, and places the agent token in a 0600 `EnvironmentFile` for the
    service (never in process arguments: see the roadmap leak noted above). The
    provider keys never touch PrefixRouter's config.
-6. **PrefixRouter's own scripts point the proxy at port 10254**, which is the
-   OneCLI *dashboard*; the gateway proxy is 10255. The `hive` branch must make
-   the proxy URL explicit and configurable, not rely on that default.
+6. **Proxy port.** Only PrefixRouter's `npm run serve` script pointed at 10254
+   (OneCLI's *dashboard*); the `./prefixrouter` wrapper already used the
+   gateway port 10255. Fixed on the `hive` branch (`hive-v0.2.0`), and the role
+   sets the proxy explicitly.
 7. **Port collisions.** Each OneCLI instance defaults to 10254/10255/5432.
    Tenant deployments run their own, so ports (and compose project names) need
    per-instance allocation, as for Syncthing.
@@ -224,11 +268,13 @@ branch. Provisioning pins a commit of `hive`, not a moving branch tip.
 | Piece | State |
 |---|---|
 | `hive_node` role, `hive_host_users` / `hive-host` | Written, dry-run clean; applied only after approval |
-| PrefixRouter role and systemd unit | Not started |
+| PrefixRouter role (`hive_prefixrouter`) and user service | Built and applied up to the two operator steps: deploy key on GitHub, then the OneCLI proxy credential (see below). Fails closed: stays stopped without the credential |
 | Host OneCLI role | Not started (install method undecided) |
 | PrefixRouter `hive` branch: bind address, private debug dump, token authentication | Done, tests pass as `hive-host` with no network (commit `2b29380`) |
 | PrefixRouter `hive` branch: sealed ledger | Done, tests pass as `hive-host` with no network (commit `57ec8ab`) |
-| PrefixRouter `hive` branch: SQLite identity columns, hardened systemd unit | Not started |
+| PrefixRouter `hive` branch: outbound proxy wiring (`hive-v0.2.0`) | Done |
+| PrefixRouter `hive` branch: SQLite identity columns | Not started |
+| Per-deployment PrefixRouter tokens and delivery to tenant gateways | Not started (until then every request is refused: 401) |
 
 ## Running PrefixRouter's tests (development)
 

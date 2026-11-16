@@ -1,0 +1,26 @@
+# Managed by hive-infra (hive_prefixrouter).
+[Unit]
+Description=PrefixRouter (host inference proxy)
+Wants=onecli.service
+After=onecli.service
+# Do not start until the operator has provided the OneCLI proxy credential
+# (scripts/hive prefixrouter-proxy). Without it, requests would bypass OneCLI.
+ConditionFileNotEmpty=%h/{{ hive_prefixrouter_proxy_env_name }}
+
+[Service]
+Type=simple
+WorkingDirectory=%h/{{ hive_prefixrouter_code_dir_name }}
+EnvironmentFile=%h/{{ hive_prefixrouter_data_dir_name }}/env
+EnvironmentFile=%h/{{ hive_prefixrouter_proxy_env_name }}
+ExecStart=/opt/hive/node/current/bin/node --use-env-proxy %h/{{ hive_prefixrouter_code_dir_name }}/cli.js serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/{{ hive_prefixrouter_data_dir_name }}
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=default.target

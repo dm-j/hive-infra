@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: PrefixRouter host inference proxy (pinned commit, hive-host, via host OneCLI)
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

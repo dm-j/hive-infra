@@ -9,6 +9,10 @@
 #                          changes, verify, and prove protected state untouched
 #   scripts/hive snapshot  print the protected-state fingerprint
 #   scripts/hive inspect   re-run the read-only as-built inspection
+#   scripts/hive prefixrouter-proxy
+#                          store the OneCLI agent token PrefixRouter uses as its
+#                          proxy credential (read silently; never on a command
+#                          line), then (re)start PrefixRouter
 #   scripts/hive syncthing-password <deployment>
 #                          set the Syncthing admin password (stores only a
 #                          bcrypt hash in the private vars file; no sudo)
@@ -121,8 +125,10 @@ case "$CMD" in
   verify)
     need_sudo
     play verify playbooks/verify.yml "$@"
+    PENDING=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/$STAMP-verify.log" | grep -E "^ +msg: '?PENDING: " | sed -E "s/^ +msg: '?PENDING: //; s/'$//" | sort -u || true)
     if [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]]; then
       echo; echo "VERIFY: PASS"
+      if [[ -n $PENDING ]]; then echo; echo "Operator steps still pending:"; sed 's/^/  - /' <<<"$PENDING"; fi
     else
       echo; echo "VERIFY: FAIL (changed=$LAST_CHANGED failed=$LAST_FAILED rc=$LAST_RC)"; exit 1
     fi
@@ -191,6 +197,39 @@ case "$CMD" in
     printf '%s\n' "${RESULTS[@]}" | tee "$LOGDIR/$STAMP-acceptance.txt"
     if $pass; then echo "RESULT: PASS" | tee -a "$LOGDIR/$STAMP-acceptance.txt"
     else echo "RESULT: FAIL" | tee -a "$LOGDIR/$STAMP-acceptance.txt"; exit 1; fi
+    ;;
+
+  prefixrouter-proxy)
+    user=${HIVE_PREFIXROUTER_USER:-hive-host}
+    port=${HIVE_ONECLI_GATEWAY_PORT:-10255}
+    id -u "$user" >/dev/null 2>&1 || { echo "unknown user: $user" >&2; exit 1; }
+    need_sudo
+    read -r -s -p "OneCLI agent token for the prefixrouter agent: " tok; echo
+    [[ ${#tok} -ge 8 ]] || { echo "that does not look like a token" >&2; exit 1; }
+    home=$(getent passwd "$user" | cut -d: -f6)
+    # The token goes to the writer on stdin only (never argv/env/log); only the
+    # proxy URL line is stored, in a mode 0600 file owned by $user.
+    WRITE_PROXY_PY=$(cat <<'PY'
+import os, sys, urllib.parse
+path, port = sys.argv[1], sys.argv[2]
+tok = sys.stdin.read().strip()
+if not tok:
+    sys.exit("empty token")
+line = "HTTPS_PROXY=http://x:%s@127.0.0.1:%s\n" % (urllib.parse.quote(tok, safe=""), port)
+tmp = path + ".tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    f.write("# Operator-provided (scripts/hive prefixrouter-proxy). Secret: mode 0600, never share.\n" + line)
+os.replace(tmp, path)
+PY
+)
+    printf '%s' "$tok" | sudo -n -u "$user" python3 -I -c "$WRITE_PROXY_PY" "$home/prefixrouter-proxy.env" "$port"
+    unset tok
+    echo "Stored the proxy credential for $user (mode 0600)."
+    uid=$(id -u "$user")
+    sudo -n -u "$user" env XDG_RUNTIME_DIR=/run/user/$uid systemctl --user restart prefixrouter.service \
+      && echo "PrefixRouter restarted." \
+      || echo "PrefixRouter did not start (is the code deployed? run: scripts/hive apply --tags prefixrouter)."
     ;;
 
   syncthing-password)

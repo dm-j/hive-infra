@@ -31,3 +31,5 @@
     # After the guard, so OneCLI's ports are never reachable unguarded.
     - role: hive_onecli
       tags: [onecli]
+    - role: hive_prefixrouter
+      tags: [prefixrouter]

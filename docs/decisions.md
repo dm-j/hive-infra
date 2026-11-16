@@ -25,6 +25,8 @@ document is newer and governs.
 | 2026-11-15 | Local services bound to loopback are restricted per user with an nftables guard (root, operators and the owner only; others are dropped), verified on every `scripts/hive verify` | Loopback is shared by all accounts on the host, so a login alone is not tenant isolation. Also protects `nanotest`'s Syncthing admin port, which previously any account could reach |
 | 2026-11-15 | Host OneCLI is **v1.45.0** (NanoClaw's pin), deployed only behind the loopback guard, dashboard reached by **SSH tunnel as the operator only** | Smallest stack and the version NanoClaw supports; v1.45.0's local mode has no dashboard login, so the guard is what protects it |
 | 2026-11-15 | Host OneCLI images are pinned by digest; its database is never published; its secrets are generated once on the host, mode 0600 | Upstream publishes Postgres on loopback with default credentials; digests stop a moved tag changing what runs |
+| 2026-11-15 | PrefixRouter is deployed pinned to a commit (`hive-v0.2.0`), fetched with a read-only deploy key generated on the host and GitHub's TLS-fetched SSH host keys; it will not start until the operator provides the OneCLI proxy credential (fail-closed) | A moving branch or a tag can change what runs; running without the proxy credential would bypass OneCLI |
+| 2026-11-15 | PrefixRouter runs with token authentication on and no tokens issued, so every request is refused until per-deployment tokens exist | Secure default; token issuance and delivery to tenant gateways is the next step |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage
