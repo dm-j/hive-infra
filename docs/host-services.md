@@ -175,7 +175,12 @@ inference).
 * Generates `~hive-host/.onecli/.env` **once** (mode 0600, by `hive-host`):
   `POSTGRES_PASSWORD` and `SECRET_ENCRYPTION_KEY`. Never rewritten, never in
   the inventory, Git, logs or arguments. **Back up `SECRET_ENCRYPTION_KEY`**
-  (an operator task): losing it makes every stored secret unrecoverable.
+  (an operator task): losing it makes every stored secret unrecoverable. The
+  file is readable only by `hive-host`, so the operator needs `sudo` (copy it
+  with `sudo install -m 600 -o <operator> ...` rather than printing it). The
+  key alone is not a full backup: the secrets live in the Postgres database,
+  which needs its own dump; keep dump and key apart. A scheduled, tested
+  encrypted dump is not built yet.
 * Ports: dashboard `127.0.0.1:10254`, gateway proxy `127.0.0.1:10255`,
   guarded to `hive-host` (+ root + operators). Verified: `nobody` and
   `nanotest` time out; `hive-host` and the operator connect.
