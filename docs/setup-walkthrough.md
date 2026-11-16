@@ -215,5 +215,5 @@ agent and enter their own provider keys, then run
 * `hive-infra` has no Git commits yet.
 * `~nanotest/nanoclaw-memory-handoff-v0.3-qmd-remote-mailbox/` is owned by
   `david` (0700); see as-built Finding 2.
-* The Syncthing vault folder, peers and `.stignore` are not managed yet.
+* The Syncthing vault folder and `.stignore` are managed (see host-services.md); peer pairing is not.
 * Tenant containerd (`containerd.service`) still runs unused (Finding 3).

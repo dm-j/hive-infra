@@ -26,3 +26,6 @@ hive_deployments: []
 #       syncthing_gui_password_hash: "$2a$10$..."
 hive_private: {}
 hive_syncthing_gui_socket_permissions_default: "0600"
+
+# The vault's Syncthing folder settings (hive_syncthing_vault_*) live in
+# inventories/hive/group_vars/all.yml, because verify-deployment.yml uses them too.

@@ -1,0 +1,20 @@
+// Managed by hive-infra (hive_syncthing); overwritten on every apply.
+// Your own patterns go in .stignore-user (created once, never overwritten, not synced).
+// Syncthing uses the first matching pattern, so yours take precedence.
+#include .stignore-user
+
+// Device-local files: the include target and device scratch are never synced.
+.stignore-user
+**/tmp
+
+// Rebuildable worker state (indexes, caches) is local to each replica.
+.hive-local
+
+// Editor and OS metadata (Obsidian on Windows/Android, macOS, Windows).
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+(?d).DS_Store
+(?d)Thumbs.db
+(?d)desktop.ini
+~$*

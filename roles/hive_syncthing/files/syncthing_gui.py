@@ -13,6 +13,8 @@ Input:
 An address that starts with "/" is a Unix socket path (Syncthing's own
 format; it rejects "unix://" URLs).
   {"mode": "probe", "home": "/home/x"}
+  {"mode": "folder", "home": "/home/x", "check": false,
+   "folder": {"id": "vault", "label": "Vault", "path": "/home/x/vault", "type": "sendreceive"}}
 
 converge: compares the live GUI configuration (GET /rest/config/gui, using
 the API key from config.xml) with the desired settings, and PATCHes only the
@@ -20,6 +22,12 @@ keys that differ unless check is true. Syncthing stores a bcrypt hash
 verbatim, so the plaintext password never passes through provisioning and the
 comparison is exact. GUI changes are applied by Syncthing without a process
 restart.
+
+folder: makes sure ONE Syncthing folder exists as declared. It creates the
+folder if missing (shared with this device only: peers are never managed here),
+corrects its label, type and ignorePerms if they differ, refuses (error) if the
+same id points at a different path, and never touches or removes any other
+folder. Reports the folder's live state (idle, scanning, error ...).
 
 probe: acts as an anonymous local client. It fetches the GUI page for a CSRF
 token and then calls an authenticated REST endpoint without credentials.
@@ -33,6 +41,7 @@ import socket
 import ssl
 import sys
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 
 ENFORCED = {"insecureAdminAccess": False, "insecureSkipHostcheck": False, "authMode": "static"}
@@ -181,6 +190,73 @@ def converge(a):
     return out
 
 
+FOLDER_KEYS = ("label", "type", "ignorePerms")
+
+
+def folder_status(addr, tls, key, fid):
+    """Live state of a folder, polled briefly: a new folder starts as 'scan-waiting'/''."""
+    state = {}
+    for _ in range(40):
+        status, _, body = request(addr, tls, "GET", "/rest/db/status?folder=" + urllib.parse.quote(fid, safe=""),
+                                  headers={"X-API-Key": key})
+        if status == 200:
+            d = json.loads(body)
+            state = {"state": d.get("state", ""), "errors": d.get("errors", 0),
+                     "pull_errors": d.get("pullErrors", 0), "invalid": d.get("invalid", "")}
+            if state["state"]:
+                break
+        time.sleep(0.5)
+    return state
+
+
+def folder(a):
+    cfg = read_config(a["home"])
+    addr, tls, key = cfg["address"], cfg["tls"], cfg["apikey"]
+    if not key:
+        raise RuntimeError("config.xml has no API key")
+    wait_healthy(addr, tls)
+    f = a["folder"]
+    fid = f["id"]
+    desired = {"label": f["label"], "type": f["type"], "ignorePerms": True}
+    H = {"X-API-Key": key}
+    url = "/rest/config/folders/" + urllib.parse.quote(fid, safe="")
+    status, _, body = request(addr, tls, "GET", url, headers=H)
+    out = {"folder": fid, "path": f["path"], "check": bool(a.get("check"))}
+    if status == 404:
+        out.update(changed=True, created=True, keys=["created"])
+        if a.get("check"):
+            return out
+        st, _, b = request(addr, tls, "GET", "/rest/system/status", headers=H)
+        if st != 200:
+            raise RuntimeError("GET /rest/system/status returned HTTP %d" % st)
+        my_id = json.loads(b)["myID"]
+        st, _, b = request(addr, tls, "GET", "/rest/config/defaults/folder", headers=H)
+        if st != 200:
+            raise RuntimeError("GET /rest/config/defaults/folder returned HTTP %d" % st)
+        new = json.loads(b)
+        new.update(id=fid, path=f["path"], devices=[{"deviceID": my_id}], **desired)
+        st, _, b = request(addr, tls, "POST", "/rest/config/folders", body=new, headers=H)
+        if st not in (200, 201):
+            raise RuntimeError("POST /rest/config/folders returned HTTP %d: %s"
+                               % (st, b.decode(errors="replace").strip()[:200]))
+    elif status == 200:
+        live = json.loads(body)
+        if os.path.normpath(live.get("path", "")) != os.path.normpath(f["path"]):
+            raise RuntimeError("folder %r already exists with a different path (%s, wanted %s); "
+                               "not repointing it" % (fid, live.get("path"), f["path"]))
+        keys = sorted(k for k, v in desired.items() if live.get(k) != v)
+        out.update(changed=bool(keys), created=False, keys=keys)
+        if keys and not a.get("check"):
+            st, _, b = request(addr, tls, "PATCH", url, body={k: desired[k] for k in keys}, headers=H)
+            if st != 200:
+                raise RuntimeError("PATCH %s returned HTTP %d: %s" % (url, st, b.decode(errors="replace").strip()[:200]))
+    else:
+        raise RuntimeError("GET %s returned HTTP %d" % (url, status))
+    if not out["check"] or not out["changed"]:
+        out.update(folder_status(addr, tls, key, fid))
+    return out
+
+
 def probe(a):
     cfg = read_config(a["home"])
     addr, tls = cfg["address"], cfg["tls"]
@@ -203,7 +279,7 @@ def probe(a):
 def main():
     try:
         a = json.load(sys.stdin)
-        out = converge(a) if a.get("mode") == "converge" else probe(a)
+        out = {"converge": converge, "folder": folder}.get(a.get("mode"), probe)(a)
         out["ok"] = True
     except Exception as e:  # message never contains the API key or hash
         out = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}

@@ -47,3 +47,14 @@ hive_backup_age_recipients: []
 hive_backup_dir: /var/backups/hive
 hive_backup_keep: 14
 hive_backup_recipients_file: /etc/hive/backup-recipients
+
+# The deployment's vault as a Syncthing folder (deployments with vault_path).
+# Syncthing folder settings are not synced between peers, so these are per host;
+# the folder ID must match on every replica of one logical vault. Override per
+# deployment with syncthing_vault_folder_id / _label / _type (sendreceive,
+# receiveonly for an inspection-only mirror). Only storage and the folder are
+# managed: devices (peers) are paired by the operator, never by this role.
+hive_syncthing_vault_folder_id: vault
+hive_syncthing_vault_label: Vault
+hive_syncthing_vault_type: sendreceive
+hive_syncthing_vault_dirs: [Transcripts, Inbox, Entities, Projects, Personal, History]

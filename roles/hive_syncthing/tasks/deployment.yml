@@ -30,3 +30,9 @@
 - name: "{{ deployment.name }} | authenticated, local-only admin GUI/API"
   ansible.builtin.include_tasks: gui.yml
   when: not ansible_check_mode or hive_syncthing_config_stat.stat.exists
+
+- name: "{{ deployment.name }} | vault storage and its Syncthing folder"
+  ansible.builtin.include_tasks: vault.yml
+  when:
+    - deployment.vault_path is defined
+    - not ansible_check_mode or hive_syncthing_config_stat.stat.exists

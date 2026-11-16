@@ -449,3 +449,36 @@ computer and decrypt it (`age -d -i hive-backup-key.txt <file>`).
 Backups stay on this disk unless copied elsewhere; they protect against mistakes
 and corruption, not loss of the machine. Copying the encrypted files off-host is
 safe (they are encrypted) and is a separate, open decision.
+
+
+## Vault storage (16 November 2026)
+
+The vault is a **directory**, not a container: `~/vault` on the account's own
+filesystem (architecture v0.5 section 8). Role `hive_syncthing` (`vault.yml`) provisions:
+
+* The layout: `Transcripts/`, `Inbox/`, `Entities/`, `Projects/`, `Personal/`, `History/`
+  (account-owned, 0775, created if missing, never recursive).
+* `.stignore` (managed, overwritten on every apply): device-local `**/tmp`, rebuildable
+  worker state `.hive-local`, and editor/OS metadata (Obsidian workspace and cache,
+  `.DS_Store`, `Thumbs.db`, `desktop.ini`, `~$*`). It first `#include`s `.stignore-user`,
+  so the account's own patterns take precedence. `.stignore-user` is created once, empty,
+  never overwritten, and is itself never synced.
+* A Syncthing folder with ID `vault` (type `sendreceive`, `ignorePerms` on, since Hive and
+  not Syncthing enforces who may write what), shared with **this device only**. Created
+  through Syncthing's API, live, no restart. The helper (`files/syncthing_gui.py`, mode
+  `folder`) never touches other folders (the default `~/Sync` folder is left alone),
+  never removes anything, and refuses to repoint an existing folder ID at a different path.
+
+**Not managed, by design:** peers. Pairing devices (the Windows mirror, the Reachy Pi) is
+an operator-approved step; the folder ID (`vault`, overridable with
+`syncthing_vault_folder_id`) must match on every replica of one logical vault. Use
+`receiveonly` (`syncthing_vault_type`) for an inspection-only mirror: it is not a backup
+(Syncthing propagates accidental edits and deletions).
+
+Verified on every `scripts/hive verify`: the folder exists with the declared path, label
+and type; Syncthing reports it healthy (state, no errors, not invalid); `.stignore`
+matches the managed copy (tampering was tested: verify failed, apply repaired it). The
+Vault Manager sentinel check (root-owned, outside the home and every Syncthing folder)
+already existed. The `vault-manager` curator worker (Claude Code in a disposable container,
+inference via the account's PrefixRouter) is **not** built; see the architecture document
+section 8.4 for its open details.
