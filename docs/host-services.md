@@ -44,12 +44,21 @@ follow the `current` link; old versions stay on disk until removed by hand.
   | Wrote every OpenAI-shaped request body (prompts) to a fixed world-readable `/tmp/prefixrouter-last-request.json` | Done: opt-in via `PREFIXROUTER_DEBUG_LAST_REQUEST`, mode 0600. Found because the test suite failed for any account but the first to run it |
   | No caller authentication; attribution headers forgeable | Done (token mode): per-deployment token, verified `tenantId`/`deploymentId` in logs. **mTLS planned** |
   | Verified identity only in JSONL logs, not SQLite | Open: with the ledger change |
-  | Logs rotated away after 5 days, not sealed append-only segments (v0.5 11.3) | Open |
+  | Logs rotated away after 5 days, not sealed append-only segments (v0.5 11.3) | Done: optional `ledger` (sealed segments, hash manifests, `ledger verify`). Open within it: segment signatures, price version on events, strict fail-closed mode |
   | Only a macOS launchd installer | Open: hardened systemd unit |
   | Roadmap note: a proxy credential leaking via container process arguments | Open: understand before go-live |
 
   Deploying with `auth.mode: "token"` also requires the router to be reachable
   only on loopback or a private network (the token is a shared secret).
+
+## Ledger and accounting layout
+
+The router's ledger directory (`ledger.dir`, owned by `hive-host`) holds
+`active/` (never replicated) and `sealed/` (the only part to replicate, to the
+operator-owned accounting collector over a separate Syncthing folder, never an
+agent vault; architecture v0.5 11.3). Importers de-duplicate by `eventId`.
+Costs are estimates, not invoices. Provisioning must create the directory
+outside any tenant-accessible path, mode 0750.
 
 ## Host OneCLI
 
@@ -77,7 +86,8 @@ branch. Provisioning pins a commit of `hive`, not a moving branch tip.
 | PrefixRouter role and systemd unit | Not started |
 | Host OneCLI role | Not started (install method undecided) |
 | PrefixRouter `hive` branch: bind address, private debug dump, token authentication | Done, tests pass as `hive-host` with no network (commit `2b29380`) |
-| PrefixRouter `hive` branch: sealed ledger, SQLite identity columns, systemd unit | Not started |
+| PrefixRouter `hive` branch: sealed ledger | Done, tests pass as `hive-host` with no network (commit `57ec8ab`) |
+| PrefixRouter `hive` branch: SQLite identity columns, hardened systemd unit | Not started |
 
 ## Running PrefixRouter's tests (development)
 
