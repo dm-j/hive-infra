@@ -1,9 +1,13 @@
 # Operator to-do (things only you can do)
 
-Written 16 November 2026. Tick off in order. Steps 1 and 2 need a computer (the
+Written 16 November 2026. Tick off in order. Steps 1 (done) and 2 need a computer (the
 phone cannot easily tunnel to the OneCLI dashboard).
 
-## 1. Give PrefixRouter its OneCLI credential (nanotest)
+## 1. Give PrefixRouter its OneCLI credential (nanotest) — DONE 2026-11-16
+
+Completed and proven: one request through `role/cheap-worker` returned HTTP 200 and the
+gateway log showed agent `PrefixRouter` accepted for ollama.com. Steps kept for re-running
+(for example after rotating the agent token).
 
 1. On your computer: `ssh -L 10254:127.0.0.1:10254 hive`, then open http://127.0.0.1:10254.
 2. Overview page: copy the **personal API key**. (Not an agent token; the dashboard
