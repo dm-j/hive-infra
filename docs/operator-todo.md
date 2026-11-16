@@ -1,7 +1,18 @@
 # Operator to-do (things only you can do)
 
 Written 16 November 2026. Tick off in order. Steps 1 and 2 need a computer (the
-phone cannot easily tunnel to the OneCLI dashboard).
+phone cannot easily tunnel to the OneCLI dashboard); step 0 needs a real browser.
+
+## 0. Let the server push to the new `dm-j/hive-infra` repo (needs a browser, not the GitHub phone app)
+
+The GitHub token the server already uses is limited to chosen repositories, so a push is refused
+(`403 Write access to repository not granted`). **No new token is needed**; widen the existing one:
+
+1. In a desktop or normal mobile browser (the Android app lacks these pages):
+   GitHub, then **Settings → Developer settings → Personal access tokens → Fine-grained tokens**.
+2. Open the token starting `github_pat_11AJUGCAY0...`.
+3. **Repository access**: add `dm-j/hive-infra`. **Permissions**: **Contents = Read and write**. Save.
+4. Tell Claude; it pushes `main` (`git push -u origin main`). The history was scanned: no secrets.
 
 ## 1. Give PrefixRouter its OneCLI credential (nanotest)
 
@@ -36,5 +47,4 @@ Already done for you: the `PrefixRouter` agent (selective grants), the Ollama se
 ## Decisions waiting for you (not urgent)
 
 * Record "separate OneCLI agent identities are the default, not a requirement" in `docs/decisions.md`? (Claude asked; unanswered.)
-* A private remote for `hive-infra` (its commits exist only on this server).
 * Where to copy encrypted backups off this machine.
