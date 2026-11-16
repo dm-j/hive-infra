@@ -221,7 +221,7 @@ print(s["onecli_dashboard_port"], s["onecli_gateway_port"], d["hive_prefixrouter
     # The key travels on stdin only (never argv/env/log) and is not stored.
     read -r -s -p "OneCLI personal API key (dashboard Overview page; used once, not stored): " key; echo
     [[ ${#key} -ge 8 ]] || { echo "that does not look like an API key" >&2; exit 1; }
-    printf '%s\n' "$key" | sudo -n -D "$home" -u "$user" env PREFIXROUTER_CONFIG="$home/prefixrouter-data/config.json" \
+    cd / && printf '%s\n' "$key" | sudo -n -u "$user" env PREFIXROUTER_CONFIG="$home/prefixrouter-data/config.json" \
       /opt/hive/node/current/bin/node "$cli" onecli-setup --url "http://127.0.0.1:$dash" \
       --agent prefixrouter --name PrefixRouter --proxy "127.0.0.1:$gw" \
       --env-out "$home/prefixrouter-proxy.env" --ca-out "$home/prefixrouter-data/onecli-ca.pem" \
