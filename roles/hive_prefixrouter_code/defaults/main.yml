@@ -5,3 +5,51 @@
 # deploy key does. Branch `hive` of the repository; pin a COMMIT (a tag can move).
 hive_prefixrouter_code_user: hive-host
 hive_prefixrouter_repo: git@github.com:dm-j/PrefixRouter.git
+
+# The shared host routing file: provider endpoints, their prefix rules and the
+# starter role aliases. Installed root-owned and read-only at this path,
+# overwritten on every apply; each account's PrefixRouter reads it as the lower
+# layer, under that account's own user file (see hive_prefixrouter). No keys:
+# each user's OneCLI injects their own. Local backends (LM Studio, a local
+# Ollama) are not here; a user who runs one adds it in their own file.
+# The Ollama Cloud model names in the role aliases are carried over from the
+# operator's own setup and are UNVERIFIED against the direct API
+# (https://ollama.com); check them once a key is in place.
+# (hive_prefixrouter_host_dir and _host_file are set in the inventory, group_vars/all.yml.)
+hive_prefixrouter_host_config:
+  endpoints:
+    anthropic:
+      target: https://api.anthropic.com
+      shapes: [anthropic]
+      requestTransform: anthropicStrict
+      cacheTtlMs: 300000
+    openai:
+      target: https://api.openai.com
+      shapes: [openai]
+      cacheTtlMs: 300000
+    ollama:
+      target: https://ollama.com
+      shapes: [openai]
+      responseTransform: ollama
+      timeoutMs: 180000
+      cacheTtlMs: 7200000
+    fireworks:
+      target: https://api.fireworks.ai/inference
+      shapes: [openai]
+      cacheTtlMs: 300000
+    zai:
+      target: https://api.z.ai/api/anthropic
+      shapes: [anthropic]
+      cacheTtlMs: 300000
+  rules:
+    - { match: "anthropic/*", endpoint: anthropic, stripPrefix: true }
+    - { match: "openai/*", endpoint: openai, stripPrefix: true }
+    - { match: "ollama/gemma4:31b-cloud", endpoint: ollama, cacheTtlMs: 180000, rewriteModel: "gemma4:31b-cloud" }
+    - { match: "ollama/*", endpoint: ollama, stripPrefix: true }
+    - { match: "fireworks/*", endpoint: fireworks, stripPrefix: true }
+    - { match: "zai/*", endpoint: zai, stripPrefix: true }
+    - { match: "role/cheap-worker", endpoint: ollama, rewriteModel: "deepseek-v4.1-flash:1017-cloud", simpleName: DeepSeek-4.1-Flash }
+    - { match: "role/conversational-agent", endpoint: ollama, rewriteModel: "gemma4:31b-cloud", simpleName: Gemma4, cacheTtlMs: 180000 }
+    - { match: "role/medium-worker", endpoint: ollama, rewriteModel: "glm-5.3-flash:cloud", simpleName: GLM-5.3-Flash }
+    - { match: "role/code-worker", endpoint: ollama, rewriteModel: "deepseek-v4.1-flash:1017-cloud" }
+    - { match: "*", endpoint: anthropic }

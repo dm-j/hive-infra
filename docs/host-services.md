@@ -371,3 +371,16 @@ sudo unshare --net bash -c 'ip link set lo up && exec setpriv --reuid=$(id -u hi
 ```
 
 Expected last line: `all tests passed`.
+
+
+## Routing configuration layers (16 November 2026)
+
+Each account's PrefixRouter reads three layers (PrefixRouter `hive-v0.4.0`):
+
+1. `~/prefixrouter-data/config.json`: platform settings written by Ansible (port, bind, auth, ledger identity, `layers`). Not user-editable by design.
+2. `/etc/hive/prefixrouter/host.json`: shared, root-owned, read-only to accounts; content in `roles/hive_prefixrouter_code/defaults/main.yml` (`hive_prefixrouter_host_config`). Linked from `~/prefixrouter-host.json`.
+3. `~/prefixrouter-user.json`: the account's own file, created once as an empty starter and never overwritten.
+
+Rules from the user file are checked first, then the host file's; endpoints merge by name, field by field. Edits apply on the next request. Validate with `prefixrouter config check` (run as the account with `PREFIXROUTER_CONFIG=~/prefixrouter-data/config.json`). The host file's Ollama Cloud model names are carried over from the operator's local-daemon setup and are **unverified** against `https://ollama.com`; Ollama Cloud's key must be added in the user's OneCLI as a secret for host `ollama.com` (header injection support in OneCLI v1.45.0 not yet checked). Local backends (LM Studio, local Ollama) are not in the host file.
+
+**Lesson recorded:** Ansible's `file` module with `state: link` applies `owner`/`group` to the link's *target*. An early version handed the host file to the account; the verification (`hostfile=root 644`, `hostwrite=readonly`) caught it. The link task sets no owner.

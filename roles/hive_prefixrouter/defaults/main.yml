@@ -6,20 +6,11 @@ hive_prefixrouter_bind: 127.0.0.1
 hive_prefixrouter_host_id: "{{ inventory_hostname }}"
 hive_prefixrouter_ledger_segment_minutes: 60
 
-# Routing. No keys: this account's OneCLI gateway injects the user's credentials.
-hive_prefixrouter_endpoints:
-  anthropic:
-    target: https://api.anthropic.com
-    shapes: [anthropic]
-    requestTransform: anthropicStrict
-    cacheTtlMs: 300000
-  openai:
-    target: https://api.openai.com
-    shapes: [openai]
-    cacheTtlMs: 300000
-hive_prefixrouter_rules:
-  - { match: "anthropic/*", endpoint: anthropic, stripPrefix: true }
-  - { match: "openai/*", endpoint: openai, stripPrefix: true }
+# Routing comes from two layers read on top of this account's platform config:
+# the shared host file (installed by hive_prefixrouter_code, read-only) and the
+# user's own file below (created once, never overwritten, theirs to edit; its
+# rules are checked first). No keys anywhere in these: the user's OneCLI injects them.
+# (the file names are set in the inventory, group_vars/all.yml.)
 
 hive_prefixrouter_data_dir_name: prefixrouter-data
 hive_prefixrouter_proxy_env_name: prefixrouter-proxy.env

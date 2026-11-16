@@ -8,6 +8,5 @@
     'segmentMinutes': hive_prefixrouter_ledger_segment_minutes | int,
     'identity': {'tenantId': hive_prefixrouter_tenant_id, 'deploymentId': hive_prefixrouter_deployment_id}
   },
-  'endpoints': hive_prefixrouter_endpoints,
-  'rules': hive_prefixrouter_rules
+  'layers': [hive_prefixrouter_host_file, hive_prefixrouter_home ~ '/' ~ hive_prefixrouter_user_file_name]
 } | to_nice_json }}

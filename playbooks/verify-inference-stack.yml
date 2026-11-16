@@ -85,6 +85,16 @@
     i = c['ledger'].get('identity', {})
     print(c['auth']['mode'], c['host'], c['port'], i.get('tenantId'), i.get('deploymentId'), 'apikeys=%d' % t.lower().count('apikey'))
     " 2>/dev/null || echo missing)"
+    hf={{ hive_prefixrouter_host_file }}
+    echo "hostfile=$(stat -c '%U %a' $hf 2>/dev/null || echo missing)"
+    echo "hostlink=$(readlink $h/{{ hive_prefixrouter_host_link_name }} 2>/dev/null || echo missing)"
+    echo "userfile=$(stat -c '%U %a' $h/{{ hive_prefixrouter_user_file_name }} 2>/dev/null || echo missing)"
+    echo "hostwrite=$(runuser -u {{ vs_user }} -- test -w $hf && echo writable || echo readonly)"
+    code={{ hive_prefixrouter_code_root }}/{{ hive_prefixrouter_commit[:12] }}
+    if [ -f $code/cli.js ]; then
+      if runuser -u {{ vs_user }} -- env PREFIXROUTER_CONFIG=$d/config.json /opt/hive/node/current/bin/node $code/cli.js config check >/dev/null 2>&1
+      then echo "routingcheck=ok"; else echo "routingcheck=FAILED"; fi
+    else echo "routingcheck=nocode"; fi
     export XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }}
     echo "unit=$(runuser -u {{ vs_user }} -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR \
       systemctl --user is-active prefixrouter.service 2>&1)"
@@ -112,6 +122,11 @@
       - "'ledger=' ~ vs_user ~ ' 750' in o"
       - "'proxyenv=' ~ vs_user ~ ' 600 ' in o"
       - "'ca=-----BEGIN CERTIFICATE-----' in o"
+      - "'hostfile=root 644' in o"
+      - "'hostlink=' ~ hive_prefixrouter_host_file in o"
+      - "'userfile=' ~ vs_user ~ ' 644' in o"
+      - "'hostwrite=readonly' in o"
+      - "'routingcheck=FAILED' not in o"
       - "'config=' ~ vs_auth ~ ' 127.0.0.1 ' ~ vs_port ~ ' ' ~ ident ~ ' apikeys=0' in o"
     fail_msg: "PrefixRouter for {{ stack.account }} deviates from the declared state: {{ o }}"
     success_msg: "{{ stack.account }}: PrefixRouter files, auth ({{ vs_auth }}), loopback bind, ledger identity and absence of provider keys as declared."

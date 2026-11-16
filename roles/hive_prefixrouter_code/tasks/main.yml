@@ -97,3 +97,29 @@
     ssh_opts: "-o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile={{ hive_prefixrouter_known_hosts }} -o StrictHostKeyChecking=yes"
     force: false
   when: hive_prefixrouter_access.rc == 0 and (not ansible_check_mode or hive_prefixrouter_root_stat.stat.exists)
+
+- name: Look for the installed code (absent until the deploy key is added)
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_code_dir }}/cli.js"
+  register: hive_prefixrouter_code_present
+
+- name: Directory for the shared host routing file (root-owned)
+  ansible.builtin.file:
+    path: "{{ hive_prefixrouter_host_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Overwritten on every apply, so the host file is managed in one place. It is
+# checked with PrefixRouter's own `config check` before it replaces the live
+# one, so a bad file fails the apply instead of breaking every account.
+- name: Shared host routing file (root-owned, read-only to accounts, checked before install)
+  ansible.builtin.copy:
+    content: "{{ hive_prefixrouter_host_config | to_nice_json }}\n"
+    dest: "{{ hive_prefixrouter_host_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "env PREFIXROUTER_CONFIG=%s /opt/hive/node/current/bin/node {{ hive_prefixrouter_code_dir }}/cli.js config check"
+  when: hive_prefixrouter_code_present.stat.exists

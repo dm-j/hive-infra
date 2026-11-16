@@ -71,6 +71,29 @@
     msg: "PENDING: OneCLI for {{ stack.account }} is not up yet, so its CA was not fetched (apply --tags onecli)"
   when: hive_prefixrouter_data_stat.stat.exists and hive_prefixrouter_ca.rc | default(0) != 0
 
+# The user's routing file: created once with an empty starter, then theirs.
+- name: The user's routing file exists (created once, never overwritten)
+  ansible.builtin.copy:
+    content: |
+      {
+        "endpoints": {},
+        "rules": []
+      }
+    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_file_name }}"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0644"
+    force: false
+
+- name: Link to the shared host routing file, so it is easy to find (read-only)
+  ansible.builtin.file:
+    src: "{{ hive_prefixrouter_host_file }}"
+    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_host_link_name }}"
+    state: link
+    force: "{{ ansible_check_mode }}"   # in a dry run the host file may not exist yet
+    # No owner/group here: on a link they would be applied to the TARGET (the
+    # shared host file), handing it to the account. The link stays root-owned.
+
 - name: PrefixRouter configuration (no secrets; keys live in the user's OneCLI)
   ansible.builtin.template:
     src: config.json.j2
@@ -146,7 +169,7 @@
   when: not ansible_check_mode or hive_prefixrouter_unit is not changed
 
 # Code, environment and unit changes need a restart; configuration is re-read per request.
-- name: Restart PrefixRouter after a code, environment or CA change
+- name: Restart PrefixRouter after a code, unit, environment or CA change
   ansible.builtin.systemd_service:
     name: prefixrouter.service
     scope: user
@@ -156,4 +179,4 @@
     XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
   when: >-
     not ansible_check_mode and hive_prefixrouter_proxy_provided and hive_prefixrouter_code_stat.stat.exists
-    and (hive_prefixrouter_env is changed or hive_prefixrouter_ca is changed)
+    and (hive_prefixrouter_env is changed or hive_prefixrouter_ca is changed or hive_prefixrouter_unit is changed)
