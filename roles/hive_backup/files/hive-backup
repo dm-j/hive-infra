@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# hive-backup: encrypted backups of an account's OneCLI (managed by hive-infra).
+#
+#   hive-backup run <account>...   back up each account (needs HIVE_BACKUP_DIR and a recipients file)
+#   hive-backup selftest <account> prove the pipeline end to end with a throwaway key
+#
+# For each account two files are written, encrypted to the public keys in the
+# recipients file (age): the OneCLI database dump and ~/.onecli/.env (the key that
+# decrypts the secrets in the dump). No plaintext is ever written to disk; data
+# moves through pipes. The server cannot decrypt what it writes.
+#
+# Restore (on a computer holding the private key; see docs/host-services.md):
+#   age -d -i key.txt onecli-env-<stamp>.age            # the .env
+#   age -d -i key.txt onecli-db-<stamp>.sql.age | docker exec -i onecli-postgres-1 \
+#       sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+set -euo pipefail
+umask 077
+
+dest_root=${HIVE_BACKUP_DIR:-/var/backups/hive}
+recipients=${HIVE_BACKUP_RECIPIENTS:-/etc/hive/backup-recipients}
+keep=${HIVE_BACKUP_KEEP:-14}
+onecli_dir=.onecli
+
+home_of() { getent passwd "$1" | cut -d: -f6; }
+
+dump_db() { # stdout: SQL dump of the account's OneCLI database
+  local uid; uid=$(id -u "$1")
+  runuser -u "$1" -- env "XDG_RUNTIME_DIR=/run/user/$uid" "DOCKER_HOST=unix:///run/user/$uid/docker.sock" \
+    docker exec onecli-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner'
+}
+
+cat_env() { cat "$(home_of "$1")/$onecli_dir/.env"; }
+
+# protect <recipients file> <out> <producer command...>: run the producer and encrypt its
+# output to <out>. The file appears only if the WHOLE pipeline succeeded, so a producer that
+# fails half way (pg_dump killed, container down) never leaves a truncated backup.
+protect() {
+  local rf=$1 out=$2
+  shift 2
+  if "$@" | age -R "$rf" -o "$out.partial"; then
+    mv -- "$out.partial" "$out"
+  else
+    rm -f -- "$out.partial"
+    return 1
+  fi
+}
+
+# prune <dir> <glob>: keep the newest $keep files matching the glob
+prune() {
+  # shellcheck disable=SC2012  # names are generated here: timestamps only
+  { ls -1t "$1"/$2 2>/dev/null || true; } | tail -n +"$((keep + 1))" | while read -r f; do rm -f -- "$f"; done
+}
+
+run_one() {
+  local acct=$1 dir stamp
+  id -u "$acct" >/dev/null 2>&1 || { echo "unknown account: $acct" >&2; return 1; }
+  [[ -s $recipients ]] || { echo "no recipients in $recipients; backups are dormant" >&2; return 1; }
+  dir=$dest_root/$acct
+  install -d -m 0700 "$dir"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  protect "$recipients" "$dir/onecli-db-$stamp.sql.age" dump_db "$acct"
+  protect "$recipients" "$dir/onecli-env-$stamp.age" cat_env "$acct"
+  prune "$dir" 'onecli-db-*.sql.age'
+  prune "$dir" 'onecli-env-*.age'
+  echo "backed up $acct: onecli-db-$stamp.sql.age, onecli-env-$stamp.age"
+}
+
+selftest() {
+  local acct=$1 sqlmatches same
+  id -u "$acct" >/dev/null 2>&1 || { echo "unknown account: $acct" >&2; return 1; }
+  t=$(mktemp -d /run/hive-backup-selftest.XXXXXX) # global: the EXIT trap runs after this function returns
+  trap 'rm -rf -- "$t"' EXIT
+  age-keygen -o "$t/id" 2>/dev/null
+  age-keygen -y "$t/id" >"$t/rcpt"
+  protect "$t/rcpt" "$t/db.age" dump_db "$acct"
+  protect "$t/rcpt" "$t/env.age" cat_env "$acct"
+  head -c 21 "$t/db.age" | grep -q '^age-encryption.org/' || { echo "SELFTEST FAILED: database backup is not age-encrypted" >&2; return 1; }
+  sqlmatches=$(age -d -i "$t/id" "$t/db.age" | grep -c '^CREATE TABLE public\.agents ' || true)
+  [[ $sqlmatches -ge 1 ]] || { echo "SELFTEST FAILED: restored dump has no agents table" >&2; return 1; }
+  same=no
+  [[ $(age -d -i "$t/id" "$t/env.age" | sha256sum) == "$(cat_env "$acct" | sha256sum)" ]] && same=yes
+  [[ $same == yes ]] || { echo "SELFTEST FAILED: restored .env differs from the original" >&2; return 1; }
+  echo "SELFTEST OK $acct"
+}
+
+case ${1:-} in
+  run) shift; [[ $# -ge 1 ]] || { echo "usage: hive-backup run <account>..." >&2; exit 2; }
+       rc=0; for a in "$@"; do run_one "$a" || rc=1; done; exit $rc ;;
+  selftest) [[ -n ${2:-} ]] || { echo "usage: hive-backup selftest <account>" >&2; exit 2; }
+            selftest "$2" ;;
+  *) echo "usage: hive-backup run <account>... | selftest <account>" >&2; exit 2 ;;
+esac

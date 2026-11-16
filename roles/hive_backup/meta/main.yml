@@ -1,0 +1,7 @@
+galaxy_info:
+  role_name: hive_backup
+  author: hive-infra
+  description: Encrypted backups of each account's OneCLI (database and encryption key); dormant until a public key is set
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

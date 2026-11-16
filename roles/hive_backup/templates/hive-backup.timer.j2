@@ -1,0 +1,11 @@
+# Managed by hive-infra (hive_backup).
+[Unit]
+Description=Daily encrypted OneCLI backups
+
+[Timer]
+OnCalendar={{ hive_backup_calendar }}
+RandomizedDelaySec={{ hive_backup_random_delay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

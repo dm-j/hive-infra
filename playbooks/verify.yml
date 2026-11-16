@@ -258,3 +258,69 @@
       loop_control:
         loop_var: deployment
         label: "{{ deployment.name }}"
+
+- name: Verify encrypted OneCLI backups
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    # Runs the real pipeline (dump and .env, encrypted to a THROWAWAY key, decrypted and compared)
+    # whether or not backups are switched on, so a broken pipeline is found before it matters.
+    - name: Backup self-test (real dump and key, throwaway encryption key; nothing is stored)
+      ansible.builtin.command: /usr/local/sbin/hive-backup selftest {{ item.account }}
+      loop: "{{ hive_inference_stacks }}"
+      loop_control:
+        label: "{{ item.account }}"
+      register: verify_backup_selftest
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Backup pipeline restores what it saved
+      ansible.builtin.assert:
+        that: "('SELFTEST OK ' ~ item.item.account) in item.stdout"
+        fail_msg: "Backup self-test failed for {{ item.item.account }}: {{ item.stdout }} {{ item.stderr }}"
+        success_msg: "{{ item.item.account }}: dump and .env encrypt, decrypt and match."
+      loop: "{{ verify_backup_selftest.results }}"
+      loop_control:
+        label: "{{ item.item.account }}"
+
+    - name: Backups dormant (no public key set)
+      ansible.builtin.debug:
+        msg: "Backups are DORMANT: set hive_backup_age_recipients to switch them on. The pipeline itself is verified above."
+      when: hive_backup_age_recipients | length == 0
+
+    - name: Active backups state
+      ansible.builtin.shell: |
+        echo "timer=$(systemctl is-enabled hive-backup.timer) $(systemctl is-active hive-backup.timer)"
+        echo "dir=$(stat -c '%U:%G %a' {{ hive_backup_dir }})"
+        for a in {{ hive_inference_stacks | map(attribute='account') | join(' ') }}; do
+          for k in 'onecli-db-*.sql.age' 'onecli-env-*.age'; do
+            f=$(ls -1t {{ hive_backup_dir }}/$a/$k 2>/dev/null | head -1)
+            if [ -z "$f" ]; then echo "newest $a $k none"; continue; fi
+            h=$(( ($(date +%s) - $(stat -c %Y "$f")) / 3600 ))
+            echo "newest $a $k age_h=$h mode=$(stat -c %a "$f")"
+          done
+        done
+      register: verify_backup_state
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_backup_age_recipients | length > 0
+
+    - name: Timer runs, directory is root-only, every account has a recent private backup of both kinds
+      vars:
+        o: "{{ verify_backup_state.stdout | default('') }}"
+        newest: "{{ o.splitlines() | select('match', '^newest ') | list }}"
+        stale: "{{ newest | reject('search', 'age_h=([0-9]|1[0-9]|2[0-9]|3[0-5]) ') | list }}"
+      ansible.builtin.assert:
+        that:
+          - "'timer=enabled active' in o"
+          - "'dir=root:root 700' in o"
+          - newest | length == (hive_inference_stacks | length) * 2
+          - stale | length == 0
+          - newest | reject('search', 'mode=600') | list | length == 0
+        fail_msg: "Backups are on but unhealthy (stale or missing backup, loose permissions or timer down): {{ o }}"
+        success_msg: "Backups healthy: {{ newest | length }} newest files, all younger than 36 hours and mode 600."
+      when: hive_backup_age_recipients | length > 0

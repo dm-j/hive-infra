@@ -1,0 +1,63 @@
+- name: Recipients file (public keys, not secret)
+  ansible.builtin.copy:
+    dest: "{{ hive_backup_recipients_file }}"
+    content: |
+      # Managed by hive-infra (hive_backup). age PUBLIC keys; backups are encrypted to these.
+      {{ hive_backup_age_recipients | join('\n') }}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Backup directory (root only)
+  ansible.builtin.file:
+    path: "{{ hive_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Backup service
+  ansible.builtin.template:
+    src: hive-backup.service.j2
+    dest: /etc/systemd/system/hive-backup.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_backup_service
+
+- name: Backup timer
+  ansible.builtin.template:
+    src: hive-backup.timer.j2
+    dest: /etc/systemd/system/hive-backup.timer
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_backup_timer
+
+- name: Reload systemd after unit changes
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: hive_backup_service is changed or hive_backup_timer is changed
+
+- name: Backup timer enabled and running
+  ansible.builtin.systemd:
+    name: hive-backup.timer
+    enabled: true
+    state: started
+
+- name: Look for an existing backup
+  ansible.builtin.find:
+    paths: "{{ hive_backup_dir }}"
+    recurse: true
+    patterns: ["onecli-*.age"]
+  register: hive_backup_existing
+  check_mode: false
+
+- name: First backup now, so the first scheduled run is not the first proof
+  ansible.builtin.command: /usr/local/sbin/hive-backup run {{ hive_inference_stacks | map(attribute='account') | join(' ') }}
+  environment:
+    HIVE_BACKUP_DIR: "{{ hive_backup_dir }}"
+    HIVE_BACKUP_RECIPIENTS: "{{ hive_backup_recipients_file }}"
+    HIVE_BACKUP_KEEP: "{{ hive_backup_keep }}"
+  when: not ansible_check_mode and hive_backup_existing.matched == 0
+  changed_when: true

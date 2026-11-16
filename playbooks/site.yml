@@ -36,3 +36,6 @@
       tags: [onecli]
     - role: hive_prefixrouter
       tags: [prefixrouter]
+    # Encrypted OneCLI backups: dormant until hive_backup_age_recipients is set.
+    - role: hive_backup
+      tags: [backup]

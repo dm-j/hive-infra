@@ -37,3 +37,13 @@ hive_inference_stacks:
     onecli_dashboard_port: 10254
     onecli_gateway_port: 10255
     prefixrouter_port: 8787
+
+# Encrypted backups of each stack's OneCLI (database + the key that decrypts it).
+# DORMANT while the list is empty. To switch on, generate a key pair on a computer
+# (`age-keygen`), keep the private key off this host, and list the PUBLIC key(s)
+# here (lines starting `age1`). Backups are then written daily to hive_backup_dir,
+# root-only; the server cannot decrypt them.
+hive_backup_age_recipients: []
+hive_backup_dir: /var/backups/hive
+hive_backup_keep: 14
+hive_backup_recipients_file: /etc/hive/backup-recipients

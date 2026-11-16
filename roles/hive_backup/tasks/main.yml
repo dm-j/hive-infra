@@ -1,0 +1,33 @@
+# Encrypted OneCLI backups. The tool, script and self-test are always installed
+# (so the pipeline is verified before it is switched on); the schedule, the
+# recipients file and the backup directory exist only once public keys are set.
+- name: The age encryption tool is installed
+  ansible.builtin.apt:
+    name: age
+    state: present
+
+- name: Backup script
+  ansible.builtin.copy:
+    src: hive-backup
+    dest: /usr/local/sbin/hive-backup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Backups are active only when public keys are configured
+  ansible.builtin.set_fact:
+    hive_backup_active: "{{ hive_backup_age_recipients | length > 0 }}"
+
+- name: Recipients are age public keys (never a private key)
+  ansible.builtin.assert:
+    that:
+      - hive_backup_age_recipients | select('match', '^age1[a-z0-9]{58}$') | list | length == hive_backup_age_recipients | length
+    fail_msg: >-
+      hive_backup_age_recipients must contain only age PUBLIC keys (age1...). A line starting
+      AGE-SECRET-KEY is a private key and must never be put here.
+    quiet: true
+  when: hive_backup_active
+
+- name: Include the active-backup tasks
+  ansible.builtin.include_tasks: active.yml
+  when: hive_backup_active

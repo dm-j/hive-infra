@@ -1,0 +1,11 @@
+# Backups of each inference stack's OneCLI: its database (which holds the
+# encrypted provider secrets) and ~/.onecli/.env (which holds the key that
+# decrypts them). The two are only useful together, so both are always saved.
+#
+# Encryption is to PUBLIC keys (age), so the server can create backups but can
+# never read them; the private key stays with the operator, off this host.
+# DORMANT until hive_backup_age_recipients (group_vars/all.yml) is non-empty:
+# the tool, its script and its self-test are installed and verified, but there
+# is no schedule and no backup directory.
+hive_backup_calendar: "*-*-* 03:30:00"
+hive_backup_random_delay: 15m

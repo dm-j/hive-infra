@@ -1,0 +1,15 @@
+# Managed by hive-infra (hive_backup).
+[Unit]
+Description=Encrypted OneCLI backups (database and key), one set per account
+ConditionPathExists={{ hive_backup_recipients_file }}
+
+[Service]
+Type=oneshot
+Environment=HIVE_BACKUP_DIR={{ hive_backup_dir }}
+Environment=HIVE_BACKUP_RECIPIENTS={{ hive_backup_recipients_file }}
+Environment=HIVE_BACKUP_KEEP={{ hive_backup_keep }}
+ExecStart=/usr/local/sbin/hive-backup run {{ hive_inference_stacks | map(attribute='account') | join(' ') }}
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths={{ hive_backup_dir }}

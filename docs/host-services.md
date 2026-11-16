@@ -353,7 +353,7 @@ branch. Provisioning pins a commit of `hive`, not a moving branch tip.
 | Retired `hive-host` stack | Stopped and disabled; data left on disk (see above) |
 | PrefixRouter `hive` branch: bind address, private debug dump, token authentication, sealed ledger, outbound proxy wiring, static ledger identity | Done, tests pass as `hive-host` with no network (`hive-v0.3.0`) |
 | Operator steps for `nanotest` | **Pending (yours), from a computer, not a phone.** Over an SSH tunnel (`ssh -L 10254:127.0.0.1:10254 hive`, http://127.0.0.1:10254): copy the **personal API key** from the dashboard Overview page, then in a terminal run `cd ~/hive-infra && scripts/hive prefixrouter-proxy nanotest` and paste it at the hidden prompt. The Ollama test secret and the `PrefixRouter` agent (selective grants, Ollama only) already exist. After that: one test request through `role/cheap-worker` (needs your go-ahead; it spends your key) |
-| OneCLI database backup (scheduled, encrypted, restore-tested) | Not built |
+| OneCLI backup (database + `.env`, encrypted to your public key, daily) | **Built, dormant** until you set a public key (see "OneCLI backups"). Pipeline verified on every `scripts/hive verify`. Needed before any real secret goes into OneCLI |
 | How a non-operator human reaches their own OneCLI dashboard (non-login accounts) | Open (control plane) |
 | NanoClaw install role, using the account's existing OneCLI (`/add-onecli --reuse`) | Not started |
 
@@ -403,3 +403,49 @@ it, writing only the proxy env file (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, mode
 router never holds it. After rotating a token, run `scripts/hive
 prefixrouter-proxy <account>` again. Reading the token from OneCLI's database
 was considered and rejected: it depends on internal schema.
+
+
+## OneCLI backups (16 November 2026)
+
+What is saved, per inference stack: the OneCLI **database** (which holds the
+*encrypted* provider secrets) and `~/.onecli/.env` (which holds the key that
+decrypts them). Neither is useful without the other, so both are always saved.
+Losing either means re-entering every secret.
+
+**Encryption is to a public key** ([age](https://age-encryption.org)). The
+server can create backups but cannot read them, so a compromised host exposes no
+old backups. The private key stays with you, off this host. Role `hive_backup`,
+script `/usr/local/sbin/hive-backup`:
+
+* Always installed: the `age` package, the script and its self-test. Every
+  `scripts/hive verify` runs the **real** pipeline for each stack (live dump and
+  `.env`, encrypted to a throwaway key, decrypted, checked for the `agents`
+  table and a matching `.env` hash). Nothing is stored. A broken pipeline is
+  found before it matters. Failure was tested: a stack with no running OneCLI
+  makes the self-test, and therefore verify, fail.
+* Dormant until `hive_backup_age_recipients` (group_vars) lists a public key. Then:
+  a root-only `/var/backups/hive/<account>/` (0700, files 0600), a daily timer
+  (03:30 plus up to 15 minutes), a first backup at apply time, and 14 kept per
+  kind. The backup is written only if the whole pipeline succeeded, so a failed
+  dump never leaves a truncated file. No plaintext is ever written to disk.
+  Verify then also checks timer, permissions and that every account has a backup
+  younger than 36 hours.
+
+**To switch on (from a computer; `sudo apt install age` or `brew install age`):**
+
+```bash
+age-keygen -o hive-backup-key.txt      # prints "Public key: age1..."; keep the file SAFE and OFF the server
+```
+
+Put the `age1...` public key in `inventories/hive/group_vars/all.yml`
+(`hive_backup_age_recipients: ["age1..."]`), then `scripts/hive dryrun` and
+`scripts/hive apply`. The role refuses anything that is not an `age1` public key.
+**Do a first restore yourself** to prove you can: copy a backup file to the
+computer and decrypt it (`age -d -i hive-backup-key.txt <file>`).
+
+**Restore** (OneCLI stopped; as the account): decrypt the `.env` to
+`~/.onecli/.env` (mode 0600), start the database container, then
+`age -d -i key.txt onecli-db-<stamp>.sql.age | docker exec -i onecli-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
+Backups stay on this disk unless copied elsewhere; they protect against mistakes
+and corruption, not loss of the machine. Copying the encrypted files off-host is
+safe (they are encrypted) and is a separate, open decision.
