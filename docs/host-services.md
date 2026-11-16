@@ -352,7 +352,7 @@ branch. Provisioning pins a commit of `hive`, not a moving branch tip.
 | Per-account stack for `nanotest`: OneCLI v1.45.0 (healthy) and PrefixRouter (stopped until the proxy credential exists, by design) | Applied; operator steps pending |
 | Retired `hive-host` stack | Stopped and disabled; data left on disk (see above) |
 | PrefixRouter `hive` branch: bind address, private debug dump, token authentication, sealed ledger, outbound proxy wiring, static ledger identity | Done, tests pass as `hive-host` with no network (`hive-v0.3.0`) |
-| Operator steps for `nanotest` (dashboard keys, `scripts/hive prefixrouter-proxy nanotest`) | Pending (yours) |
+| Operator steps for `nanotest` | **Pending (yours), from a computer, not a phone.** Over an SSH tunnel (`ssh -L 10254:127.0.0.1:10254 hive`, http://127.0.0.1:10254): copy the **personal API key** from the dashboard Overview page, then in a terminal run `cd ~/hive-infra && scripts/hive prefixrouter-proxy nanotest` and paste it at the hidden prompt. The Ollama test secret and the `PrefixRouter` agent (selective grants, Ollama only) already exist. After that: one test request through `role/cheap-worker` (needs your go-ahead; it spends your key) |
 | OneCLI database backup (scheduled, encrypted, restore-tested) | Not built |
 | How a non-operator human reaches their own OneCLI dashboard (non-login accounts) | Open (control plane) |
 | NanoClaw install role, using the account's existing OneCLI (`/add-onecli --reuse`) | Not started |
@@ -384,3 +384,22 @@ Each account's PrefixRouter reads three layers (PrefixRouter `hive-v0.4.0`):
 Rules from the user file are checked first, then the host file's; endpoints merge by name, field by field. Edits apply on the next request. Validate with `prefixrouter config check` (run as the account with `PREFIXROUTER_CONFIG=~/prefixrouter-data/config.json`). The host file's Ollama Cloud model names are carried over from the operator's local-daemon setup and are **unverified** against `https://ollama.com`; Ollama Cloud's key must be added in the user's OneCLI as a secret for host `ollama.com` (header injection support in OneCLI v1.45.0 not yet checked). Local backends (LM Studio, local Ollama) are not in the host file.
 
 **Lesson recorded:** Ansible's `file` module with `state: link` applies `owner`/`group` to the link's *target*. An early version handed the host file to the account; the verification (`hostfile=root 644`, `hostwrite=readonly`) caught it. The link task sets no owner.
+
+
+## How a client gets its OneCLI credential (16 November 2026)
+
+OneCLI's dashboard never shows an agent's access token ("Rotate token" only
+replaces it). Programs fetch it through OneCLI's API, authenticated with the
+project's **personal API key** (dashboard Overview page): `POST /v1/agents`
+(create; 409 = exists) and `GET /v1/container-config?agent=<identifier>`,
+which returns the proxy URL with the token and the proxy's CA certificate.
+NanoClaw's OneCLI adapter (`/add-onecli`, SDK `@onecli-sh/sdk` 2.2.1) makes the
+same two calls for every agent group, so nobody copies tokens by hand.
+
+PrefixRouter `hive-v0.5.0` has `prefixrouter onecli-setup` for this. It is
+**one-shot**: it uses the API key (read from the terminal or stdin) and drops
+it, writing only the proxy env file (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, mode
+0600) and the CA. The API key can manage every agent and secret, so the running
+router never holds it. After rotating a token, run `scripts/hive
+prefixrouter-proxy <account>` again. Reading the token from OneCLI's database
+was considered and rejected: it depends on internal schema.
