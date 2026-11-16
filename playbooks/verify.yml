@@ -301,7 +301,7 @@
 
     - name: "PENDING: PrefixRouter code is not deployed (the deploy key must be added on GitHub, then apply)"
       ansible.builtin.debug:
-        msg: "PENDING: PrefixRouter code is not deployed yet."
+        msg: "PENDING: PrefixRouter code not deployed (add the deploy key, then apply)"
       when: "'head=none' in verify_pr.stdout"
 
     - name: The deployed PrefixRouter code is the pinned commit
@@ -313,7 +313,7 @@
 
     - name: "PENDING: PrefixRouter proxy credential not provided"
       ansible.builtin.debug:
-        msg: "PENDING: the OneCLI proxy credential for PrefixRouter is not provided yet (scripts/hive prefixrouter-proxy)."
+        msg: "PENDING: OneCLI proxy credential missing (run scripts/hive prefixrouter-proxy)"
       when: "'proxyenv=' ~ hive_prefixrouter_user ~ ' 600 0' in verify_pr.stdout"
 
     - name: Without the proxy credential PrefixRouter must NOT be running (it would bypass OneCLI)
