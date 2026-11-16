@@ -10,9 +10,10 @@
 #   scripts/hive snapshot  print the protected-state fingerprint
 #   scripts/hive inspect   re-run the read-only as-built inspection
 #   scripts/hive prefixrouter-proxy <account>
-#                          store the OneCLI agent token that account's PrefixRouter
-#                          uses as its proxy credential (read silently; never on a
-#                          command line), then (re)start that PrefixRouter
+#                          create/refresh the OneCLI agent for that account's PrefixRouter:
+#                          fetches its access token and the proxy CA through OneCLI's API
+#                          with the personal API key (read silently, used once, never
+#                          stored or on a command line), then (re)starts PrefixRouter
 #   scripts/hive syncthing-password <deployment>
 #                          set the Syncthing admin password (stores only a
 #                          bcrypt hash in the private vars file; no sudo)
@@ -202,36 +203,30 @@ case "$CMD" in
   prefixrouter-proxy)
     user=${1:?usage: scripts/hive prefixrouter-proxy <account>}
     id -u "$user" >/dev/null 2>&1 || { echo "unknown user: $user" >&2; exit 1; }
-    # The account's OneCLI gateway port comes from its inference stack in the inventory.
-    port=$(ansible-inventory --host hive 2>/dev/null | python3 -c '
+    # Ports and the deployed code revision come from the inventory.
+    vars=$(ansible-inventory --host hive 2>/dev/null | python3 -c '
 import json, sys
 acct = sys.argv[1]
-stacks = json.load(sys.stdin).get("hive_inference_stacks", [])
-print(next(s["onecli_gateway_port"] for s in stacks if s["account"] == acct))' "$user" 2>/dev/null) \
+d = json.load(sys.stdin)
+s = next(s for s in d.get("hive_inference_stacks", []) if s["account"] == acct)
+print(s["onecli_dashboard_port"], s["onecli_gateway_port"], d["hive_prefixrouter_commit"][:12])' "$user" 2>/dev/null) \
       || { echo "no inference stack for $user in the inventory (hive_inference_stacks)" >&2; exit 1; }
+    read -r dash gw code <<<"$vars"
+    cli=/opt/hive/prefixrouter/$code/cli.js
+    [[ -f $cli ]] || { echo "PrefixRouter code $code is not deployed yet; run: scripts/hive apply --tags prefixrouter" >&2; exit 1; }
     need_sudo
-    read -r -s -p "OneCLI agent token for the prefixrouter agent: " tok; echo
-    [[ ${#tok} -ge 8 ]] || { echo "that does not look like a token" >&2; exit 1; }
     home=$(getent passwd "$user" | cut -d: -f6)
-    # The token goes to the writer on stdin only (never argv/env/log); only the
-    # proxy URL line is stored, in a mode 0600 file owned by $user.
-    WRITE_PROXY_PY=$(cat <<'PY'
-import os, sys, urllib.parse
-path, port = sys.argv[1], sys.argv[2]
-tok = sys.stdin.read().strip()
-if not tok:
-    sys.exit("empty token")
-line = "HTTPS_PROXY=http://x:%s@127.0.0.1:%s\n" % (urllib.parse.quote(tok, safe=""), port)
-tmp = path + ".tmp"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-with os.fdopen(fd, "w") as f:
-    f.write("# Operator-provided (scripts/hive prefixrouter-proxy). Secret: mode 0600, never share.\n" + line)
-os.replace(tmp, path)
-PY
-)
-    printf '%s' "$tok" | sudo -n -u "$user" python3 -I -c "$WRITE_PROXY_PY" "$home/prefixrouter-proxy.env" "$port"
-    unset tok
-    echo "Stored the proxy credential for $user (mode 0600)."
+    # OneCLI never shows an agent's token; PrefixRouter fetches it (and the proxy's CA)
+    # through OneCLI's API with the project's personal API key, then drops the key.
+    # The key travels on stdin only (never argv/env/log) and is not stored.
+    read -r -s -p "OneCLI personal API key (dashboard Overview page; used once, not stored): " key; echo
+    [[ ${#key} -ge 8 ]] || { echo "that does not look like an API key" >&2; exit 1; }
+    printf '%s\n' "$key" | sudo -n -D "$home" -u "$user" env PREFIXROUTER_CONFIG="$home/prefixrouter-data/config.json" \
+      /opt/hive/node/current/bin/node "$cli" onecli-setup --url "http://127.0.0.1:$dash" \
+      --agent prefixrouter --name PrefixRouter --proxy "127.0.0.1:$gw" \
+      --env-out "$home/prefixrouter-proxy.env" --ca-out "$home/prefixrouter-data/onecli-ca.pem" \
+      || { unset key; exit 1; }
+    unset key
     uid=$(id -u "$user")
     sudo -n -u "$user" env XDG_RUNTIME_DIR=/run/user/$uid systemctl --user restart prefixrouter.service \
       && echo "PrefixRouter restarted." \

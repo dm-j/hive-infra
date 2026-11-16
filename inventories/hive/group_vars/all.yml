@@ -17,8 +17,8 @@ hive_loopback_guards_extra: []
 # PrefixRouter: the deployed version. One root-owned, pinned copy per host under
 # hive_prefixrouter_code_root/<commit12>, shared by every inference stack.
 # Branch `hive` of the private repository; pin a COMMIT (a tag can move).
-hive_prefixrouter_commit: 9752d42d3e201bb02baa4459703f4bb226aaf2af
-hive_prefixrouter_tag: hive-v0.4.0
+hive_prefixrouter_commit: 6b7db66c5bb1c3359a5ea07c25d8f0e9b7231534
+hive_prefixrouter_tag: hive-v0.5.0
 hive_prefixrouter_code_root: /opt/hive/prefixrouter
 # Routing layers (see roles/hive_prefixrouter_code/defaults for the host file's content).
 hive_prefixrouter_host_dir: /etc/hive/prefixrouter
