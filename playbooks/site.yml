@@ -26,3 +26,5 @@
       tags: [syncthing]
     - role: hive_vault_sentinel
       tags: [sentinel]
+    - role: hive_loopback_guard
+      tags: [guard]

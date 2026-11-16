@@ -10,6 +10,7 @@ hive_base_packages:
   - tmux                # manage attaches to a tmux session
   - git
   - unattended-upgrades
+  - nftables            # per-user loopback guard (hive_loopback_guard)
 
 # Sleep states are masked: hive is an always-on server.
 hive_base_masked_units:

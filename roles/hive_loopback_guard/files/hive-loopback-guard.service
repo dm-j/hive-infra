@@ -1,0 +1,14 @@
+[Unit]
+Description=Hive loopback port guard (per-user restrictions)
+Documentation=file:///etc/hive/loopback-guard.nft
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/hive/loopback-guard.nft
+ExecReload=/usr/sbin/nft -f /etc/hive/loopback-guard.nft
+ExecStop=-/usr/sbin/nft delete table inet hive_guard
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,59 @@
+- name: The nftables package is installed (never upgraded here)
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+
+- name: Operator accounts exist
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+  loop: "{{ hive_operator_users }}"
+
+- name: Guard rules reference only existing, distinct ports
+  ansible.builtin.assert:
+    that:
+      - >-
+        hive_loopback_guard_rules | map(attribute='port') | map('int')
+        | select('gt', 0) | select('lt', 65536) | list | length
+        == hive_loopback_guard_rules | length
+    fail_msg: Every loopback guard rule needs a port between 1 and 65535.
+    quiet: true
+
+- name: Hive configuration directory
+  ansible.builtin.file:
+    path: "{{ hive_loopback_guard_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Loopback guard rules (syntax-checked before they are installed)
+  ansible.builtin.template:
+    src: loopback-guard.nft.j2
+    dest: "{{ hive_loopback_guard_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Reload loopback guard rules
+
+- name: Loopback guard unit
+  ansible.builtin.copy:
+    src: hive-loopback-guard.service
+    dest: /etc/systemd/system/hive-loopback-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_loopback_guard_unit
+
+- name: Reload systemd after a unit change
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: hive_loopback_guard_unit is changed and not ansible_check_mode
+
+- name: Loopback guard enabled and loaded
+  ansible.builtin.systemd_service:
+    name: hive-loopback-guard.service
+    enabled: true
+    state: started
+  when: not ansible_check_mode or hive_loopback_guard_unit is not changed

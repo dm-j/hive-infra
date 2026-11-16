@@ -1,0 +1,20 @@
+# Loopback is shared by every account on the host, so a service bound to
+# 127.0.0.1 is reachable by all of them. This role closes that gap for chosen
+# TCP ports: only root, the operator accounts and the listed owner users may
+# connect; everyone else's connections are silently dropped (their client sees
+# a timeout, not a refusal, which is how the verification tells "blocked" from
+# "nothing listening"). Rules live in their own nftables table (inet hive_guard)
+# loaded by hive-loopback-guard.service; other firewall configuration is not touched.
+#
+# Rules come from two places, merged by port:
+#   * derived: every deployment's loopback Syncthing admin port, allowed only to
+#     that deployment's own user (plus root and the operators);
+#   * hive_loopback_guards_extra (inventory): other local services, e.g. the
+#     host OneCLI:  - { name: onecli, port: 10255, users: [hive-host] }
+hive_deployments: []
+hive_operator_users: []
+hive_loopback_guards_extra: []
+# (the derived rule list is computed in vars/main.yml)
+
+hive_loopback_guard_file: /etc/hive/loopback-guard.nft
+hive_loopback_guard_table: hive_guard

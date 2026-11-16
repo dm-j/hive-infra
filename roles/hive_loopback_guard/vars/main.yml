@@ -1,0 +1,16 @@
+# Computed values only. Inputs (hive_deployments, hive_operator_users,
+# hive_loopback_guards_extra) come from the inventory, so this file is safe to
+# load into other playbooks (verify.yml) without overriding them.
+hive_loopback_guard_derived: >-
+  {%- set out = [] -%}
+  {%- for d in hive_deployments if d.syncthing | default(false) -%}
+    {%- set a = (d.syncthing_gui | default({})).address | default('') -%}
+    {%- if a is match('^(127\.0\.0\.1|\[::1\]):[0-9]+$') -%}
+      {%- set _ = out.append({'name': 'syncthing-admin-' ~ d.name, 'port': (a.split(':')[-1] | int), 'users': [d.name]}) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{ out | to_json }}
+
+hive_loopback_guard_rules: >-
+  {{ (hive_loopback_guard_derived if hive_loopback_guard_derived is not string else hive_loopback_guard_derived | from_json)
+     + hive_loopback_guards_extra }}

@@ -89,6 +89,24 @@
   vars_files:
     # Single source of truth for the pinned Node.js version and path.
     - ../roles/hive_node/defaults/main.yml
+    # Guard rules are derived from the inventory (computed values only; this
+    # file does not override any inventory variable).
+    - ../roles/hive_loopback_guard/vars/main.yml
+  vars:
+    # Connects to a loopback TCP port and reports what happened. A dropped
+    # connection times out; an allowed connection to a port with no listener is
+    # refused immediately; a listener accepts.
+    probe_py: |
+      import socket, sys
+      s = socket.socket(); s.settimeout(2)
+      try:
+          s.connect(("127.0.0.1", int(sys.argv[1]))); print("connected")
+      except socket.timeout:
+          print("timeout")
+      except ConnectionRefusedError:
+          print("refused")
+      except OSError as e:
+          print("error", e.errno)
   tasks:
     - name: Pinned Node.js reports the declared version
       ansible.builtin.command: "{{ hive_node_root }}/current/bin/node --version"
@@ -116,6 +134,52 @@
           - verify_node_stat.stat.mode[-2:] in ['55', '44', '45', '54']
         fail_msg: "Node.js binary is {{ verify_node_stat.stat.pw_name }} mode {{ verify_node_stat.stat.mode }}."
         success_msg: Node.js binary is root-owned and not group/other-writable.
+
+    - name: Loopback guard service state
+      ansible.builtin.command: systemctl is-active hive-loopback-guard.service
+      register: verify_guard_unit
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Loopback guard rules are loaded
+      ansible.builtin.command: /usr/sbin/nft list table inet hive_guard
+      register: verify_guard_table
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Loopback guard is active with a rule for every guarded port
+      vars:
+        ports: "{{ hive_loopback_guard_rules | map(attribute='port') | map('int') | unique | list }}"
+      ansible.builtin.assert:
+        that:
+          - ports | length > 0
+          - verify_guard_unit.stdout == 'active'
+          - verify_guard_table.rc == 0
+          - ports | select('in', verify_guard_table.stdout | regex_findall('dport ([0-9]+)') | map('int') | list) | list | length == ports | length
+        fail_msg: "Loopback guard unit '{{ verify_guard_unit.stdout }}'; table rc={{ verify_guard_table.rc }}; expected ports {{ ports }}."
+        success_msg: "Loopback guard active; rules loaded for ports {{ ports }}."
+
+    - name: A user who is not allowed cannot reach a guarded port (connection times out)
+      ansible.builtin.command:
+        argv: [runuser, -u, nobody, --, python3, -I, -c, "{{ probe_py }}", "{{ item }}"]
+      loop: "{{ hive_loopback_guard_rules | map(attribute='port') | map('int') | unique | list }}"
+      register: verify_guard_blocked
+      changed_when: false
+      failed_when: verify_guard_blocked.stdout != 'timeout'
+      check_mode: false
+
+    - name: The allowed owner is not blocked (connects, or is refused because nothing listens)
+      ansible.builtin.command:
+        argv: [runuser, -u, "{{ item.users[0] }}", --, python3, -I, -c, "{{ probe_py }}", "{{ item.port }}"]
+      loop: "{{ hive_loopback_guard_rules }}"
+      loop_control:
+        label: "{{ item.name }}:{{ item.port }}"
+      register: verify_guard_allowed
+      changed_when: false
+      failed_when: verify_guard_allowed.stdout not in ['connected', 'refused']
+      check_mode: false
 
     - name: Look up host service users
       ansible.builtin.getent:

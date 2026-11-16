@@ -16,9 +16,11 @@
     key: docker
     fail_key: false
 
-- name: Configure rootless Docker per deployment
+# Deployments and host service users (hive_host_users, e.g. hive-host for the
+# host OneCLI) each get their own rootless daemon when rootless_docker is true.
+- name: Configure rootless Docker per account
   ansible.builtin.include_tasks: deployment.yml
-  loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+  loop: "{{ (hive_deployments + hive_host_users) | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
   loop_control:
     loop_var: deployment
     label: "{{ deployment.name }}"

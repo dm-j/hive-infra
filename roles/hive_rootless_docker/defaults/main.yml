@@ -1,4 +1,5 @@
 hive_deployments: []
+hive_host_users: []
 
 # Docker CE packages from download.docker.com (source configured by hive_base).
 # state=present only: versions are left to unattended-upgrades / the operator.

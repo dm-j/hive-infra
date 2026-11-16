@@ -51,6 +51,31 @@ follow the `current` link; old versions stay on disk until removed by hand.
   Deploying with `auth.mode: "token"` also requires the router to be reachable
   only on loopback or a private network (the token is a shared secret).
 
+## Loopback guard (per-user restriction of local services)
+
+Loopback (127.0.0.1) is shared by every account on the host, so a service
+bound there is reachable by all of them; a login is then the only barrier.
+The `hive_loopback_guard` role adds a second one: an nftables table of its own
+(`inet hive_guard`, loaded by `hive-loopback-guard.service`; other firewall
+configuration is untouched) that **silently drops connections to chosen TCP
+ports from every user except root, the operator accounts
+(`hive_operator_users`) and the port's owner.**
+
+* Rules are derived automatically for each deployment's loopback Syncthing
+  admin port (owner: that deployment's user). Other services are added in
+  `hive_loopback_guards_extra`, e.g. the host OneCLI:
+  `- { name: onecli, port: 10255, users: [hive-host] }`.
+* Verified on 2026-11-15: before the guard, `nobody` and `hive-host` could reach
+  `nanotest`'s Syncthing admin port (8384); after it they time out, while
+  `nanotest`, `david` and `root` connect. `scripts/hive verify` repeats this
+  check on every run (a blocked user must time out, the owner must not be
+  blocked) and fails if the guard is down.
+* The rule matches the user that opens the connection. Connections made from
+  a rootless container are opened by that account's own rootless Docker
+  processes, so they count as that account.
+* Limits: TCP on loopback only. It does not restrict ports on external
+  interfaces, and root can always connect.
+
 ## Ledger and accounting layout
 
 The router's ledger directory (`ledger.dir`, owned by `hive-host`) holds
@@ -96,9 +121,8 @@ inference).
    bypasses authentication entirely: any local process reaching the dashboard
    or gateway ports is the administrator. v2 has real accounts, but the proxy
    and dashboard are still reachable by every local user. Mitigation, needed
-   for either version: restrict those ports to specific local users with a
-   per-UID nftables rule (`meta skuid`), and test it (a tenant account must be
-   refused; `hive-host` and the operator allowed).
+   for either version: restrict those ports to specific local users with the
+   loopback guard (above), already built and verified.
 2. **Postgres is published on `127.0.0.1:5432` with default credentials**
    (`onecli`/`onecli`) unless overridden. The role must remove that port
    mapping and set a random `POSTGRES_PASSWORD`.
@@ -108,9 +132,8 @@ inference).
    inventory, Git, logs or command arguments. `SECRET_ENCRYPTION_KEY` must be
    backed up: losing it orphans every stored secret.
 4. **Needs rootless Docker for `hive-host`** (system Docker is disabled by
-   design). The rootless Docker role currently handles deployments only and
-   must be extended to host service users; `hive-host` already has linger and
-   a reserved subordinate-ID range.
+   design). Done: the rootless Docker role now covers host service users and
+   `hive-host` runs its own daemon (Docker Compose v5.7.0 available).
 5. **How PrefixRouter will use it.** PrefixRouter goes out through the host
    OneCLI gateway: `HTTPS_PROXY=http://x:<token>@127.0.0.1:10255` plus
    `NODE_EXTRA_CA_CERTS=<gateway CA pem>` (the CA is downloadable from the

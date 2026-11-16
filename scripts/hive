@@ -97,7 +97,7 @@ case "$CMD" in
     ansible-playbook playbooks/site.yml --syntax-check
     ansible-playbook playbooks/verify.yml --syntax-check
     bash -n scripts/hive scripts/inspect-host.sh scripts/snapshot-protected.sh
-    command -v ansible-lint >/dev/null && ansible-lint playbooks roles || echo "(ansible-lint not installed - skipped)"
+    if command -v ansible-lint >/dev/null; then ansible-lint playbooks roles; else echo "(ansible-lint not installed - skipped)"; fi
     ;;
 
   dryrun)

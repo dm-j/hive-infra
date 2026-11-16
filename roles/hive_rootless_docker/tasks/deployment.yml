@@ -44,7 +44,7 @@
     XDG_RUNTIME_DIR: /run/user/{{ deployment.uid }}
   register: hive_rootless_docker_service
   # In a dry run the account may not exist yet; its user service cannot be probed.
-  when: not ansible_check_mode or ansible_facts['getent_passwd'][deployment.name] is not none
+  when: not ansible_check_mode or (ansible_facts['getent_passwd'][deployment.name] is not none and hive_rootless_docker_unit is not changed)
 
 - name: "{{ deployment.name }} | restart deliberately NOT performed"
   ansible.builtin.debug:
@@ -56,3 +56,4 @@
   when:
     - hive_rootless_docker_unit is changed
     - hive_rootless_docker_service is not changed
+    - hive_rootless_docker_service is not skipped

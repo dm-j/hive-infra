@@ -176,6 +176,15 @@ stop its user services, `loginctl disable-linger`, `loginctl terminate-user`,
 then `userdel -r`, and delete its inventory entry and its hash in
 `~/hive-private/hive.yml`.
 
+## 8c. Host services substrate (Node, `hive-host`, rootless Docker, loopback guard)
+
+Added 15 November 2026: pinned Node.js, the `hive-host` service account with
+its own rootless Docker, and the loopback guard (see `host-services.md`).
+They apply with the normal `scripts/hive accept`; `scripts/hive verify` checks
+them. Before the guard, any local account could reach `nanotest`'s Syncthing
+admin port; afterwards only root, the operator and `nanotest` can (the
+verification proves it with real connections as a blocked and an allowed user).
+
 ## 9. Troubleshooting
 
 | Symptom | Meaning / action |

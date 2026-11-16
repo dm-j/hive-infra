@@ -1,0 +1,5 @@
+- name: Reload loopback guard rules
+  ansible.builtin.systemd_service:
+    name: hive-loopback-guard.service
+    state: reloaded
+  when: not ansible_check_mode

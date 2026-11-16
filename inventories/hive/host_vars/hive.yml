@@ -62,4 +62,6 @@ hive_host_users:
     subid_start: 231072
     subid_count: 65536
     linger: true
+    # Own rootless Docker daemon (system Docker stays off), for the host OneCLI.
+    rootless_docker: true
     persistent_paths: []

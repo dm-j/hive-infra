@@ -1,0 +1,18 @@
+# Managed by hive-infra (hive_loopback_guard). Do not edit.
+# Loopback TCP ports restricted to specific local users. Own table: other
+# firewall configuration is untouched. Loaded atomically by
+# hive-loopback-guard.service.
+table inet {{ hive_loopback_guard_table }}
+flush table inet {{ hive_loopback_guard_table }}
+table inet {{ hive_loopback_guard_table }} {
+  chain output {
+    type filter hook output priority filter; policy accept;
+{% set rules = hive_loopback_guard_rules %}
+{% for port in rules | map(attribute='port') | map('int') | unique | sort %}
+{% set owners = rules | selectattr('port', 'equalto', port) | map(attribute='users') | flatten | list %}
+{% set allowed = (['root'] + hive_operator_users + owners) | unique | list %}
+    # {{ rules | selectattr('port', 'equalto', port) | map(attribute='name') | join(', ') }}
+    oifname "lo" tcp dport {{ port }} meta skuid != { {{ allowed | join(', ') }} } drop
+{% endfor %}
+  }
+}

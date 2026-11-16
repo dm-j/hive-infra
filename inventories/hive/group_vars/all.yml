@@ -5,3 +5,12 @@
 hive_vault_sentinel_root: /etc/hive/deployments
 # Owner of the sentinel tree. Must not be a deployment user.
 hive_vault_sentinel_owner: root
+
+# Accounts that may always reach loopback-restricted local services (admin
+# access, e.g. over an SSH tunnel). Deployment users get only their own.
+hive_operator_users: [david]
+
+# Extra loopback-restricted services (merged by port with the derived
+# Syncthing admin ports). Added here when a service exists, e.g. host OneCLI:
+#   - { name: onecli, port: 10255, users: [hive-host] }
+hive_loopback_guards_extra: []
