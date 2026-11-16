@@ -43,7 +43,8 @@ hive_inference_stacks:
 # (`age-keygen`), keep the private key off this host, and list the PUBLIC key(s)
 # here (lines starting `age1`). Backups are then written daily to hive_backup_dir,
 # root-only; the server cannot decrypt them.
-hive_backup_age_recipients: []
+hive_backup_age_recipients:
+  - age1gc67skc2qvylja26vprnt9w3gw99nk6gvuwqracx5pkkml5yvcgs4ca3jh
 hive_backup_dir: /var/backups/hive
 hive_backup_keep: 14
 hive_backup_recipients_file: /etc/hive/backup-recipients

@@ -44,6 +44,8 @@
     name: hive-backup.timer
     enabled: true
     state: started
+  # In a dry run on first activation the unit file does not exist yet.
+  when: not (ansible_check_mode and hive_backup_timer is changed)
 
 - name: Look for an existing backup
   ansible.builtin.find:
