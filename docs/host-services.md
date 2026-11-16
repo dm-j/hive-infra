@@ -85,7 +85,11 @@ agent vault; architecture v0.5 11.3). Importers de-duplicate by `eventId`.
 Costs are estimates, not invoices. Provisioning must create the directory
 outside any tenant-accessible path, mode 0750.
 
-## Host OneCLI (researched 2026-11-15; not yet built)
+## Host OneCLI (built 2026-11-15)
+
+**Status: deployed** as v1.45.0 under `hive-host`, behind the loopback guard (role
+`hive_onecli`, details at the end of this section). The research and reasoning
+follow.
 
 Holds the *operator's* inference-provider secrets for PrefixRouter. It is not
 the tenant OneCLI (each agent deployment has its own, owned by the agent's
@@ -151,13 +155,55 @@ inference).
 8. **Image pinning.** Pin images by version tag at least; pinning by digest is
    better and is still to be decided.
 
-### Open decisions
+### Decisions (2026-11-15)
 
-* Version: v1.45.0 (matches NanoClaw, smaller, but no dashboard login) or 2.x
-  (login built in, larger, not NanoClaw's sanctioned version). Either needs the
-  per-UID port restriction.
-* How the operator reaches the dashboard (suggested: SSH tunnel as the
-  operator only).
+* **Version v1.45.0**: NanoClaw's sanctioned pin, two containers. It has no
+  dashboard login in local mode, so it is deployed only behind the loopback
+  guard (the role refuses to deploy unless both ports are guarded).
+* **Operator access to the dashboard: SSH tunnel, operator only** (see below).
+
+### What the role does (`hive_onecli`)
+
+* Runs a Docker Compose project (`onecli`) under `hive-host`'s own rootless
+  Docker, managed as the user service `onecli.service`
+  (`systemctl --user` as `hive-host`). `stop` keeps containers and volumes.
+* Vendors upstream's compose file (Apache-2.0) as a template, with deliberate
+  changes noted in its header: **images pinned by digest** (OneCLI
+  `1.45.0@sha256:d017...`, Postgres `18-alpine@sha256:b697...`; multi-arch),
+  **Postgres not published** on the host, **database password required**
+  (generated), ports fixed to `127.0.0.1`, `no-new-privileges`.
+* Generates `~hive-host/.onecli/.env` **once** (mode 0600, by `hive-host`):
+  `POSTGRES_PASSWORD` and `SECRET_ENCRYPTION_KEY`. Never rewritten, never in
+  the inventory, Git, logs or arguments. **Back up `SECRET_ENCRYPTION_KEY`**
+  (an operator task): losing it makes every stored secret unrecoverable.
+* Ports: dashboard `127.0.0.1:10254`, gateway proxy `127.0.0.1:10255`,
+  guarded to `hive-host` (+ root + operators). Verified: `nobody` and
+  `nanotest` time out; `hive-host` and the operator connect.
+* `scripts/hive verify` checks: service active, both containers healthy,
+  images pinned by digest and no `latest`, no database port mapping or
+  listener, secrets file private, ports loopback-only, dashboard answers, and
+  the guard probes.
+
+### Using the dashboard (operator)
+
+```bash
+ssh -L 10254:127.0.0.1:10254 hive      # from your own machine; then open
+# http://127.0.0.1:10254
+```
+
+You connect as `david`, which the guard allows. In v1.45.0's local mode there
+is no login (single local admin). **Not done yet (operator steps):** create a
+`prefixrouter` agent, enter the provider keys (directly, never through
+provisioning or an assistant), grant them to that agent, and put its access
+token in PrefixRouter's protected environment file.
+
+### Upgrading OneCLI
+
+Change `hive_onecli_version`, `hive_onecli_image` and, if needed, the Postgres
+image **and their digests** in `roles/hive_onecli/defaults/main.yml`; re-check
+the vendored compose file against upstream's for that tag; dry-run; apply (the
+service reloads and recreates only changed containers).
+
 
 Provider keys are entered by the operator directly into OneCLI's dashboard,
 never passed through provisioning, the inventory, logs or an AI assistant.

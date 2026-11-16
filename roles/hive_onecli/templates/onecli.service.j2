@@ -1,0 +1,21 @@
+# Managed by hive-infra (hive_onecli).
+[Unit]
+Description=OneCLI host credential gateway (Docker Compose project {{ hive_onecli_project }})
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# First start pulls the images.
+TimeoutStartSec=900
+Environment=DOCKER_HOST=unix://%t/docker.sock
+WorkingDirectory=%h/{{ hive_onecli_dir_name }}
+ExecStart=/usr/bin/docker compose -p {{ hive_onecli_project }} -f %h/{{ hive_onecli_dir_name }}/docker-compose.yml up -d --wait
+# Reload applies a changed compose file: only changed services are recreated.
+ExecReload=/usr/bin/docker compose -p {{ hive_onecli_project }} -f %h/{{ hive_onecli_dir_name }}/docker-compose.yml up -d --wait
+# stop, not down: containers and volumes (the vault) are kept.
+ExecStop=/usr/bin/docker compose -p {{ hive_onecli_project }} -f %h/{{ hive_onecli_dir_name }}/docker-compose.yml stop
+
+[Install]
+WantedBy=default.target

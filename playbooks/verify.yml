@@ -92,6 +92,7 @@
     # Guard rules are derived from the inventory (computed values only; this
     # file does not override any inventory variable).
     - ../roles/hive_loopback_guard/vars/main.yml
+    - ../roles/hive_onecli/defaults/main.yml
   vars:
     # Connects to a loopback TCP port and reports what happened. A dropped
     # connection times out; an allowed connection to a port with no listener is
@@ -179,6 +180,74 @@
       register: verify_guard_allowed
       changed_when: false
       failed_when: verify_guard_allowed.stdout not in ['connected', 'refused']
+      check_mode: false
+
+    - name: OneCLI service and containers
+      vars:
+        acct: "{{ hive_host_users | selectattr('name', 'equalto', hive_onecli_user) | list | first }}"
+      ansible.builtin.shell: |
+        set -o pipefail
+        export XDG_RUNTIME_DIR=/run/user/{{ acct.uid }} DOCKER_HOST=unix:///run/user/{{ acct.uid }}/docker.sock
+        echo "unit=$(systemctl --user is-active onecli.service)"
+        {% raw %}docker inspect --format 'container={{.Name}} state={{.State.Status}} health={{.State.Health.Status}}' onecli onecli-postgres-1{% endraw %}
+      args:
+        executable: /bin/bash
+      become_user: "{{ hive_onecli_user }}"
+      register: verify_onecli
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: OneCLI is running, healthy and pinned
+      ansible.builtin.assert:
+        that:
+          - "'unit=active' in verify_onecli.stdout"
+          - "'container=/onecli state=running health=healthy' in verify_onecli.stdout"
+          - "'container=/onecli-postgres-1 state=running health=healthy' in verify_onecli.stdout"
+        fail_msg: "OneCLI is not healthy: {{ verify_onecli.stdout }} {{ verify_onecli.stderr }}"
+        success_msg: OneCLI service active; application and database containers healthy.
+
+    - name: OneCLI files, secrets and exposure
+      vars:
+        acct: "{{ hive_host_users | selectattr('name', 'equalto', hive_onecli_user) | list | first }}"
+      ansible.builtin.shell: |
+        d={{ acct.home }}/{{ hive_onecli_dir_name }}
+        echo "env=$(stat -c '%U:%G %a' $d/.env)"
+        echo "compose=$(stat -c '%U:%G %a' $d/docker-compose.yml)"
+        echo "digests=$(grep -cE '^[[:space:]]+image: .+@sha256:[0-9a-f]{64}$' $d/docker-compose.yml)"
+        echo "latest=$(grep -c ':latest' $d/docker-compose.yml)"
+        echo "dbports=$(grep -c '5432:5432' $d/docker-compose.yml)"
+        echo "db_listeners=$(ss -ltn | grep -c ':5432 ')"
+        echo "bound=$(ss -ltn | grep -cE '127\.0\.0\.1:({{ hive_onecli_dashboard_port }}|{{ hive_onecli_gateway_port }}) ')"
+        echo "exposed=$(ss -ltn | grep -E ':({{ hive_onecli_dashboard_port }}|{{ hive_onecli_gateway_port }}) ' | grep -vc '127\.0\.0\.1:')"
+      register: verify_onecli_files
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: OneCLI secrets are private, images pinned, database unpublished, ports loopback-only
+      vars:
+        o: "{{ verify_onecli_files.stdout }}"
+      ansible.builtin.assert:
+        that:
+          - "'env=' ~ hive_onecli_user ~ ':' ~ hive_onecli_user ~ ' 600' in o"
+          - "'compose=' ~ hive_onecli_user ~ ':' ~ hive_onecli_user ~ ' 600' in o"
+          - "'digests=2' in o"
+          - "'latest=0' in o"
+          - "'dbports=0' in o"
+          - "'db_listeners=0' in o"
+          - "'bound=2' in o"
+          - "'exposed=0' in o"
+        fail_msg: "OneCLI hardening deviates: {{ o }}"
+        success_msg: "OneCLI hardening as declared: {{ o | replace('\n', ', ') }}"
+
+    - name: Dashboard answers for the service user
+      ansible.builtin.command:
+        argv: [runuser, -u, "{{ hive_onecli_user }}", --, python3, -I, -c,
+               "import urllib.request as u; print(u.urlopen('http://127.0.0.1:{{ hive_onecli_dashboard_port }}/', timeout=10).status)"]
+      register: verify_onecli_http
+      changed_when: false
+      failed_when: verify_onecli_http.stdout != '200'
       check_mode: false
 
     - name: Look up host service users

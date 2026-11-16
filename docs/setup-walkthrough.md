@@ -185,6 +185,17 @@ them. Before the guard, any local account could reach `nanotest`'s Syncthing
 admin port; afterwards only root, the operator and `nanotest` can (the
 verification proves it with real connections as a blocked and an allowed user).
 
+## 8d. Host OneCLI
+
+Added 15 November 2026 (v1.45.0, under `hive-host`, behind the loopback guard).
+Apply order matters and is enforced: the guard rules for OneCLI's ports are
+applied before OneCLI starts, and the role refuses to deploy without them. First
+start pulls the images (a few minutes). Afterwards, as the operator: open the
+dashboard through an SSH tunnel, create the `prefixrouter` agent and enter the
+provider keys yourself; then back up
+`~hive-host/.onecli/.env` (it holds the encryption key). See
+`host-services.md`.
+
 ## 9. Troubleshooting
 
 | Symptom | Meaning / action |

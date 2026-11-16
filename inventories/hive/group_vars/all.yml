@@ -13,4 +13,8 @@ hive_operator_users: [david]
 # Extra loopback-restricted services (merged by port with the derived
 # Syncthing admin ports). Added here when a service exists, e.g. host OneCLI:
 #   - { name: onecli, port: 10255, users: [hive-host] }
-hive_loopback_guards_extra: []
+hive_loopback_guards_extra:
+  # Host OneCLI (hive_onecli): the dashboard has no login in v1.45.0's local
+  # mode, so only hive-host (and root and the operators) may connect.
+  - { name: onecli-dashboard, port: 10254, users: [hive-host] }
+  - { name: onecli-gateway, port: 10255, users: [hive-host] }

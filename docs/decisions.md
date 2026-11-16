@@ -23,11 +23,13 @@ document is newer and governs.
 | 2026-11-15 | PrefixRouter authenticates callers with a **per-deployment token** first (`x-prefixrouter-token`, hash-only storage, `prefixrouter token add/list/revoke`). **Mutual TLS between each deployment's egress gateway and PrefixRouter is the planned stronger mode** (architecture v0.5 section 10.2) and is a recorded future feature | A token is simple to provision and revoke; mTLS needs enrollment, rotation and revocation designed first. The router separates the credential from the identity it yields, so mTLS can be added without changing routing, logging or the ledger |
 | 2026-11-15 | PrefixRouter development tests run as `hive-host` inside an empty network namespace (no network), never as the operator account | Minimises exposure: the code under test cannot reach the internet or the LAN, and the operator account stays clean |
 | 2026-11-15 | Local services bound to loopback are restricted per user with an nftables guard (root, operators and the owner only; others are dropped), verified on every `scripts/hive verify` | Loopback is shared by all accounts on the host, so a login alone is not tenant isolation. Also protects `nanotest`'s Syncthing admin port, which previously any account could reach |
+| 2026-11-15 | Host OneCLI is **v1.45.0** (NanoClaw's pin), deployed only behind the loopback guard, dashboard reached by **SSH tunnel as the operator only** | Smallest stack and the version NanoClaw supports; v1.45.0's local mode has no dashboard login, so the guard is what protects it |
+| 2026-11-15 | Host OneCLI images are pinned by digest; its database is never published; its secrets are generated once on the host, mode 0600 | Upstream publishes Postgres on loopback with default credentials; digests stop a moved tag changing what runs |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage
 
-* Host OneCLI: version (1.45.0 vs 2.x), per-UID loopback restriction, operator dashboard access, image digests. See host-services.md.
+* Host OneCLI: back-up procedure for `SECRET_ENCRYPTION_KEY`; creating the `prefixrouter` agent and entering provider keys (operator steps); PrefixRouter wiring (proxy URL port 10255, CA trust, token in a protected env file).
 * Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
   device pairing as an automated role.
 * mTLS between deployment gateways and PrefixRouter (token is the interim credential); certificate enrollment, rotation, revocation.
