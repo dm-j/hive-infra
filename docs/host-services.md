@@ -5,6 +5,42 @@ Host-level platform services run under the unprivileged host service user
 deployment account. Tenants never get access to this account, its credentials
 or its files. Design basis: architecture v0.5 sections 3, 10, 11.
 
+## Scope change (decided 2026-11-15): users fund their own inference
+
+The first design (architecture v0.5) had a host PrefixRouter and host OneCLI
+holding the *operator's* provider keys as the funding and accounting point for
+tenants. The decision is now that **inference is never platform-funded for other
+users: each user configures their own inference secrets, since they pay for
+them. The operator funds only their own deployments.**
+
+What follows from that:
+
+* With a different key per user there is little to share: pooled routing buys
+  nothing and a shared cache would mix tenants' prompts. The natural shape is
+  **one inference stack per deployment**, inside that deployment's own account
+  (the user's OneCLI holds their keys; a PrefixRouter in the same account routes
+  to the providers through it). Isolation then comes from the OS account
+  boundary and the loopback guard, as for Syncthing.
+* **Per-deployment PrefixRouter tokens and their delivery to tenant gateways
+  mostly disappear**: the router is the tenant's own, and the guard restricts
+  its port to that account. (Token authentication stays available as defence in
+  depth.)
+* The host-level sealed ledger is no longer a billing mechanism. Per-tenant
+  usage records, if wanted, belong to that tenant; operator-side visibility is
+  optional.
+* **Open question:** the stack built under `hive-host` (OneCLI v1.45.0 and
+  PrefixRouter) was written for the host. Either every deployment, including
+  the operator's `nanotest`, gets its own stack and the `hive-host` one is
+  retired (uniform, recommended), or the host stack is kept to serve only
+  operator-owned deployments. The roles take the account and ports as
+  parameters, so either is a modest change; ports and compose project names
+  must be allocated per instance.
+* Optional shared local inference (for example Ollama over Tailscale) remains a
+  possible host service, offered as an endpoint tenants may list; the operator's
+  hardware, so not billed to anyone.
+
+The sections below describe the host stack as built; read them with this change in mind.
+
 ## Layout
 
 | Item | Where | Owner |

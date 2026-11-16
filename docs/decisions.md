@@ -27,10 +27,12 @@ document is newer and governs.
 | 2026-11-15 | Host OneCLI images are pinned by digest; its database is never published; its secrets are generated once on the host, mode 0600 | Upstream publishes Postgres on loopback with default credentials; digests stop a moved tag changing what runs |
 | 2026-11-15 | PrefixRouter is deployed pinned to a commit (`hive-v0.2.0`), fetched with a read-only deploy key generated on the host and GitHub's TLS-fetched SSH host keys; it will not start until the operator provides the OneCLI proxy credential (fail-closed) | A moving branch or a tag can change what runs; running without the proxy credential would bypass OneCLI |
 | 2026-11-15 | PrefixRouter runs with token authentication on and no tokens issued, so every request is refused until per-deployment tokens exist | Secure default; token issuance and delivery to tenant gateways is the next step |
+| 2026-11-15 | **Inference is never platform-funded for other users.** Each user configures their own inference secrets (they pay for it); the operator funds only their own deployments | Removes the need for a shared, cross-tenant credential path. Supersedes the part of architecture v0.5 (sections 3, 10, 11) that makes a host PrefixRouter/OneCLI the funding and accounting point for tenants. Consequences and the open question on where the operator's own stack lives are in host-services.md ("Scope change") |
 | 2026-11-15 | Provisioning never deletes users or data | Decommissioning is a separate, explicitly approved act |
 
 ## Open, to resolve before the relevant stage
 
+* Where inference infrastructure lives now that users fund their own: per deployment (recommended) or a host stack serving only operator-owned deployments. See host-services.md "Scope change".
 * Host OneCLI: back-up procedure for `SECRET_ENCRYPTION_KEY`; creating the `prefixrouter` agent and entering provider keys (operator steps); PrefixRouter wiring (proxy URL port 10255, CA trust, token in a protected env file).
 * Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
   device pairing as an automated role.
