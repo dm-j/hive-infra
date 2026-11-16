@@ -60,17 +60,84 @@ agent vault; architecture v0.5 11.3). Importers de-duplicate by `eventId`.
 Costs are estimates, not invoices. Provisioning must create the directory
 outside any tenant-accessible path, mode 0750.
 
-## Host OneCLI
+## Host OneCLI (researched 2026-11-15; not yet built)
 
 Holds the *operator's* inference-provider secrets for PrefixRouter. It is not
 the tenant OneCLI (each agent deployment has its own, owned by the agent's
 owner, holding that agent's external-service secrets and not handling
-inference). Install method and runtime (container or not, and whether it
-needs rootless Docker under `hive-host`) are still to be decided; `hive-host`
-already reserves a subordinate-ID range in case.
+inference).
 
-Provider keys are entered by the operator directly into OneCLI, never passed
-through provisioning, the inventory, logs or an AI assistant.
+### What OneCLI is and how it installs
+
+* Open-source credential vault plus a TLS-intercepting gateway: clients send
+  requests through it as an HTTP(S) proxy and it injects the real credentials.
+  Clients authenticate to the proxy with an access token (`Proxy-Authorization`)
+  and must trust the gateway's own CA to accept the interception.
+* **It runs as a Docker Compose project**, not a native package. The upstream
+  installer (`curl https://onecli.sh/install | sh`) writes `~/.onecli/`
+  (`docker-compose.yml`, `.env` mode 0600), pulls `ghcr.io/onecli/*` images and
+  runs `docker compose up -d --wait`. Provisioning will not pipe a remote
+  script into a shell: the role will place a vendored, pinned compose file and
+  a generated `.env` itself.
+* NanoClaw's `/add-onecli` skill pins **gateway 1.45.0** ("exactly"; CLI 2.11.0,
+  SDK 2.2.1). Upstream is at 2.20.0.
+
+| | v1.45.0 (NanoClaw's pin) | 2.20.0 (current) |
+|---|---|---|
+| Containers | Postgres + one `onecli` (dashboard 10254, gateway 10255) | Postgres, migrations, api 10256, web 10254, gateway 10255 (+ optional runner, ssh, slack) |
+| Dashboard login | **None by default** ("local mode, single-user, no login"); or Google OAuth for teams | Built-in accounts (create your account) |
+| Requirements | Docker Compose | Docker Compose 2.19 or newer |
+
+### Findings that shape the design
+
+1. **Shared-host exposure.** Everything is published on `127.0.0.1`, and
+   loopback is shared by every account on this host (the same problem found with
+   the Syncthing admin page). In v1.45.0 local mode the management side
+   bypasses authentication entirely: any local process reaching the dashboard
+   or gateway ports is the administrator. v2 has real accounts, but the proxy
+   and dashboard are still reachable by every local user. Mitigation, needed
+   for either version: restrict those ports to specific local users with a
+   per-UID nftables rule (`meta skuid`), and test it (a tenant account must be
+   refused; `hive-host` and the operator allowed).
+2. **Postgres is published on `127.0.0.1:5432` with default credentials**
+   (`onecli`/`onecli`) unless overridden. The role must remove that port
+   mapping and set a random `POSTGRES_PASSWORD`.
+3. **Secrets are generated on the host, once** (`SECRET_ENCRYPTION_KEY`,
+   `BETTER_AUTH_SECRET`/`NEXTAUTH_SECRET`, `GATEWAY_INTERNAL_SECRET`,
+   Postgres password): `.env` mode 0600, created only if absent, never in the
+   inventory, Git, logs or command arguments. `SECRET_ENCRYPTION_KEY` must be
+   backed up: losing it orphans every stored secret.
+4. **Needs rootless Docker for `hive-host`** (system Docker is disabled by
+   design). The rootless Docker role currently handles deployments only and
+   must be extended to host service users; `hive-host` already has linger and
+   a reserved subordinate-ID range.
+5. **How PrefixRouter will use it.** PrefixRouter goes out through the host
+   OneCLI gateway: `HTTPS_PROXY=http://x:<token>@127.0.0.1:10255` plus
+   `NODE_EXTRA_CA_CERTS=<gateway CA pem>` (the CA is downloadable from the
+   gateway API, or read from its data volume). The operator creates a
+   `prefixrouter` agent in the dashboard, stores the provider keys there, grants
+   them to it, and places the agent token in a 0600 `EnvironmentFile` for the
+   service (never in process arguments: see the roadmap leak noted above). The
+   provider keys never touch PrefixRouter's config.
+6. **PrefixRouter's own scripts point the proxy at port 10254**, which is the
+   OneCLI *dashboard*; the gateway proxy is 10255. The `hive` branch must make
+   the proxy URL explicit and configurable, not rely on that default.
+7. **Port collisions.** Each OneCLI instance defaults to 10254/10255/5432.
+   Tenant deployments run their own, so ports (and compose project names) need
+   per-instance allocation, as for Syncthing.
+8. **Image pinning.** Pin images by version tag at least; pinning by digest is
+   better and is still to be decided.
+
+### Open decisions
+
+* Version: v1.45.0 (matches NanoClaw, smaller, but no dashboard login) or 2.x
+  (login built in, larger, not NanoClaw's sanctioned version). Either needs the
+  per-UID port restriction.
+* How the operator reaches the dashboard (suggested: SSH tunnel as the
+  operator only).
+
+Provider keys are entered by the operator directly into OneCLI's dashboard,
+never passed through provisioning, the inventory, logs or an AI assistant.
 
 ## PrefixRouter branch policy
 

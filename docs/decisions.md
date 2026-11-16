@@ -26,6 +26,7 @@ document is newer and governs.
 
 ## Open, to resolve before the relevant stage
 
+* Host OneCLI: version (1.45.0 vs 2.x), per-UID loopback restriction, operator dashboard access, image digests. See host-services.md.
 * Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
   device pairing as an automated role.
 * mTLS between deployment gateways and PrefixRouter (token is the interim credential); certificate enrollment, rotation, revocation.
