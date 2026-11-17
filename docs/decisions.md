@@ -39,6 +39,7 @@ document is newer and governs.
 
 ## Open, to resolve before the relevant stage
 
+* **Where encrypted OneCLI backups go off-host** (added 2026-11-16 by the operator). Today they exist only in `/var/backups/hive` on this server, so a lost disk loses them. Options: operator pulls with scp, a pull-only job from another machine, or a push to storage the operator chooses (the files are already encrypted to the operator's public key, so any untrusted store is acceptable).
 * Host OneCLI: back-up procedure for `SECRET_ENCRYPTION_KEY`; creating the `prefixrouter` agent and entering provider keys (operator steps); PrefixRouter wiring (proxy URL port 10255, CA trust, token in a protected env file).
 * Syncthing folders, `.stignore` (`**/tmp`, device-local, not synced) and
   device pairing as an automated role.
