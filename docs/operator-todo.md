@@ -24,7 +24,7 @@ Already done for you: the `PrefixRouter` agent (selective grants), the Ollama se
 ## 2. Switch on OneCLI backups (before any real secret goes into OneCLI)
 
 Switched on 2026-11-16 (public key in `group_vars/all.yml`, first backup made, verify passes).
-Still to do: the first real restore on your own computer (steps given in chat; record the result here).
+First real restore done 2026-11-16 by the operator on their own computer: both files decrypted with the private key, contents looked right.
 
 1. On a computer: `sudo apt install age` (or `brew install age`), then
    `age-keygen -o hive-backup-key.txt`. It prints `Public key: age1...`.
