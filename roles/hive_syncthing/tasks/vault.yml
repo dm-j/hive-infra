@@ -61,8 +61,8 @@
     argv: [python3, "-c", "{{ lookup('ansible.builtin.file', 'syncthing_gui.py') }}"]
     stdin: >-
       {{ {'mode': 'folder', 'check': ansible_check_mode, 'home': deployment.home,
-          'folder': {'id': deployment.syncthing_vault_folder_id | default(hive_syncthing_vault_folder_id),
-                     'label': deployment.syncthing_vault_label | default(hive_syncthing_vault_label),
+          'folder': {'id': deployment.syncthing_vault_folder_id | default('vault-' ~ deployment.name),
+                     'label': deployment.syncthing_vault_label | default('Vault (' ~ deployment.name ~ ')'),
                      'path': deployment.vault_path,
                      'type': deployment.syncthing_vault_type | default(hive_syncthing_vault_type)}} | to_json }}
   register: hive_syncthing_vault_result

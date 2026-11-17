@@ -16,6 +16,7 @@ format; it rejects "unix://" URLs).
   {"mode": "peer", "home": "/home/x", "action": "add"|"remove",
    "device": {"id": "AAAAAAA-...(8 groups)", "name": "windows-dev", "addresses": ["dynamic"]},
    "folder_id": "vault"}
+  {"mode": "folder_remove", "home": "/home/x", "folder_id": "old-id", "path": "/home/x/vault"}
   {"mode": "folder", "home": "/home/x", "check": false,
    "folder": {"id": "vault", "label": "Vault", "path": "/home/x/vault", "type": "sendreceive"}}
 
@@ -31,6 +32,10 @@ folder if missing (shared with this device only: peers are never managed here),
 corrects its label, type and ignorePerms if they differ, refuses (error) if the
 same id points at a different path, and never touches or removes any other
 folder. Reports the folder's live state (idle, scanning, error ...).
+
+folder_remove: removes ONE folder from Syncthing's configuration (used when a folder ID is
+renamed). Files are never deleted. Refuses unless the folder is configured at exactly the
+given path, so a wrong ID cannot drop an unrelated folder.
 
 peer: pairs ONE other device with ONE folder, on request of the operator (never run by a
 normal apply). "add" creates the device if missing (never an introducer, never auto-accepting
@@ -344,6 +349,25 @@ def peer(a):
     return out
 
 
+def folder_remove(a):
+    cfg = read_config(a["home"])
+    addr, tls, key = cfg["address"], cfg["tls"], cfg["apikey"]
+    wait_healthy(addr, tls)
+    H = {"X-API-Key": key}
+    url = "/rest/config/folders/" + urllib.parse.quote(a["folder_id"], safe="")
+    st, _, b = request(addr, tls, "GET", url, headers=H)
+    if st == 404:
+        return {"folder": a["folder_id"], "changed": False}
+    if st != 200:
+        raise RuntimeError("GET %s returned HTTP %d" % (url, st))
+    if os.path.normpath(json.loads(b).get("path", "")) != os.path.normpath(a["path"]):
+        raise RuntimeError("folder %r is not at %s; not removing it" % (a["folder_id"], a["path"]))
+    st, _, b = request(addr, tls, "DELETE", url, headers=H)
+    if st not in (200, 204):
+        raise RuntimeError("DELETE %s returned HTTP %d" % (url, st))
+    return {"folder": a["folder_id"], "changed": True}
+
+
 def probe(a):
     cfg = read_config(a["home"])
     addr, tls = cfg["address"], cfg["tls"]
@@ -366,7 +390,7 @@ def probe(a):
 def main():
     try:
         a = json.load(sys.stdin)
-        out = {"converge": converge, "folder": folder, "peer": peer}.get(a.get("mode"), probe)(a)
+        out = {"converge": converge, "folder": folder, "peer": peer, "folder_remove": folder_remove}.get(a.get("mode"), probe)(a)
         out["ok"] = True
     except Exception as e:  # message never contains the API key or hash
         out = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}

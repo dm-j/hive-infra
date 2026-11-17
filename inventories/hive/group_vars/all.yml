@@ -55,8 +55,8 @@ hive_backup_recipients_file: /etc/hive/backup-recipients
 # deployment with syncthing_vault_folder_id / _label / _type (sendreceive,
 # receiveonly for an inspection-only mirror). Only storage and the folder are
 # managed: devices (peers) are paired by the operator, never by this role.
-hive_syncthing_vault_folder_id: vault
-hive_syncthing_vault_label: Vault
+# Defaults (not variables): folder ID `vault-<deployment>` and label `Vault (<deployment>)`, so
+# two deployments' vaults can never collide when paired with the same machine.
 hive_syncthing_vault_type: sendreceive
 # Top-level vault directories, created if missing and never removed or renamed. This default is the
 # architecture v0.5 layout; a deployment whose vault follows another convention (for example the

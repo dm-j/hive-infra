@@ -250,7 +250,7 @@ import json, sys
 dep = sys.argv[1]
 d = json.load(sys.stdin)
 x = next(x for x in d["hive_deployments"] if x["name"] == dep)
-print(x["home"], x.get("syncthing_vault_folder_id", d["hive_syncthing_vault_folder_id"]))' "$dep" 2>/dev/null) \
+print(x["home"], x.get("syncthing_vault_folder_id", "vault-" + dep))' "$dep" 2>/dev/null) \
       || { echo "unknown deployment or no vault folder: $dep" >&2; exit 1; }
     read -r home fid <<<"$vars"
     need_sudo

@@ -477,7 +477,7 @@ filesystem (architecture v0.5 section 8). Role `hive_syncthing` (`vault.yml`) pr
   never removes anything, and refuses to repoint an existing folder ID at a different path.
 
 **Not managed, by design:** peers. Pairing devices (the Windows mirror, the Reachy Pi) is
-an operator-approved step; the folder ID (`vault`, overridable with
+an operator-approved step; the folder ID (`vault-<deployment>`, for example `vault-nanotest`; overridable with
 `syncthing_vault_folder_id`) must match on every replica of one logical vault. Use
 `receiveonly` (`syncthing_vault_type`) for an inspection-only mirror: it is not a backup
 (Syncthing propagates accidental edits and deletions).
