@@ -13,6 +13,9 @@ Input:
 An address that starts with "/" is a Unix socket path (Syncthing's own
 format; it rejects "unix://" URLs).
   {"mode": "probe", "home": "/home/x"}
+  {"mode": "peer", "home": "/home/x", "action": "add"|"remove",
+   "device": {"id": "AAAAAAA-...(8 groups)", "name": "windows-dev", "addresses": ["dynamic"]},
+   "folder_id": "vault"}
   {"mode": "folder", "home": "/home/x", "check": false,
    "folder": {"id": "vault", "label": "Vault", "path": "/home/x/vault", "type": "sendreceive"}}
 
@@ -29,6 +32,12 @@ corrects its label, type and ignorePerms if they differ, refuses (error) if the
 same id points at a different path, and never touches or removes any other
 folder. Reports the folder's live state (idle, scanning, error ...).
 
+peer: pairs ONE other device with ONE folder, on request of the operator (never run by a
+normal apply). "add" creates the device if missing (never an introducer, never auto-accepting
+folders from it) and shares the folder with it; "remove" unshares the folder and deletes the
+device. Idempotent. Refuses if the folder does not exist; never touches other folders or
+devices, and never changes the device ID of this instance.
+
 probe: acts as an anonymous local client. It fetches the GUI page for a CSRF
 token and then calls an authenticated REST endpoint without credentials.
 Status 200 means anyone on the host can administer the instance; 401/403
@@ -37,6 +46,7 @@ means authentication is enforced.
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -257,6 +267,83 @@ def folder(a):
     return out
 
 
+DEVICE_ID = re.compile(r"^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$")
+
+
+def peer(a):
+    cfg = read_config(a["home"])
+    addr, tls, key = cfg["address"], cfg["tls"], cfg["apikey"]
+    if not key:
+        raise RuntimeError("config.xml has no API key")
+    wait_healthy(addr, tls)
+    H = {"X-API-Key": key}
+    action = a.get("action", "add")
+    if action not in ("add", "remove"):
+        raise RuntimeError("action must be add or remove")
+    d = a["device"]
+    did = d["id"].strip().upper()
+    if not DEVICE_ID.match(did):
+        raise RuntimeError("not a Syncthing device ID (expected 8 groups of 7 characters)")
+    name = d.get("name") or "peer"
+    addresses = d.get("addresses") or ["dynamic"]
+    fid = a["folder_id"]
+    st, _, b = request(addr, tls, "GET", "/rest/system/status", headers=H)
+    if st != 200:
+        raise RuntimeError("GET /rest/system/status returned HTTP %d" % st)
+    if json.loads(b)["myID"] == did:
+        raise RuntimeError("that is this host's own device ID")
+    furl = "/rest/config/folders/" + urllib.parse.quote(fid, safe="")
+    st, _, b = request(addr, tls, "GET", furl, headers=H)
+    if st == 404:
+        raise RuntimeError("folder %r does not exist; run the provisioning apply first" % fid)
+    if st != 200:
+        raise RuntimeError("GET %s returned HTTP %d" % (furl, st))
+    shared = [x["deviceID"] for x in json.loads(b).get("devices", [])]
+    durl = "/rest/config/devices/" + did
+    st, _, b = request(addr, tls, "GET", durl, headers=H)
+    known = st == 200
+    if st == 400:
+        raise RuntimeError("Syncthing rejected the device ID (its check characters do not match; "
+                           "recopy it from the other device's Actions > Show ID)")
+    if st not in (200, 404):
+        raise RuntimeError("GET %s returned HTTP %d" % (durl, st))
+    out = {"device": did, "folder": fid, "action": action, "check": bool(a.get("check")), "changes": []}
+    if action == "add":
+        if not known:
+            out["changes"].append("device added")
+        if did not in shared:
+            out["changes"].append("folder shared")
+        if out["changes"] and not a.get("check"):
+            if not known:
+                new = {"deviceID": did, "name": name, "addresses": addresses,
+                       "introducer": False, "autoAcceptFolders": False, "paused": False}
+                st, _, b = request(addr, tls, "PUT", durl, body=new, headers=H)
+                if st not in (200, 201, 204):
+                    raise RuntimeError("PUT %s returned HTTP %d: %s" % (durl, st, b.decode(errors="replace").strip()[:200]))
+            if did not in shared:
+                devs = [{"deviceID": x} for x in shared] + [{"deviceID": did}]
+                st, _, b = request(addr, tls, "PATCH", furl, body={"devices": devs}, headers=H)
+                if st != 200:
+                    raise RuntimeError("PATCH %s returned HTTP %d: %s" % (furl, st, b.decode(errors="replace").strip()[:200]))
+    else:
+        if did in shared:
+            out["changes"].append("folder unshared")
+        if known:
+            out["changes"].append("device removed")
+        if out["changes"] and not a.get("check"):
+            if did in shared:
+                devs = [{"deviceID": x} for x in shared if x != did]
+                st, _, b = request(addr, tls, "PATCH", furl, body={"devices": devs}, headers=H)
+                if st != 200:
+                    raise RuntimeError("PATCH %s returned HTTP %d" % (furl, st))
+            if known:
+                st, _, b = request(addr, tls, "DELETE", durl, headers=H)
+                if st not in (200, 204):
+                    raise RuntimeError("DELETE %s returned HTTP %d" % (durl, st))
+    out["changed"] = bool(out["changes"])
+    return out
+
+
 def probe(a):
     cfg = read_config(a["home"])
     addr, tls = cfg["address"], cfg["tls"]
@@ -279,7 +366,7 @@ def probe(a):
 def main():
     try:
         a = json.load(sys.stdin)
-        out = {"converge": converge, "folder": folder}.get(a.get("mode"), probe)(a)
+        out = {"converge": converge, "folder": folder, "peer": peer}.get(a.get("mode"), probe)(a)
         out["ok"] = True
     except Exception as e:  # message never contains the API key or hash
         out = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}

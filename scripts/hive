@@ -14,6 +14,9 @@
 #                          fetches its access token and the proxy CA through OneCLI's API
 #                          with the personal API key (read silently, used once, never
 #                          stored or on a command line), then (re)starts PrefixRouter
+#   scripts/hive vault-peer <deployment> add|remove <device-id> [name]
+#                          pair (or unpair) another Syncthing device with the vault folder;
+#                          shows what it will do and asks first
 #   scripts/hive syncthing-password <deployment>
 #                          set the Syncthing admin password (stores only a
 #                          bcrypt hash in the private vars file; no sudo)
@@ -231,6 +234,43 @@ print(s["onecli_dashboard_port"], s["onecli_gateway_port"], d["hive_prefixrouter
     sudo -n -u "$user" env XDG_RUNTIME_DIR=/run/user/$uid systemctl --user restart prefixrouter.service \
       && echo "PrefixRouter restarted." \
       || echo "PrefixRouter did not start (is the code deployed? run: scripts/hive apply --tags prefixrouter)."
+    ;;
+
+  vault-peer)
+    # Pair (or unpair) one other device with the deployment's vault folder. A deliberate
+    # operator act: never part of apply, because pairing exposes the vault to that device.
+    dep=${1:?usage: scripts/hive vault-peer <deployment> add|remove <device-id> [name]}
+    act=${2:?usage: scripts/hive vault-peer <deployment> add|remove <device-id> [name]}
+    devid=${3:?usage: scripts/hive vault-peer <deployment> add|remove <device-id> [name]}
+    pname=${4:-peer}
+    [[ $act == add || $act == remove ]] || { echo "action must be add or remove" >&2; exit 1; }
+    [[ $pname =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$ ]] || { echo "name: letters, digits . _ - only (max 40)" >&2; exit 1; }
+    vars=$(ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+dep = sys.argv[1]
+d = json.load(sys.stdin)
+x = next(x for x in d["hive_deployments"] if x["name"] == dep)
+print(x["home"], x.get("syncthing_vault_folder_id", d["hive_syncthing_vault_folder_id"]))' "$dep" 2>/dev/null) \
+      || { echo "unknown deployment or no vault folder: $dep" >&2; exit 1; }
+    read -r home fid <<<"$vars"
+    need_sudo
+    helper="$REPO/roles/hive_syncthing/files/syncthing_gui.py"
+    run_peer() { # $1 = check true|false
+      python3 -c 'import json,sys; print(json.dumps({"mode":"peer","check":sys.argv[1]=="true","action":sys.argv[2],"home":sys.argv[3],"folder_id":sys.argv[4],"device":{"id":sys.argv[5],"name":sys.argv[6]}}))' \
+        "$1" "$act" "$home" "$fid" "$devid" "$pname" \
+        | sudo -n -u "$dep" python3 -c "$(cat "$helper")"
+    }
+    plan=$(run_peer true) || { echo "$plan" | python3 -c 'import json,sys; print("failed:", json.load(sys.stdin).get("error"))' >&2; exit 1; }
+    echo "$plan" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], ", ".join(r["changes"]) or "nothing to do"))'
+    echo "$plan" | grep -q '"changed": true' || exit 0
+    if [[ ${HIVE_YES:-} != 1 ]]; then
+      read -r -p "Type 'pair' to make this change on $dep's Syncthing: " ans
+      [[ $ans == pair ]] || { echo "aborted"; exit 1; }
+    fi
+    run_peer false >/dev/null && echo "Done."
     ;;
 
   syncthing-password)

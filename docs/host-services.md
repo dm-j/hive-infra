@@ -489,3 +489,18 @@ Vault Manager sentinel check (root-owned, outside the home and every Syncthing f
 already existed. The `vault-manager` curator worker (Claude Code in a disposable container,
 inference via the account's PrefixRouter) is **not** built; see the architecture document
 section 8.4 for its open details.
+
+### Pairing a device with the vault
+
+`scripts/hive vault-peer <deployment> add|remove <device-id> [name]` (helper mode `peer` in
+`syncthing_gui.py`). Deliberately separate from `apply`: pairing exposes the vault to another
+machine, so each pairing is an operator act. It shows the plan (device added / folder shared),
+asks you to type `pair`, then makes the change through Syncthing's API. The new device is
+never an introducer and never auto-accepts folders. Idempotent; `remove` unshares the vault
+and deletes the device. A mistyped ID is refused (Syncthing's check characters).
+
+Pairing is also done on the other device (it must add this host's ID and accept the shared
+folder). This host's own ID: `grep -o '<device id="[A-Z0-9-]*" name="hive"'
+/home/nanotest/.local/state/syncthing/config.xml` (run with sudo), or the Syncthing GUI.
+The sync port is 23400 (TCP and QUIC); a peer reaches it by global discovery and relays, or
+directly at `tcp://<tailscale-ip>:23400`.
