@@ -1,0 +1,15 @@
+# Managed by hive-infra (hive_embed_worker). Deployment {{ item }} uses the shared host embedding worker.
+# The socket is created by systemd, owned by the tenant, mode 0600: no other deployment can connect to it.
+[Unit]
+Description=Hive embedding worker socket for {{ item }}
+
+[Socket]
+ListenStream={{ hive_embed_runtime_dir }}/{{ item }}/embed.sock
+SocketUser={{ item }}
+SocketGroup={{ item }}
+SocketMode=0600
+FileDescriptorName={{ item }}
+Service=hive-embed-worker.service
+
+[Install]
+WantedBy=sockets.target

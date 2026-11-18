@@ -81,3 +81,26 @@ hive_syncthing_vault_type: sendreceive
 # numbered 00-Inbox, 05-Entities, 07-Daily ... layout of an existing Lumen vault) overrides it with
 # syncthing_vault_dirs. Replicas of one logical vault must use the same names.
 hive_syncthing_vault_dirs: [Transcripts, Inbox, Entities, Projects, Personal, History]
+
+# Embedding for semantic search. Per deployment (hive_deployments[*].embedding_mode):
+#   user  (default) the CPU model runs inside the deployment's own search container: private to the tenant
+#   host            one shared worker run by hive-host serves the deployment over a socket only it can reach
+# PRIVACY: in `host` mode the OPERATOR CAN READ that tenant's note text in transit (it passes through a host process
+# outside the tenant's account). Use `host` only for deployments whose owner accepts that. Stopgap: a better
+# long-term answer is a cheaper model or a faster accelerator; see hive-vault-dev/docs/embedding-modes.md.
+hive_embed_tenants: >-
+  {{ hive_deployments | selectattr('embedding_mode', 'defined') | selectattr('embedding_mode', 'equalto', 'host')
+     | map(attribute='name') | list }}
+hive_embed_worker_repo: /home/david/hive-vault-dev
+hive_embed_worker_commit: f914866fda73fb30f8ebb7d1515e15fc2acbdff5
+hive_embed_worker_root: /opt/hive/embed-worker
+hive_embed_models_dir: /opt/hive/models
+hive_embed_model_file: embeddinggemma-300M-Q8_0.gguf
+hive_embed_model_url: https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf
+hive_embed_model_sha256: b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63
+hive_embed_llama_version: "3.22.3"
+hive_embed_runtime_dir: /var/lib/hive-embed
+hive_embed_service_user: hive-host
+# false (CPU only) | auto (a GPU if one works, else CPU) | cuda | vulkan. The host needs the driver (NVIDIA driver, or
+# mesa-vulkan-drivers for Vulkan); a GPU makes embedding about 10x cheaper and lets every tenant afford its own model.
+hive_embed_gpu: false

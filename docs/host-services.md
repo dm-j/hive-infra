@@ -524,3 +524,23 @@ container. To inspect it: `sudo -u <account> env XDG_RUNTIME_DIR=/run/user/<uid>
 
 Revert path: the previous host-service unit is in git history (`roles/hive_prefixrouter/templates/prefixrouter.service.j2`);
 stop the container unit, restore it, and re-add the router's `127.0.0.1:<port>` entry to the loopback guard.
+
+
+## Shared embedding worker (2026-11-18, opt-in, dormant by default)
+
+`hive_embed_worker` installs one embedding worker for deployments that set `embedding_mode: host`
+(see decisions.md for the privacy trade-off: **the operator can read those tenants' note text in transit**).
+Nothing is installed or running while every deployment is in `user` mode (the default).
+
+| Item | Where | Owner |
+|---|---|---|
+| Embedding model | `/opt/hive/models/embeddinggemma-300M-Q8_0.gguf` (pinned by SHA-256) | root |
+| Worker code | `/opt/hive/embed-worker/<commit12>/repo` (pinned commit of `hive-vault-dev`) and `.../node_modules` (CPU binary only unless a GPU is requested) | root |
+| Worker | `hive-embed-worker.service`, runs as `hive-host`, socket-activated, no network | systemd |
+| Tenant sockets | `/var/lib/hive-embed/<tenant>/embed.sock`, one `hive-embed-<tenant>.socket` unit each, mode 0600 | the tenant |
+
+A tenant's search container mounts `/var/lib/hive-embed/<tenant>` (the directory, not the file) and sets
+`EMBED_LOCAL_SOCKET=/embed/embed.sock`. To opt a deployment in: set `embedding_mode: host` in its `host_vars` entry,
+dry-run, apply (`scripts/hive apply --tags embed`; the first apply downloads about 320 MB), verify. To opt out, set
+`user` and apply: the socket, its directory and unit are removed (the model and code stay cached).
+GPU: set `hive_embed_gpu` (`auto`, `cuda`, `vulkan`) and install the driver first.

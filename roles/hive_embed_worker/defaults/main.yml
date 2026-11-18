@@ -1,0 +1,19 @@
+# The shared host embedding worker. Everything a verification also needs (repo, pin, paths, model, GPU, tenant list)
+# is in inventories/hive/group_vars/all.yml. This role is DORMANT unless a deployment sets `embedding_mode: host`.
+#
+# PRIVACY: in host mode the operator can read that tenant's note text in transit. The default is `user`.
+# See hive-vault-dev/docs/embedding-modes.md.
+hive_embed_arch_pkg:
+  x86_64: linux-x64
+  aarch64: linux-arm64
+# Extra node-llama-cpp binary packages per GPU setting (x86_64 only). CPU needs none.
+hive_embed_gpu_pkgs:
+  "false": []
+  auto: [vulkan, cuda, cuda-ext]
+  cuda: [cuda, cuda-ext]
+  vulkan: [vulkan]
+hive_embed_max_queued: 256
+hive_embed_memory_max: 2G
+hive_embed_cpu_quota: 300%
+# The pinned Node.js (installed by hive_node); keep in step with hive_node_root.
+hive_embed_node_root: /opt/hive/node

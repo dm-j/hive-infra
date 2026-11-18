@@ -324,3 +324,97 @@
         fail_msg: "Backups are on but unhealthy (stale or missing backup, loose permissions or timer down): {{ o }}"
         success_msg: "Backups healthy: {{ newest | length }} newest files, all younger than 36 hours and mode 600."
       when: hive_backup_age_recipients | length > 0
+
+- name: Verify embedding modes (shared host worker)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe the worker unit, the tenant sockets, and who can reach what
+      ansible.builtin.shell: |
+        R={{ hive_embed_runtime_dir }}
+        for d in {{ hive_deployments | map(attribute='name') | join(' ') }}; do
+          s=$R/$d/embed.sock
+          so=$([ -S $s ] && echo yes || echo no)
+          ow=$(stat -c '%U %a' $s 2>/dev/null || echo none)
+          un=$(systemctl is-active hive-embed-$d.socket 2>&1 | head -1)
+          echo "tenant $d sock=$so owner=$ow unit=$un"
+        done
+        echo "socket_units=$(ls /etc/systemd/system/hive-embed-*.socket 2>/dev/null | sed 's#.*/hive-embed-##; s#\.socket$##' | sort | tr '\n' ' ')"
+        U=/etc/systemd/system/hive-embed-worker.service
+        echo "worker_unit=$([ -f $U ] && echo present || echo absent)"
+        hard='^(PrivateNetwork=yes|RestrictAddressFamilies=AF_UNIX|NoNewPrivileges=yes|LimitCORE=0|ProtectSystem=strict)$'
+        echo "hardening=$(grep -cE "$hard" $U 2>/dev/null || echo 0)"
+        echo "gpu_setting=$(grep -m1 '^Environment=EMBED_GPU=' $U 2>/dev/null | cut -d= -f3 || echo none)"
+        {% if hive_embed_tenants | length > 0 %}
+        echo "model=$(sha256sum {{ hive_embed_models_dir }}/{{ hive_embed_model_file }} 2>/dev/null | cut -c1-64 || echo missing)"
+        for t in {{ hive_embed_tenants | join(' ') }}; do
+          h=$(runuser -u $t -- python3 -I -c "
+        import socket
+        s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect('$R/$t/embed.sock')
+        s.sendall(b'GET /health HTTP/1.0\r\nHost: w\r\n\r\n'); d = b''
+        while True:
+            c = s.recv(4096)
+            if not c: break
+            d += c
+        print(d.split(b'\r\n')[0].decode(), '|', b'\"tenant\":\"$t\"' in d)
+        " 2>&1 | tail -1)
+          echo "health $t=$h"
+          for o in {{ hive_embed_tenants | join(' ') }}; do
+            [ "$o" = "$t" ] && continue
+            runuser -u $t -- python3 -I -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('$R/$o/embed.sock')" >/dev/null 2>&1 \
+              && echo "cross $t->$o=ALLOWED" || echo "cross $t->$o=denied"
+          done
+        done
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_embed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "User-mode deployments have no socket, no unit and no path to the worker"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        user_tenants: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=no owner=none unit=(inactive|failed|unknown)')
+        fail_msg: "{{ item }} is in user mode but has a worker socket or unit: {{ o }}"
+        success_msg: "{{ item }}: user mode, no socket, no unit."
+        quiet: true
+      loop: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+
+    - name: "Host-mode deployments have exactly their own private socket, and the worker is the hardened, pinned one"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=yes owner=' ~ item ~ ' 600 unit=active')
+          - o is search('health ' ~ item ~ '=HTTP/1.1 200 OK \| True')
+          - o is search('worker_unit=present')
+          - o is search('hardening=5')
+          - o is search('model=' ~ hive_embed_model_sha256)
+          - o is search('gpu_setting=' ~ (hive_embed_gpu | string | lower))
+          - "'ALLOWED' not in o"
+        fail_msg: "Host-mode embedding for {{ item }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item }}: host mode: private socket (mode 600, owned by the tenant), worker hardened (no network), model pinned."
+        quiet: true
+      loop: "{{ hive_embed_tenants }}"
+
+    - name: "The set of tenant socket units equals the set of host-mode deployments; with none, the worker is absent"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        units: "{{ (o.splitlines() | select('match', '^socket_units=') | first | regex_replace('^socket_units=', '')).split() | sort }}"
+      ansible.builtin.assert:
+        that:
+          - units == (hive_embed_tenants | sort)
+          - hive_embed_tenants | length > 0 or o is search('worker_unit=absent')
+        fail_msg: >-
+          Socket units {{ units }} do not match the host-mode deployments {{ hive_embed_tenants }}
+          (or an unused worker unit is installed).
+        success_msg: >-
+          Embedding: {{ hive_embed_tenants | length }} deployment(s) on the shared worker
+          ({{ hive_embed_tenants | join(', ') or 'none; worker not installed' }}).

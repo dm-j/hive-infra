@@ -1,0 +1,59 @@
+# Managed by hive-infra (hive_embed_worker). Shared embedding worker; see hive-vault-dev/docs/embedding-modes.md.
+# PRIVACY: the operator can read the text this process handles. It runs only for deployments with embedding_mode: host.
+[Unit]
+Description=Hive shared embedding worker (one socket per opted-in tenant, no network)
+Documentation=file://{{ hive_embed_dir }}/repo/docs/embedding-modes.md
+
+[Service]
+Type=simple
+User={{ hive_embed_service_user }}
+Group={{ hive_embed_service_user }}
+StateDirectory=hive-embed-worker
+Environment=HOME=/var/lib/hive-embed-worker
+Environment=EMBED_LOCAL_MODEL_PATH={{ hive_embed_models_dir }}/{{ hive_embed_model_file }}
+Environment=EMBED_GPU={{ hive_embed_gpu_key }}
+Environment=WORKER_MAX_QUEUED={{ hive_embed_max_queued }}
+ExecStart={{ hive_embed_node_root }}/current/bin/node {{ hive_embed_dir }}/repo/src/embed/worker.mjs
+Restart=on-failure
+RestartSec=5
+# No network at all: sockets are inherited from systemd, so a bug or compromise cannot send text anywhere.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+# No stored text: nothing writable but its own state directory, no core dumps, private /tmp.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+LimitCORE=0
+UMask=0077
+ReadOnlyPaths=/opt/hive
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+{% if hive_embed_gpu_key == 'false' %}
+PrivateDevices=yes
+{% else %}
+# GPU requested: expose the render nodes only.
+PrivateDevices=no
+DeviceAllow=/dev/dri rw
+DeviceAllow=/dev/dri/renderD128 rw
+DeviceAllow=char-nvidia-frontend rw
+DeviceAllow=char-nvidia-uvm rw
+DeviceAllow=/dev/nvidiactl rw
+SupplementaryGroups=video render
+{% endif %}
+# CPU is shared with everything else on this host.
+Nice=10
+CPUQuota={{ hive_embed_cpu_quota }}
+MemoryMax={{ hive_embed_memory_max }}
+TasksMax=128

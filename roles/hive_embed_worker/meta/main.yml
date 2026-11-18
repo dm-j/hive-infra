@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: Shared host embedding worker (CPU or GPU), one systemd-activated socket per opted-in deployment
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

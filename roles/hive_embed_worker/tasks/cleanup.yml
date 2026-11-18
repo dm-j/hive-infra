@@ -1,0 +1,23 @@
+# One deployment in `user` mode: make sure nothing connects it to the shared worker.
+- name: "{{ dep.name }} | stop and disable a leftover tenant socket (absent is fine)"
+  ansible.builtin.systemd_service:
+    name: "hive-embed-{{ dep.name }}.socket"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: "{{ dep.name }} | remove the tenant socket unit"
+  ansible.builtin.file:
+    path: "/etc/systemd/system/hive-embed-{{ dep.name }}.socket"
+    state: absent
+  register: hive_embed_stale_unit
+
+- name: "{{ dep.name }} | remove the tenant's socket directory (it holds only the socket)"
+  ansible.builtin.file:
+    path: "{{ hive_embed_runtime_dir }}/{{ dep.name }}"
+    state: absent
+
+- name: "{{ dep.name }} | reload systemd after removing a unit"
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: hive_embed_stale_unit is changed and not ansible_check_mode

@@ -1,0 +1,146 @@
+- name: Derived paths and the platform package
+  ansible.builtin.set_fact:
+    hive_embed_c12: "{{ hive_embed_worker_commit[:12] }}"
+    hive_embed_dir: "{{ hive_embed_worker_root }}/{{ hive_embed_worker_commit[:12] }}"
+    hive_embed_platform: "{{ hive_embed_arch_pkg[ansible_architecture] | default('') }}"
+    hive_embed_gpu_key: "{{ hive_embed_gpu | string | lower }}"
+
+- name: This CPU architecture is supported, and GPU packages only on x86_64
+  ansible.builtin.assert:
+    that:
+      - hive_embed_platform != ''
+      - hive_embed_gpu_key == 'false' or ansible_architecture == 'x86_64'
+    fail_msg: "Unsupported architecture {{ ansible_architecture }} (GPU builds exist for x86_64 only)"
+    quiet: true
+
+- name: Every opted-in tenant is a declared deployment
+  ansible.builtin.assert:
+    that: hive_embed_tenants | difference(hive_deployments | map(attribute='name') | list) | length == 0
+    quiet: true
+
+- name: Directories (root-owned, world-readable code and model)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_embed_models_dir }}"
+    - "{{ hive_embed_worker_root }}"
+    - "{{ hive_embed_dir }}"
+    - "{{ hive_embed_runtime_dir }}"
+
+- name: Do the directories exist yet? (they do not on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ hive_embed_models_dir }}"
+    - "{{ hive_embed_dir }}"
+    - "{{ hive_embed_runtime_dir }}"
+  register: hive_embed_dirs
+
+- name: Remember which directories exist
+  ansible.builtin.set_fact:
+    hive_embed_models_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[0].stat.exists }}"
+    hive_embed_dir_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[1].stat.exists }}"
+    hive_embed_runtime_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[2].stat.exists }}"
+
+- name: The embedding model (pinned by SHA-256)
+  ansible.builtin.get_url:
+    url: "{{ hive_embed_model_url }}"
+    dest: "{{ hive_embed_models_dir }}/{{ hive_embed_model_file }}"
+    checksum: "sha256:{{ hive_embed_model_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 300
+  when: hive_embed_models_ok
+
+- name: The worker code, pinned to a commit (root-owned)
+  ansible.builtin.git:
+    repo: "{{ hive_embed_worker_repo }}"
+    dest: "{{ hive_embed_dir }}/repo"
+    version: "{{ hive_embed_worker_commit }}"
+    force: false
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "{{ hive_embed_worker_repo }}/.git"
+  when: hive_embed_dir_ok
+
+- name: Runtime package list for node-llama-cpp (CPU binary, plus GPU binaries only if requested)
+  ansible.builtin.copy:
+    content: "{{ {'name': 'hive-embed-worker-runtime', 'private': true, 'dependencies': hive_embed_deps} | to_nice_json }}\n"
+    dest: "{{ hive_embed_dir }}/package.json"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    hive_embed_deps: >-
+      {{ dict((['node-llama-cpp', '@node-llama-cpp/' ~ hive_embed_platform]
+               + (hive_embed_gpu_pkgs[hive_embed_gpu_key] | map('regex_replace', '^(.*)$', '@node-llama-cpp/' ~ hive_embed_platform ~ '-\1') | list))
+              | zip_longest([], fillvalue=hive_embed_llama_version)) }}
+  register: hive_embed_pkgjson
+  when: hive_embed_dir_ok
+
+- name: Is the runtime installed?
+  ansible.builtin.stat:
+    path: "{{ hive_embed_dir }}/node_modules/node-llama-cpp/package.json"
+  register: hive_embed_nm
+
+- name: Install the runtime (scripts disabled; CPU binary only unless a GPU is requested)
+  ansible.builtin.command:
+    argv: [npm, install, --omit=dev, --omit=optional, --ignore-scripts, --no-audit, --no-fund]
+    chdir: "{{ hive_embed_dir }}"
+  environment:
+    PATH: "{{ hive_embed_node_root }}/current/bin:/usr/bin:/bin"
+  when: hive_embed_dir_ok and (hive_embed_pkgjson is changed or not hive_embed_nm.stat.exists)
+  changed_when: true
+
+- name: Per-tenant socket directories (owned by the tenant, private)
+  ansible.builtin.file:
+    path: "{{ hive_embed_runtime_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ (hive_deployments | selectattr('name', 'equalto', item) | first).name }}"
+    group: "{{ (hive_deployments | selectattr('name', 'equalto', item) | first).name }}"
+    mode: "0700"
+  loop: "{{ hive_embed_tenants }}"
+  when: hive_embed_runtime_ok
+
+- name: The worker unit (no network, no stored text, hardened)
+  ansible.builtin.template:
+    src: hive-embed-worker.service.j2
+    dest: /etc/systemd/system/hive-embed-worker.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_embed_unit
+
+- name: One socket unit per opted-in tenant (owned by the tenant, mode 0600)
+  ansible.builtin.template:
+    src: hive-embed-tenant.socket.j2
+    dest: "/etc/systemd/system/hive-embed-{{ item }}.socket"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ hive_embed_tenants }}"
+  register: hive_embed_sockets
+
+- name: Reload systemd after unit changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: (hive_embed_unit is changed or hive_embed_sockets is changed) and not ansible_check_mode
+
+- name: Tenant sockets enabled and listening
+  ansible.builtin.systemd_service:
+    name: "hive-embed-{{ item }}.socket"
+    enabled: true
+    state: started
+  loop: "{{ hive_embed_tenants }}"
+  when: not ansible_check_mode or (hive_embed_unit is not changed and hive_embed_sockets is not changed)
+
+- name: Restart a running worker after a code, runtime or unit change (it is socket-activated, so this is safe)
+  ansible.builtin.command: systemctl try-restart hive-embed-worker.service
+  when: (hive_embed_unit is changed or hive_embed_pkgjson is changed) and not ansible_check_mode
+  changed_when: true

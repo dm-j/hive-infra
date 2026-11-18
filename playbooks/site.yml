@@ -36,6 +36,9 @@
       tags: [onecli]
     - role: hive_prefixrouter
       tags: [prefixrouter]
+    # Shared embedding worker: dormant unless a deployment sets embedding_mode: host (a documented privacy trade-off).
+    - role: hive_embed_worker
+      tags: [embed]
     # Encrypted OneCLI backups: dormant until hive_backup_age_recipients is set.
     - role: hive_backup
       tags: [backup]

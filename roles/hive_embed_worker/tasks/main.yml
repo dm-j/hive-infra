@@ -1,0 +1,32 @@
+# Shared embedding worker for deployments that opt in with `embedding_mode: host`.
+# `user` (the default) means the model runs inside the deployment's own search container and this role gives that
+# deployment no socket and no access.
+- name: Every deployment has a valid embedding mode
+  ansible.builtin.assert:
+    that: (item.embedding_mode | default('user')) in ['user', 'host']
+    fail_msg: "{{ item.name }}: embedding_mode must be 'user' or 'host' (got '{{ item.embedding_mode | default('user') }}')"
+    quiet: true
+  loop: "{{ hive_deployments }}"
+  loop_control:
+    label: "{{ item.name }}: {{ item.embedding_mode | default('user') }}"
+
+- name: The embedding GPU setting is valid
+  ansible.builtin.assert:
+    that: (hive_embed_gpu | string | lower) in ['false', 'auto', 'cuda', 'vulkan']
+    fail_msg: "hive_embed_gpu must be false, auto, cuda or vulkan"
+    quiet: true
+
+- name: Deployments that do NOT use the host worker get no socket, unit or directory (removed if they were opted in before)
+  ansible.builtin.include_tasks: cleanup.yml
+  loop: "{{ hive_deployments | rejectattr('name', 'in', hive_embed_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"
+
+- name: Worker active (some deployment opted in)
+  ansible.builtin.include_tasks: active.yml
+  when: hive_embed_tenants | length > 0
+
+- name: Worker dormant (no deployment opted in); its unit is removed if it was installed
+  ansible.builtin.include_tasks: inactive.yml
+  when: hive_embed_tenants | length == 0

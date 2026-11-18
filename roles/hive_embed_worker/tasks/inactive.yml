@@ -1,0 +1,17 @@
+- name: Stop and disable the worker service (absent is fine)
+  ansible.builtin.systemd_service:
+    name: hive-embed-worker.service
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove the worker unit (the downloaded model and the pinned code are kept)
+  ansible.builtin.file:
+    path: /etc/systemd/system/hive-embed-worker.service
+    state: absent
+  register: hive_embed_unit_gone
+
+- name: Reload systemd after removing the worker unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: hive_embed_unit_gone is changed and not ansible_check_mode
