@@ -449,3 +449,8 @@ converter quirks. Move settled items into `decisions.md`.
   library. qmd's metadata filter needs a nested `qmd.metadata` frontmatter block;
   filter `status` in our own layer instead. Exclude `Journal/Transcripts` from the
   default collections.
+- **2026-11-18 Images and other non-text originals.** Planned extractor step in ingest: deterministic where possible
+  (PDF text), and `role/vision` for images and scanned pages (OCR plus a description). The extracted text goes in the
+  sidecar body with paragraph block ids, so claims can cite a paragraph of a photo or scan; the sidecar records the
+  extractor and its version so it can be redone. Verified: an image reaches Gemma 4 31B through the router. Privacy:
+  images go to a third-party model under the tenant's keys.
