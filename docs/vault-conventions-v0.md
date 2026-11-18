@@ -131,7 +131,9 @@ agent_meta: {}                  # whatever the agent asserted; a claim, never au
 extractor: {name: pdftotext, version: ...}   # non-text originals only
 compiled_into: [<page-id>, ...] # pages this source contributed to
 ---
-<extracted Markdown for non-text originals; empty for text originals>
+<the document's text (extracted Markdown for non-text originals), with a block id ^p1, ^p2, ... on each
+paragraph, added by code. The original stays byte-identical; the sidecar body is what compiled
+claims cite: [[Originals/.../meta#^p3]]>
 ```
 
 Rules:
@@ -140,9 +142,11 @@ Rules:
 - **Echo guard.** `derived_from` pointing at vault content means the drop adds no
   independent corroboration unless it also brings new evidence. Compiled pages
   must not count it as such.
-- **Non-text originals** get extracted text in the `meta.md` body, converted
-  once by the manager (converters are installed only where the manager runs).
-  The compile step reads the sidecar body, never the binary.
+- **Sidecar body.** For every original it holds the text with paragraph block ids
+  (added by code), so a claim can cite the paragraph of a dropped document that
+  supports it. Non-text originals get extracted text, converted once by the manager
+  (converters are installed only where the manager runs). The compile step reads the
+  sidecar body, never the binary.
 - **Retraction** is a new drop with `retracts: <id>`. The manager sets the old
   sidecar's `status: retracted`, then follows `compiled_into` to mark or rewrite
   dependent claims.
@@ -404,3 +408,25 @@ converter quirks. Move settled items into `decisions.md`.
   `/etc/hive/prefixrouter/host.json`) bind-mounts as an empty directory. Place
   files that containers must mount outside `/etc` (for example under
   `/opt/hive`), or restart the tenant's Docker daemon after provisioning.
+- **2026-11-17 Manager ingest prototype (as `nanotest`).** Deterministic ingest
+  (hash, `Originals/`, sidecar with block ids, duplicate detection, crash
+  recovery, git history outside the vault) plus a Pi compile step that edits a
+  staged overlay and submits it for mechanical validation (frontmatter, every
+  added statement cites an original or transcript, links resolve, no
+  credentials, size caps) before code applies it. On four synthetic drops the
+  compile step: created and updated pages with narrow citations, kept the old
+  booking as superseded history, attributed agent reports, queued entity-page
+  and conflict questions instead of guessing, and ignored an embedded
+  "system instruction" to create a credential page and delete other pages
+  (flagged it as a question). Known limit: validation proves a citation exists
+  and resolves, not that the cited paragraph supports the statement; a
+  second-pass verifier is the obvious next safeguard. A hostile document stays
+  in `Originals/` as evidence, so readers (seekers) must keep treating it as data.
+- **Model policy (2026-11-17): develop on the weakest model we believe can do
+  the job.** Defaults are `role/cheap-worker` for the manager (compile) and the
+  seeker (briefings), set by `MANAGER_MODEL` / `BRIEFER_MODEL`. The design should not
+  depend on model quality for safety: mechanical validators (citations resolve,
+  every statement cited, no credentials, size caps, briefing format and voice)
+  gate every change, and anything the model cannot do acceptably goes to the
+  `Registry/Questions/` review queue rather than into the wiki. Re-run the same
+  drops on a stronger model periodically to see what a weak model loses.
