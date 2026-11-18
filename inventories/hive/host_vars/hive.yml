@@ -45,6 +45,8 @@ hive_deployments:
     # Where the CPU embedding model runs for this deployment's semantic search: user (private, default) or host (shared
     # worker; the operator can read the note text in transit). See group_vars/all.yml and hive-vault-dev/docs/embedding-modes.md.
     embedding_mode: host
+    # Semantic search service (qmd + embedding gateway) for this deployment's vault: one container, internal network only.
+    search: true
     vault_path: /home/nanotest/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.

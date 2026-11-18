@@ -1,7 +1,7 @@
-- name: Derived paths and the platform package
+- name: Derived paths and the platform package (the source and the model come from hive_vault_host)
   ansible.builtin.set_fact:
-    hive_embed_c12: "{{ hive_embed_worker_commit[:12] }}"
-    hive_embed_dir: "{{ hive_embed_worker_root }}/{{ hive_embed_worker_commit[:12] }}"
+    hive_embed_c12: "{{ hive_vault_tools_commit[:12] }}"
+    hive_embed_dir: "{{ hive_vault_tools_root }}/{{ hive_vault_tools_commit[:12] }}"
     hive_embed_platform: "{{ hive_embed_arch_pkg[ansible_architecture] | default('') }}"
     hive_embed_gpu_key: "{{ hive_embed_gpu | string | lower }}"
 
@@ -18,56 +18,26 @@
     that: hive_embed_tenants | difference(hive_deployments | map(attribute='name') | list) | length == 0
     quiet: true
 
-- name: Directories (root-owned, world-readable code and model)
+- name: Runtime directory for the tenant sockets (root-owned)
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ hive_embed_runtime_dir }}"
     state: directory
     owner: root
     group: root
     mode: "0755"
-  loop:
-    - "{{ hive_embed_models_dir }}"
-    - "{{ hive_embed_worker_root }}"
-    - "{{ hive_embed_dir }}"
-    - "{{ hive_embed_runtime_dir }}"
 
 - name: Do the directories exist yet? (they do not on a first dry run)
   ansible.builtin.stat:
     path: "{{ item }}"
   loop:
-    - "{{ hive_embed_models_dir }}"
     - "{{ hive_embed_dir }}"
     - "{{ hive_embed_runtime_dir }}"
   register: hive_embed_dirs
 
 - name: Remember which directories exist
   ansible.builtin.set_fact:
-    hive_embed_models_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[0].stat.exists }}"
-    hive_embed_dir_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[1].stat.exists }}"
-    hive_embed_runtime_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[2].stat.exists }}"
-
-- name: The embedding model (pinned by SHA-256)
-  ansible.builtin.get_url:
-    url: "{{ hive_embed_model_url }}"
-    dest: "{{ hive_embed_models_dir }}/{{ hive_embed_model_file }}"
-    checksum: "sha256:{{ hive_embed_model_sha256 }}"
-    owner: root
-    group: root
-    mode: "0644"
-    timeout: 300
-  when: hive_embed_models_ok
-
-- name: The worker code, pinned to a commit (root-owned)
-  ansible.builtin.git:
-    repo: "{{ hive_embed_worker_repo }}"
-    dest: "{{ hive_embed_dir }}/repo"
-    version: "{{ hive_embed_worker_commit }}"
-    force: false
-  environment:
-    GIT_CONFIG_COUNT: "1"
-    GIT_CONFIG_KEY_0: safe.directory
-    GIT_CONFIG_VALUE_0: "{{ hive_embed_worker_repo }}/.git"
-  when: hive_embed_dir_ok
+    hive_embed_dir_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[0].stat.exists }}"
+    hive_embed_runtime_ok: "{{ not ansible_check_mode or hive_embed_dirs.results[1].stat.exists }}"
 
 - name: Runtime package list for node-llama-cpp (CPU binary, plus GPU binaries only if requested)
   ansible.builtin.copy:

@@ -1,0 +1,10 @@
+# Shared, root-owned artifacts for the vault tooling (repo hive-vault-tools). Everything a verification also needs
+# is in inventories/hive/group_vars/all.yml. Active when a deployment needs the search service or the host embedding
+# worker; otherwise dormant (nothing is installed, and nothing already installed is deleted).
+#
+# Delivery (decided 2026-11-18, may be revisited): the container image is built ONCE on the host by hive-host in its
+# own rootless Docker, saved as a root-owned tarball, and loaded into each deployment's Docker.
+hive_vault_tools_arch_pkg:
+  x86_64: linux-x64
+  aarch64: linux-arm64
+hive_vault_tools_builder: hive-host

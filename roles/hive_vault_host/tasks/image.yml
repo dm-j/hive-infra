@@ -1,0 +1,113 @@
+# Build the images in hive-host's rootless Docker, smoke-test them, and save ONE root-owned tarball that every
+# deployment loads. Nothing here runs if the tarball for the pinned commit already exists.
+- name: Image facts
+  ansible.builtin.set_fact:
+    hive_vt_tag: "hive-vault:{{ hive_vt_c12 }}"
+    hive_vt_base_tag: "hive-vault-qmd-base:{{ hive_vault_tools_qmd_version }}"
+    hive_vt_tar: "{{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vt_c12 }}.tar"
+    hive_vt_platform: "{{ hive_vault_tools_arch_pkg[ansible_architecture] | default('') }}"
+    hive_vt_builder: "{{ hive_host_users | selectattr('name', 'equalto', hive_vault_tools_builder) | first }}"
+
+- name: This CPU architecture is supported
+  ansible.builtin.assert:
+    that: hive_vt_platform != ''
+    fail_msg: "Unsupported architecture {{ ansible_architecture }}"
+    quiet: true
+
+- name: Directory for image tarballs (root-owned)
+  ansible.builtin.file:
+    path: "{{ hive_vault_tools_images_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Is the tarball for this commit already built?
+  ansible.builtin.stat:
+    path: "{{ hive_vt_tar }}"
+  register: hive_vt_tar_stat
+
+- name: Build, smoke-test and save (only when the tarball is missing)
+  when: not hive_vt_tar_stat.stat.exists and not ansible_check_mode
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hive_vt_builder.uid }}"
+    DOCKER_HOST: "unix:///run/user/{{ hive_vt_builder.uid }}/docker.sock"
+  become_user: "{{ hive_vault_tools_builder }}"
+  block:
+    - name: The builder's rootless Docker is running
+      ansible.builtin.command: docker info --format ok
+      changed_when: false
+
+    - name: Is the qmd base image already built?
+      ansible.builtin.command: "docker image inspect {{ hive_vt_base_tag }}"
+      register: hive_vt_base_have
+      changed_when: false
+      failed_when: false
+
+    # No async here: async disables pipelining and would need temp files shared with the unprivileged builder.
+    # These are ordinary long-running tasks.
+    - name: Build the qmd base (slow, about 14 minutes; rebuilt only when missing)
+      ansible.builtin.command:
+        argv:
+          - docker
+          - build
+          - -f
+          - "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}/repo/docker/qmd-base.Dockerfile"
+          - --build-arg
+          - "PLATFORM_PKG={{ hive_vt_platform }}"
+          - -t
+          - "{{ hive_vt_base_tag }}"
+          - "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}/repo"
+      when: hive_vt_base_have.rc != 0
+
+    - name: Is the application image already built?
+      ansible.builtin.command: "docker image inspect {{ hive_vt_tag }}"
+      register: hive_vt_app_have
+      changed_when: false
+      failed_when: false
+
+    - name: Build the application image (fast layer on the base)
+      ansible.builtin.command:
+        argv:
+          - docker
+          - build
+          - --build-arg
+          - "BASE={{ hive_vt_base_tag }}"
+          - -t
+          - "{{ hive_vt_tag }}"
+          - "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}/repo"
+      when: hive_vt_app_have.rc != 0
+
+    - name: Smoke-test the image (entrypoint modules load, qmd runs, the CPU runtime loads)
+      ansible.builtin.command: "docker run --rm --entrypoint sh {{ hive_vt_tag }} /app/docker/smoke.sh"
+      changed_when: false
+
+    - name: A private place for the tarball while it is written
+      ansible.builtin.file:
+        path: "{{ hive_vt_builder.home }}/build"
+        state: directory
+        mode: "0700"
+
+    - name: Save the image
+      ansible.builtin.command: "docker save -o {{ hive_vt_builder.home }}/build/hive-vault-{{ hive_vt_c12 }}.tar {{ hive_vt_tag }}"
+
+- name: Install the tarball (root-owned, world-readable so each deployment can load it)
+  ansible.builtin.copy:
+    src: "{{ hive_vt_builder.home }}/build/hive-vault-{{ hive_vt_c12 }}.tar"
+    remote_src: true
+    dest: "{{ hive_vt_tar }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not hive_vt_tar_stat.stat.exists and not ansible_check_mode
+
+- name: Record its SHA-256 next to it
+  ansible.builtin.shell: "sha256sum {{ hive_vt_tar }} > {{ hive_vt_tar }}.sha256 && chmod 0644 {{ hive_vt_tar }}.sha256"
+  when: not hive_vt_tar_stat.stat.exists and not ansible_check_mode
+  changed_when: true
+
+- name: Remove the builder's temporary copy
+  ansible.builtin.file:
+    path: "{{ hive_vt_builder.home }}/build/hive-vault-{{ hive_vt_c12 }}.tar"
+    state: absent
+  when: not ansible_check_mode

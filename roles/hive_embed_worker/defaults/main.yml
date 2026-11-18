@@ -1,5 +1,6 @@
-# The shared host embedding worker. Everything a verification also needs (repo, pin, paths, model, GPU, tenant list)
-# is in inventories/hive/group_vars/all.yml. This role is DORMANT unless a deployment sets `embedding_mode: host`.
+# The shared host embedding worker. Everything a verification also needs (pin, paths, model, GPU, tenant list)
+# is in inventories/hive/group_vars/all.yml. The pinned source and the model are installed by hive_vault_host
+# (run before this role). This role is DORMANT unless a deployment sets `embedding_mode: host`.
 #
 # PRIVACY: in host mode the operator can read that tenant's note text in transit. The default is `user`.
 # See hive-vault-dev/docs/embedding-modes.md.

@@ -1,0 +1,26 @@
+- name: Opted-in deployments can run it (rootless Docker, a vault, a consistent embedding mode)
+  ansible.builtin.assert:
+    that:
+      - item.rootless_docker | default(false)
+      - item.vault_path is defined
+      - (item.embedding_mode | default('user')) in ['user', 'host']
+      - (item.embedding_mode | default('user')) == 'user' or item.name in hive_embed_tenants
+    fail_msg: "{{ item.name }}: search needs rootless_docker, vault_path and a valid embedding_mode"
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_search_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Search service for each opted-in deployment
+  ansible.builtin.include_tasks: tenant.yml
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_search_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"
+
+- name: Deployments that are not opted in run no search service (stopped and removed if it was running)
+  ansible.builtin.include_tasks: cleanup.yml
+  loop: "{{ hive_deployments | rejectattr('name', 'in', hive_vault_search_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

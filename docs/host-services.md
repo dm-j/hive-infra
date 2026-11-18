@@ -544,3 +544,22 @@ A tenant's search container mounts `/var/lib/hive-embed/<tenant>` (the directory
 dry-run, apply (`scripts/hive apply --tags embed`; the first apply downloads about 320 MB), verify. To opt out, set
 `user` and apply: the socket, its directory and unit are removed (the model and code stay cached).
 GPU: set `hive_embed_gpu` (`auto`, `cuda`, `vulkan`) and install the driver first.
+
+
+## Vault search service (2026-11-18, opt-in per deployment, dormant by default)
+
+`hive_vault_host` (shared) and `hive_vault_search` (per deployment). See `deployment-standard.md` and decisions.md.
+
+| Item | Where | Owner |
+|---|---|---|
+| Pinned source | `/opt/hive/hive-vault/<commit12>/repo` | root |
+| Image tarball + checksum | `/opt/hive/images/hive-vault-<commit12>.tar` (`.sha256`) | root |
+| Builder | `hive-host`'s rootless Docker (images `hive-vault-qmd-base:<qmd>`, `hive-vault:<commit12>`) | hive-host |
+| Service | the deployment's `vault-search.service` (user unit, Compose project `vaultsearch`, container `search`) | the deployment |
+| State | `~/vault-search/{cache,config}` (the index; rebuildable) | the deployment |
+
+To opt a deployment in: `search: true` in its `host_vars` entry (it needs `rootless_docker` and `vault_path`; its
+`embedding_mode` picks where the CPU model runs), dry-run, `scripts/hive apply --tags search` (the first apply builds
+the image, about 15 minutes), `scripts/hive verify`. To opt out: `search: false` and apply: the unit and container are
+removed (the index and the tarball are kept). Upgrading: change `hive_vault_tools_commit`; the new tarball is built
+and each deployment reloads it (only changed parts are recreated).

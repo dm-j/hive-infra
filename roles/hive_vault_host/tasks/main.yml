@@ -1,0 +1,13 @@
+- name: What this host needs from the vault tooling
+  ansible.builtin.set_fact:
+    hive_vt_need_src: "{{ (hive_vault_search_tenants | length > 0) or (hive_embed_tenants | length > 0) }}"
+    hive_vt_need_image: "{{ hive_vault_search_tenants | length > 0 }}"
+    hive_vt_c12: "{{ hive_vault_tools_commit[:12] }}"
+
+- name: Pinned source and the embedding model
+  ansible.builtin.include_tasks: src.yml
+  when: hive_vt_need_src
+
+- name: Container image, built once and saved as a tarball
+  ansible.builtin.include_tasks: image.yml
+  when: hive_vt_need_image

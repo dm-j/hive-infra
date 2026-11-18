@@ -418,3 +418,105 @@
         success_msg: >-
           Embedding: {{ hive_embed_tenants | length }} deployment(s) on the shared worker
           ({{ hive_embed_tenants | join(', ') or 'none; worker not installed' }}).
+
+- name: Verify the vault search service
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The image tarball exists, is root-owned, and matches its recorded checksum
+      ansible.builtin.shell: |
+        t={{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vault_tools_commit[:12] }}.tar
+        echo "owner=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_search_tar
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_search_tenants | length > 0
+
+    - name: The tarball is the pinned build
+      ansible.builtin.assert:
+        that:
+          - "'owner=root:root 644' in verify_search_tar.stdout"
+          - "'sum=1' in verify_search_tar.stdout"
+        fail_msg: "Image tarball missing, loose, or not matching its checksum: {{ verify_search_tar.stdout }}"
+        success_msg: "Image tarball for {{ hive_vault_tools_commit[:12] }}: root-owned, checksum OK."
+      when: hive_vault_search_tenants | length > 0
+
+    - name: Probe the search service in each deployment's Docker
+      ansible.builtin.shell: |
+        export XDG_RUNTIME_DIR=/run/user/{{ item.uid }} DOCKER_HOST=unix:///run/user/{{ item.uid }}/docker.sock
+        echo "unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
+        echo "containers=$(docker ps -a --filter name='^search$' --format x 2>/dev/null | wc -l)"
+        {% raw %}
+        echo "state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' search 2>/dev/null || echo none)"
+        echo "networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' search 2>/dev/null | xargs)"
+        echo "ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' search 2>/dev/null || echo none)"
+        echo "readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' search 2>/dev/null || echo none)"
+        mfmt='{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}'
+        echo "vaultrw=$(docker inspect -f "$mfmt" search 2>/dev/null || echo none)"
+        echo "image=$(docker inspect -f '{{.Config.Image}}' search 2>/dev/null || echo none)"
+        echo "capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' search 2>/dev/null || echo none)"
+        envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
+        echo "embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
+        echo "netinternal=$(docker network inspect -f '{{.Internal}}' search_net 2>/dev/null || echo none)"
+        {% endraw %}
+        echo "qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
+        gj="fetch('http://127.0.0.1:8191/health').then(r=>r.json()).then(h=>console.log(h.cpu.mode))"
+        echo "gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
+        echo "cycles=$(docker logs --since {{ (hive_vault_search_interval_s | int) * 4 }}s search 2>&1 | grep -c '"cycle":true')"
+      args:
+        executable: /bin/bash
+      become_user: "{{ item.name }}"
+      register: verify_search
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Deployments that are not opted in run no search service
+      ansible.builtin.assert:
+        that:
+          - "'containers=0' in item.stdout"
+          - "'unit=active' not in item.stdout"
+        fail_msg: "{{ item.item.name }} is not opted in to search but runs it: {{ item.stdout }}"
+        success_msg: "{{ item.item.name }}: no search service (not opted in)."
+        quiet: true
+      loop: "{{ verify_search.results | rejectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Opted-in deployments run the pinned image healthy, isolated and read-only, in the declared embedding mode"
+      vars:
+        o: "{{ item.stdout }}"
+        mode: "{{ item.item.embedding_mode | default('user') }}"
+      ansible.builtin.assert:
+        that:
+          - "'unit=active' in o"
+          - "'containers=1' in o"
+          - "'state=running healthy' in o"
+          - "'networks=search_net' in o.splitlines()"
+          - "'netinternal=true' in o.splitlines()"
+          - "'ports=0' in o.splitlines()"
+          - "'readonlyfs=true' in o.splitlines()"
+          - "'vaultrw=false' in o.splitlines()"
+          - "'image=hive-vault:' ~ hive_vault_tools_commit[:12] in o.splitlines()"
+          - "'capdrop=[ALL]' in o.splitlines()"
+          - "'embedenv=' ~ ('EMBED_LOCAL_SOCKET' if mode == 'host' else 'EMBED_LOCAL_MODEL_PATH') in o.splitlines()"
+          - "'qmd=200' in o.splitlines()"
+          - "'gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o.splitlines()"
+          - "o | regex_search('cycles=([1-9][0-9]*)') is not none"
+        fail_msg: "Search service for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: search healthy ({{ mode }} embedding), internal network only, no published port,
+          read-only root, vault mounted read-only, index being kept fresh.
+        quiet: true
+      loop: "{{ verify_search.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"

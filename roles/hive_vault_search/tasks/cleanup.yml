@@ -1,0 +1,31 @@
+# A deployment that is not opted in: no service, no container. Its state directory is kept (the index is rebuildable).
+- name: "{{ dep.name }} | stop and disable a leftover search service (absent is fine)"
+  ansible.builtin.systemd_service:
+    name: vault-search.service
+    scope: user
+    state: stopped
+    enabled: false
+  become_user: "{{ dep.name }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+  failed_when: false
+  when: dep.rootless_docker | default(false)
+
+- name: "{{ dep.name }} | remove a leftover search container (absent is fine)"
+  ansible.builtin.command: docker rm -f search
+  become_user: "{{ dep.name }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+    DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
+  register: hs_rm
+  changed_when: hs_rm.rc == 0 and 'Error' not in hs_rm.stderr
+  failed_when: false
+  when: dep.rootless_docker | default(false) and not ansible_check_mode
+
+- name: "{{ dep.name }} | remove the generated unit and compose file"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ dep.home }}/.config/systemd/user/vault-search.service"
+    - "{{ dep.home }}/{{ hive_vault_search_dir_name }}/docker-compose.yml"

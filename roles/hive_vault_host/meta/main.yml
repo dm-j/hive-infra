@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: Host-level shared artifacts for the vault tooling (pinned source, embedding model, container image tarball)
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

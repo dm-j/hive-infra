@@ -1,0 +1,20 @@
+# Managed by hive-infra (hive_vault_search).
+[Unit]
+Description=Vault search service (qmd + embedding gateway; Docker Compose project {{ hive_vault_search_project }})
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+Environment=DOCKER_HOST=unix://%t/docker.sock
+WorkingDirectory=%h/{{ hive_vault_search_dir_name }}
+ExecStart=/usr/bin/docker compose -p {{ hive_vault_search_project }} -f %h/{{ hive_vault_search_dir_name }}/docker-compose.yml up -d --wait
+# Reload applies a changed compose file or image: only changed services are recreated.
+ExecReload=/usr/bin/docker compose -p {{ hive_vault_search_project }} -f %h/{{ hive_vault_search_dir_name }}/docker-compose.yml up -d --wait
+# stop, not down: the index (a bind mount) and the network are kept.
+ExecStop=/usr/bin/docker compose -p {{ hive_vault_search_project }} -f %h/{{ hive_vault_search_dir_name }}/docker-compose.yml stop
+
+[Install]
+WantedBy=default.target

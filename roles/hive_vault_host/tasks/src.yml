@@ -1,0 +1,47 @@
+- name: Directories (root-owned, world-readable code and model)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_embed_models_dir }}"
+    - "{{ hive_vault_tools_root }}"
+    - "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}"
+
+- name: Do the directories exist yet? (they do not on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ hive_embed_models_dir }}"
+    - "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}"
+  register: hive_vt_dirs
+
+- name: Remember which directories exist
+  ansible.builtin.set_fact:
+    hive_vt_models_ok: "{{ not ansible_check_mode or hive_vt_dirs.results[0].stat.exists }}"
+    hive_vt_src_ok: "{{ not ansible_check_mode or hive_vt_dirs.results[1].stat.exists }}"
+
+- name: The vault tooling source, pinned to a commit (root-owned)
+  ansible.builtin.git:
+    repo: "{{ hive_vault_tools_repo }}"
+    dest: "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}/repo"
+    version: "{{ hive_vault_tools_commit }}"
+    force: false
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "{{ hive_vault_tools_repo }}/.git"
+  when: hive_vt_src_ok
+
+- name: The embedding model (pinned by SHA-256)
+  ansible.builtin.get_url:
+    url: "{{ hive_embed_model_url }}"
+    dest: "{{ hive_embed_models_dir }}/{{ hive_embed_model_file }}"
+    checksum: "sha256:{{ hive_embed_model_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 300
+  when: hive_vt_models_ok
