@@ -13,7 +13,8 @@
 #                          create/refresh the OneCLI agent for that account's PrefixRouter:
 #                          fetches its access token and the proxy CA through OneCLI's API
 #                          with the personal API key (read silently, used once, never
-#                          stored or on a command line), then (re)starts PrefixRouter
+#                          stored or on a command line), then recreates the PrefixRouter
+#                          container so it picks up the new credential
 #   scripts/hive vault-peer <deployment> add|remove <device-id> [name]
 #                          pair (or unpair) another Syncthing device with the vault folder;
 #                          shows what it will do and asks first
@@ -232,8 +233,8 @@ print(s["onecli_dashboard_port"], s["onecli_gateway_port"], d["hive_prefixrouter
     unset key
     uid=$(id -u "$user")
     sudo -n -u "$user" env XDG_RUNTIME_DIR=/run/user/$uid systemctl --user restart prefixrouter.service \
-      && echo "PrefixRouter restarted." \
-      || echo "PrefixRouter did not start (is the code deployed? run: scripts/hive apply --tags prefixrouter)."
+      && echo "PrefixRouter container recreated." \
+      || echo "PrefixRouter did not start (is the code deployed and OneCLI up? run: scripts/hive apply --tags onecli,prefixrouter)."
     ;;
 
   vault-peer)

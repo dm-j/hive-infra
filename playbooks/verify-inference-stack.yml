@@ -88,7 +88,8 @@
     hf={{ hive_prefixrouter_host_file }}
     echo "hostfile=$(stat -c '%U %a' $hf 2>/dev/null || echo missing)"
     echo "hostlink=$(readlink $h/{{ hive_prefixrouter_host_link_name }} 2>/dev/null || echo missing)"
-    echo "userfile=$(stat -c '%U %a' $h/{{ hive_prefixrouter_user_file_name }} 2>/dev/null || echo missing)"
+    echo "userrouting=$(stat -c '%U %a' $h/{{ hive_prefixrouter_user_dir_name }}/{{ hive_prefixrouter_user_routing_file }} 2>/dev/null || echo missing)"
+    echo "userlink=$(readlink $h/{{ hive_prefixrouter_user_file_name }} 2>/dev/null || echo missing)"
     echo "hostwrite=$(runuser -u {{ vs_user }} -- test -w $hf && echo writable || echo readonly)"
     code={{ hive_prefixrouter_code_root }}/{{ hive_prefixrouter_commit[:12] }}
     if [ -f $code/cli.js ]; then
@@ -98,13 +99,14 @@
     export XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }}
     echo "unit=$(runuser -u {{ vs_user }} -- env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR \
       systemctl --user is-active prefixrouter.service 2>&1)"
-    echo "listen=$(ss -ltn | grep -E ':{{ vs_port }} ' | awk '{print $4}' | tr '\n' ',')"
-    echo "owner_status=$(runuser -u {{ vs_user }} -- python3 -I -c "
-    import urllib.request as u, urllib.error as e
-    try: print(u.urlopen('http://127.0.0.1:{{ vs_port }}/', timeout=5).status)
-    except e.HTTPError as x: print(x.code)
-    except Exception: print('down')
-    ")"
+    D="runuser -u {{ vs_user }} -- env XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }} DOCKER_HOST=unix:///run/user/{{ vs_acct.uid }}/docker.sock docker"
+    {% raw %}echo "container=$($D inspect -f '{{.State.Status}} {{.State.Health.Status}}' prefixrouter 2>/dev/null || echo missing)"
+    echo "networks=$($D inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' prefixrouter 2>/dev/null | tr ' ' '\n' | grep . | sort | tr '\n' ' ')"
+    echo "published=$($D inspect -f '{{len .HostConfig.PortBindings}}' prefixrouter 2>/dev/null || echo missing)"
+    echo "readonlyfs=$($D inspect -f '{{.HostConfig.ReadonlyRootfs}}' prefixrouter 2>/dev/null || echo missing)"
+    echo "netinternal=$($D network inspect -f '{{.Name}}={{.Internal}}' {% endraw %}{{ hive_inference_network_up }} {{ hive_inference_network_down }}{% raw %} 2>/dev/null | tr '\n' ' ')"{% endraw %}
+
+    echo "answers=$($D exec prefixrouter node -e "fetch('http://127.0.0.1:{{ vs_port }}/').then(r=>console.log(r.status),()=>console.log('down'))" 2>/dev/null || echo down)"
   args:
     executable: /bin/bash
   register: vs_pr
@@ -124,12 +126,13 @@
       - "'ca=-----BEGIN CERTIFICATE-----' in o"
       - "'hostfile=root 644' in o"
       - "'hostlink=' ~ hive_prefixrouter_host_file in o"
-      - "'userfile=' ~ vs_user ~ ' 644' in o"
+      - "'userrouting=' ~ vs_user ~ ' 644' in o"
+      - "'userlink=' ~ hive_prefixrouter_user_dir_name ~ '/' ~ hive_prefixrouter_user_routing_file in o"
       - "'hostwrite=readonly' in o"
       - "'routingcheck=FAILED' not in o"
-      - "'config=' ~ vs_auth ~ ' 127.0.0.1 ' ~ vs_port ~ ' ' ~ ident ~ ' apikeys=0' in o"
+      - "'config=' ~ vs_auth ~ ' ' ~ hive_prefixrouter_bind ~ ' ' ~ vs_port ~ ' ' ~ ident ~ ' apikeys=0' in o"
     fail_msg: "PrefixRouter for {{ stack.account }} deviates from the declared state: {{ o }}"
-    success_msg: "{{ stack.account }}: PrefixRouter files, auth ({{ vs_auth }}), loopback bind, ledger identity and absence of provider keys as declared."
+    success_msg: "{{ stack.account }}: PrefixRouter files, auth ({{ vs_auth }}), ledger identity and absence of provider keys as declared."
 
 - name: "PENDING: {{ stack.account }}'s OneCLI proxy credential is not provided"
   ansible.builtin.debug:
@@ -137,22 +140,26 @@
   when: "'proxyenv=' ~ vs_user ~ ' 600 0' in vs_pr.stdout"
 
 - name: "{{ stack.account }} | Without the proxy credential PrefixRouter must NOT be running (it would bypass OneCLI)"
-  vars:
-    listening: "{{ vs_pr.stdout | regex_findall('listen=([^\\n]*)') | first | default('') }}"
   ansible.builtin.assert:
     that:
       - "'unit=active' not in vs_pr.stdout"
-      - listening == ''
+      - "'container=running' not in vs_pr.stdout"
     fail_msg: "PrefixRouter for {{ stack.account }} is running without the OneCLI proxy credential: {{ vs_pr.stdout }}"
     success_msg: "{{ stack.account }}: PrefixRouter is stopped until the proxy credential is provided (fail-closed)."
   when: "'proxyenv=' ~ vs_user ~ ' 600 0' in vs_pr.stdout"
 
-- name: "{{ stack.account }} | When running, PrefixRouter is on loopback only and answers its owner as configured"
+- name: "{{ stack.account }} | When running, PrefixRouter is a healthy container on the two internal networks only, with no published port"
+  vars:
+    o: "{{ vs_pr.stdout }}"
   ansible.builtin.assert:
     that:
-      - "'unit=active' in vs_pr.stdout"
-      - "'listen=127.0.0.1:' ~ vs_port ~ ',' in vs_pr.stdout"
-      - "'owner_status=' ~ ('401' if vs_auth == 'token' else '200') in vs_pr.stdout"
-    fail_msg: "PrefixRouter running state for {{ stack.account }} deviates: {{ vs_pr.stdout }}"
-    success_msg: "{{ stack.account }}: PrefixRouter active, loopback only, answering as configured."
+      - "'unit=active' in o"
+      - "'container=running healthy' in o"
+      - "'networks=' ~ hive_inference_network_down ~ ' ' ~ hive_inference_network_up ~ ' ' in o"
+      - "'netinternal=' ~ hive_inference_network_up ~ '=true ' ~ hive_inference_network_down ~ '=true ' in o"
+      - "'published=0' in o"
+      - "'readonlyfs=true' in o"
+      - "'answers=' ~ ('401' if vs_auth == 'token' else '200') in o"
+    fail_msg: "PrefixRouter running state for {{ stack.account }} deviates: {{ o }}"
+    success_msg: "{{ stack.account }}: PrefixRouter container healthy, only on {{ hive_inference_network_up }} and {{ hive_inference_network_down }} (both internal), nothing published, answering as configured."
   when: "'proxyenv=' ~ vs_user ~ ' 600 0' not in vs_pr.stdout"

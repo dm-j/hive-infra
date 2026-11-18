@@ -1,26 +1,23 @@
 # Managed by hive-infra (hive_prefixrouter).
 [Unit]
-Description=PrefixRouter (host inference proxy)
+Description=PrefixRouter (container; Docker Compose project {{ hive_prefixrouter_project }})
 Wants=onecli.service
-After=onecli.service
+After=onecli.service docker.service
+Requires=docker.service
 # Do not start until the operator has provided the OneCLI proxy credential
 # (scripts/hive prefixrouter-proxy). Without it, requests would bypass OneCLI.
 ConditionFileNotEmpty=%h/{{ hive_prefixrouter_proxy_env_name }}
 
 [Service]
-Type=simple
-WorkingDirectory={{ hive_prefixrouter_code_dir }}
-EnvironmentFile=%h/{{ hive_prefixrouter_data_dir_name }}/env
-EnvironmentFile=%h/{{ hive_prefixrouter_proxy_env_name }}
-ExecStart=/opt/hive/node/current/bin/node --use-env-proxy {{ hive_prefixrouter_code_dir }}/cli.js serve
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=%h/{{ hive_prefixrouter_data_dir_name }}
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+Environment=DOCKER_HOST=unix://%t/docker.sock
+WorkingDirectory=%h/{{ hive_prefixrouter_data_dir_name }}
+# Always recreated, so a changed env file, proxy credential, CA or image is picked up.
+ExecStart=/usr/bin/docker compose -p {{ hive_prefixrouter_project }} -f %h/{{ hive_prefixrouter_data_dir_name }}/docker-compose.yml up -d --force-recreate --wait
+# stop, not down: the router_down network may have other containers attached.
+ExecStop=/usr/bin/docker compose -p {{ hive_prefixrouter_project }} -f %h/{{ hive_prefixrouter_data_dir_name }}/docker-compose.yml stop
 
 [Install]
 WantedBy=default.target

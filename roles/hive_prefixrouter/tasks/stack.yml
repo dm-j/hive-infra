@@ -36,6 +36,7 @@
     - { path: "{{ hive_prefixrouter_data_dir }}", mode: "0700" }
     - { path: "{{ hive_prefixrouter_data_dir }}/logs", mode: "0700" }
     - { path: "{{ hive_prefixrouter_data_dir }}/ledger", mode: "0750" }
+    - { path: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_dir_name }}", mode: "0755" }
   loop_control:
     label: "{{ item.path }}"
 
@@ -71,7 +72,33 @@
     msg: "PENDING: OneCLI for {{ stack.account }} is not up yet, so its CA was not fetched (apply --tags onecli)"
   when: hive_prefixrouter_data_stat.stat.exists and hive_prefixrouter_ca.rc | default(0) != 0
 
-# The user's routing file: created once with an empty starter, then theirs.
+# The user's routing file lives in its own directory (mounted into the container
+# as a directory, so an editor that replaces the file never leaves the container
+# on a stale copy). Created once with an empty starter, then theirs.
+- name: Look for the routing directory (absent on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_dir_name }}"
+  register: hive_prefixrouter_userdir_stat
+
+- name: Is there a routing file from before the container (a regular file in the home directory)?
+  ansible.builtin.stat:
+    path: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_file_name }}"
+    follow: false
+  register: hive_prefixrouter_old_user_file
+
+- name: Carry an existing routing file over (the user's rules are never lost)
+  ansible.builtin.copy:
+    src: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_file_name }}"
+    remote_src: true
+    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_dir_name }}/{{ hive_prefixrouter_user_routing_file }}"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0644"
+    force: false
+  when: >-
+    hive_prefixrouter_old_user_file.stat.exists and hive_prefixrouter_old_user_file.stat.isreg | default(false)
+    and (not ansible_check_mode or hive_prefixrouter_userdir_stat.stat.exists)
+
 - name: The user's routing file exists (created once, never overwritten)
   ansible.builtin.copy:
     content: |
@@ -79,11 +106,21 @@
         "endpoints": {},
         "rules": []
       }
-    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_file_name }}"
+    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_dir_name }}/{{ hive_prefixrouter_user_routing_file }}"
     owner: "{{ hive_prefixrouter_user }}"
     group: "{{ hive_prefixrouter_user }}"
     mode: "0644"
     force: false
+  when: not ansible_check_mode or hive_prefixrouter_userdir_stat.stat.exists
+
+- name: Link to the user's routing file from the home directory (the old, easy-to-find path)
+  ansible.builtin.file:
+    src: "{{ hive_prefixrouter_user_dir_name }}/{{ hive_prefixrouter_user_routing_file }}"
+    dest: "{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_file_name }}"
+    state: link
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    force: true   # replaces the old regular file (its content was carried over above); also lets a dry run pass before the target exists
 
 - name: Link to the shared host routing file, so it is easy to find (read-only)
   ansible.builtin.file:
@@ -139,6 +176,16 @@
     msg: "PENDING: {{ stack.account }}: configure OneCLI, then run scripts/hive prefixrouter-proxy {{ stack.account }}"
   when: not hive_prefixrouter_proxy_provided
 
+- name: PrefixRouter compose file (no secrets)
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ hive_prefixrouter_data_dir }}/docker-compose.yml"
+    owner: "{{ hive_prefixrouter_user }}"
+    group: "{{ hive_prefixrouter_user }}"
+    mode: "0640"
+  register: hive_prefixrouter_compose
+  when: not ansible_check_mode or hive_prefixrouter_data_stat.stat.exists
+
 - name: PrefixRouter user service unit
   ansible.builtin.template:
     src: prefixrouter.service.j2
@@ -168,7 +215,8 @@
     XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
   when: not ansible_check_mode or hive_prefixrouter_unit is not changed
 
-# Code, environment and unit changes need a restart; configuration is re-read per request.
+# Code, environment, compose file and unit changes need the container recreated (a restart
+# does that: the unit always runs `up --force-recreate`); configuration is re-read per request.
 - name: Restart PrefixRouter after a code, unit, environment or CA change
   ansible.builtin.systemd_service:
     name: prefixrouter.service
@@ -179,4 +227,5 @@
     XDG_RUNTIME_DIR: "/run/user/{{ hive_prefixrouter_account.uid }}"
   when: >-
     not ansible_check_mode and hive_prefixrouter_proxy_provided and hive_prefixrouter_code_stat.stat.exists
-    and (hive_prefixrouter_env is changed or hive_prefixrouter_ca is changed or hive_prefixrouter_unit is changed)
+    and (hive_prefixrouter_env is changed or hive_prefixrouter_ca is changed or hive_prefixrouter_unit is changed
+         or hive_prefixrouter_compose is changed)

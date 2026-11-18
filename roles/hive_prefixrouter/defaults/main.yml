@@ -1,10 +1,27 @@
 # PrefixRouter per inference stack: one per account that runs agents. Users fund
 # their own inference, so each runs its own router, in its own account, going out
 # through that account's own OneCLI (keys are the user's). The code is the one
-# root-owned, pinned copy installed by hive_prefixrouter_code.
-hive_prefixrouter_bind: 127.0.0.1
+# root-owned, pinned copy installed by hive_prefixrouter_code, bind-mounted
+# read-only into a container.
+#
+# Network design (decided 2026-11-17): the container is attached only to two
+# INTERNAL Docker networks. It has no route to the internet and no published
+# host port (Docker cannot publish from an internal-only network); its one way
+# out is the OneCLI gateway on router_up, and its only clients are containers on
+# router_down.
+
+# (hive_prefixrouter_bind, the bind address inside the container, is in the inventory vars
+# so verification can check it.)
 hive_prefixrouter_host_id: "{{ inventory_hostname }}"
 hive_prefixrouter_ledger_segment_minutes: 60
+
+# Pinned by digest, like OneCLI's images. The node major should match
+# hive_node's (24); the router uses node:sqlite.
+hive_prefixrouter_image: docker.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+hive_prefixrouter_project: prefixrouter
+# OneCLI's gateway as seen from router_up: container name `onecli`, fixed internal port.
+hive_prefixrouter_onecli_host: onecli
+hive_prefixrouter_onecli_internal_gateway_port: 10255
 
 # Routing comes from two layers read on top of this account's platform config:
 # the shared host file (installed by hive_prefixrouter_code, read-only) and the
@@ -14,3 +31,4 @@ hive_prefixrouter_ledger_segment_minutes: 60
 
 hive_prefixrouter_data_dir_name: prefixrouter-data
 hive_prefixrouter_proxy_env_name: prefixrouter-proxy.env
+# (hive_prefixrouter_user_routing_file is in the inventory vars too.)

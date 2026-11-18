@@ -1,0 +1,60 @@
+# Managed by hive-infra (hive_prefixrouter). Do not edit by hand. No secrets.
+#
+# PrefixRouter as a container. Attached ONLY to two internal networks:
+#   {{ hive_inference_network_up }}   the OneCLI gateway (the router's only way out)
+#   {{ hive_inference_network_down }}  clients that need inference (hostname: prefixrouter)
+# No ports are published (Docker cannot publish from internal networks), and the
+# container has no route to the internet, so it cannot bypass OneCLI.
+name: {{ hive_prefixrouter_project }}
+
+services:
+  prefixrouter:
+    image: {{ hive_prefixrouter_image }}
+    container_name: prefixrouter
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    working_dir: {{ hive_prefixrouter_code_dir }}
+    # `env` is not secret. The proxy file holds the OneCLI agent token (0600, written
+    # by `scripts/hive prefixrouter-proxy`).
+    env_file:
+      - {{ hive_prefixrouter_data_dir }}/env
+      - {{ hive_prefixrouter_home }}/{{ hive_prefixrouter_proxy_env_name }}
+    # OneCLI's setup writes the proxy as 127.0.0.1:<published gateway port>. In this
+    # container the gateway is the `{{ hive_prefixrouter_onecli_host }}` host on {{ hive_inference_network_up }},
+    # at the gateway's fixed internal port. The token in the URL is not touched.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        HTTPS_PROXY="$$(printf '%s' "$$HTTPS_PROXY" | sed -E 's#@127\.0\.0\.1:[0-9]+#@{{ hive_prefixrouter_onecli_host }}:{{ hive_prefixrouter_onecli_internal_gateway_port }}#')"
+        export HTTPS_PROXY
+        exec node --use-env-proxy {{ hive_prefixrouter_code_dir }}/cli.js serve
+    healthcheck:
+      # Any HTTP answer counts as healthy (token auth answers 401).
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:{{ hive_prefixrouter_port }}/').then(()=>process.exit(0),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    volumes:
+      - {{ hive_prefixrouter_code_dir }}:{{ hive_prefixrouter_code_dir }}:ro
+      - {{ hive_prefixrouter_host_dir }}:{{ hive_prefixrouter_host_dir }}:ro
+      - {{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_dir_name }}:{{ hive_prefixrouter_home }}/{{ hive_prefixrouter_user_dir_name }}:ro
+      - {{ hive_prefixrouter_data_dir }}:{{ hive_prefixrouter_data_dir }}
+    networks:
+      - {{ hive_inference_network_up }}
+      - {{ hive_inference_network_down }}
+
+networks:
+  # Created by the OneCLI project (which also attaches to it).
+  {{ hive_inference_network_up }}:
+    external: true
+  {{ hive_inference_network_down }}:
+    name: {{ hive_inference_network_down }}
+    driver: bridge
+    internal: true

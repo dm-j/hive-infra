@@ -16,6 +16,7 @@ only provides the host substrate each deployment runs on.
 | `hive_rootless_docker` | Docker CE packages, system (rootful) Docker kept disabled, per-deployment rootless `docker.service` user unit enabled and running |
 | `hive_syncthing` | Syncthing package, per-deployment Syncthing user service enabled and running, no duplicate `syncthing@` instance, **authenticated admin GUI/API** on loopback TCP or a private Unix socket (set live through the REST API, password hash from private vars) |
 | `hive_node` | Pinned official Node.js (root-owned, `/opt/hive/node`); see docs/host-services.md |
+| `hive_onecli`, `hive_prefixrouter`, `hive_prefixrouter_code` | Per-account inference stack: OneCLI (credential gateway) and PrefixRouter as a container on internal Docker networks with no route out and no published port; see docs/host-services.md |
 | `hive_vault_sentinel` | Host-owned, unsynchronized Vault Manager sentinel at `/etc/hive/deployments/<deployment>/vault-manager` |
 
 Desired state is in `inventories/hive/host_vars/hive.yml` (deployments) and

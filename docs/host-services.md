@@ -504,3 +504,23 @@ folder). This host's own ID: `grep -o '<device id="[A-Z0-9-]*" name="hive"'
 /home/nanotest/.local/state/syncthing/config.xml` (run with sudo), or the Syncthing GUI.
 The sync port is 23400 (TCP and QUIC); a peer reaches it by global discovery and relays, or
 directly at `tcp://<tailscale-ip>:23400`.
+
+
+## PrefixRouter as a container (2026-11-17)
+
+Per inference stack, `hive_prefixrouter` writes `~/prefixrouter-data/docker-compose.yml`
+and a `prefixrouter.service` user unit that runs it. The container joins two internal
+networks, `router_up` (created by the OneCLI compose project, which also attaches
+OneCLI to it) and `router_down` (created by the PrefixRouter project). Neither has a
+route out, and no port is published, so:
+
+* the only way out of the router is the OneCLI gateway (`onecli:10255` on `router_up`);
+* clients must be containers on `router_down`, using `http://prefixrouter:<port>`;
+* host-side checks go through `docker exec prefixrouter ...` (see
+  `playbooks/verify-inference-stack.yml`).
+
+Changing the proxy credential (`scripts/hive prefixrouter-proxy <account>`) recreates the
+container. To inspect it: `sudo -u <account> env XDG_RUNTIME_DIR=/run/user/<uid> docker logs prefixrouter`.
+
+Revert path: the previous host-service unit is in git history (`roles/hive_prefixrouter/templates/prefixrouter.service.j2`);
+stop the container unit, restore it, and re-add the router's `127.0.0.1:<port>` entry to the loopback guard.

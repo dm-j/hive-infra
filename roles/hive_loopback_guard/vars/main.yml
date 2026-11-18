@@ -1,6 +1,8 @@
 # Computed values only. Inputs (hive_deployments, hive_operator_users,
 # hive_loopback_guards_extra) come from the inventory, so this file is safe to
 # load into other playbooks (verify.yml) without overriding them.
+# PrefixRouter is not listed: it runs in a container on internal Docker networks and
+# publishes no host port, so there is nothing on loopback to guard.
 hive_loopback_guard_derived: >-
   {%- set out = [] -%}
   {%- for d in hive_deployments if d.syncthing | default(false) -%}
@@ -12,7 +14,6 @@ hive_loopback_guard_derived: >-
   {%- for s in hive_inference_stacks | default([]) -%}
     {%- set _ = out.append({'name': 'onecli-dashboard-' ~ s.account, 'port': s.onecli_dashboard_port | int, 'users': [s.account]}) -%}
     {%- set _ = out.append({'name': 'onecli-gateway-' ~ s.account, 'port': s.onecli_gateway_port | int, 'users': [s.account]}) -%}
-    {%- set _ = out.append({'name': 'prefixrouter-' ~ s.account, 'port': s.prefixrouter_port | int, 'users': [s.account]}) -%}
   {%- endfor -%}
   {{ out | to_json }}
 

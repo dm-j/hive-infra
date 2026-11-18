@@ -21,10 +21,28 @@ hive_prefixrouter_commit: 6b7db66c5bb1c3359a5ea07c25d8f0e9b7231534
 hive_prefixrouter_tag: hive-v0.5.0
 hive_prefixrouter_code_root: /opt/hive/prefixrouter
 # Routing layers (see roles/hive_prefixrouter_code/defaults for the host file's content).
-hive_prefixrouter_host_dir: /etc/hive/prefixrouter
-hive_prefixrouter_host_file: /etc/hive/prefixrouter/host.json
+# NOT under /etc: a rootless Docker daemon sees a copy of /etc taken when it
+# started, so a file added there later bind-mounts as an empty directory (found
+# 2026-11-17). /opt is seen live.
+hive_prefixrouter_host_dir: /opt/hive/prefixrouter-host
+hive_prefixrouter_host_file: /opt/hive/prefixrouter-host/host.json
+# The user's routing file sits in its own directory (mounted as a directory, so an
+# editor that replaces the file does not leave the container on a stale copy);
+# hive_prefixrouter_user_file_name is a convenience link to it in the home directory.
+hive_prefixrouter_user_dir_name: prefixrouter-user
+hive_prefixrouter_user_routing_file: routing.json
 hive_prefixrouter_user_file_name: prefixrouter-user.json
 hive_prefixrouter_host_link_name: prefixrouter-host.json
+
+# Bind address INSIDE the PrefixRouter container (the container publishes no port).
+hive_prefixrouter_bind: 0.0.0.0
+
+# Per-account Docker networks (each rootless daemon has its own, so the names do
+# not collide). Both are internal: no route out.
+#   router_up:   OneCLI gateway <-> PrefixRouter   (the router's only way out)
+#   router_down: PrefixRouter <-> anything that needs inference (vault workers, gateways)
+hive_inference_network_up: router_up
+hive_inference_network_down: router_down
 
 # Inference stacks: users fund their own inference, so each account that runs
 # agents gets its own OneCLI (their keys) and PrefixRouter, in its own account.
