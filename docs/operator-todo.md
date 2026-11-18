@@ -1,6 +1,6 @@
 # Operator to-do (things only you can do)
 
-Written 16 November 2026. Tick off in order. Steps 1 (done) and 2 need a computer (the
+Written 16 November 2026; items 4 to 6 added 18 November 2026. Tick off in order. Steps 1 (done) and 2 need a computer (the
 phone cannot easily tunnel to the OneCLI dashboard).
 
 ## 1. Give PrefixRouter its OneCLI credential (nanotest) — DONE 2026-11-16
@@ -39,6 +39,40 @@ First real restore done 2026-11-16 by the operator on their own computer: both f
 ## 3. When setup is finished
 
 * Remove the temporary passwordless sudo: `sudo rm /etc/sudoers.d/90-david-temp`.
+
+## 4. Vault sync test (Syncthing) — waiting on you
+
+The vault services are deployed on nanotest (search, seeker, and the manager PAUSED). Nothing writes to the real vault yet.
+
+1. On your Windows PC, add a Syncthing folder with a throwaway copy of Lumen's vault: folder ID `vault-nanotest`, type
+   Send & Receive, and pair the two devices (`scripts/hive vault-peer nanotest add <device-id> [name]` on the server).
+2. Wait for **Up to Date** on both sides, then tell Claude. It will look at what arrived (counts and structure only) and
+   at `00-Inbox/`, before anything else happens.
+3. Only after that, decide whether to switch the manager on: set `manager_paused: false` for nanotest, dry-run, apply, verify.
+   Until then it stays paused and touches nothing. (Pause again any time with `manager_paused: true` and an apply.)
+4. Open Obsidian on the Windows PC and see what the manager produces (Knowledge/, Registry/Questions/, Originals/).
+
+## 5. PrefixRouter cache settings (dormant until you add them) — your evening task
+
+The router can now be asked about a request you PLAN to send (`POST /cache-status` with `plan`) and answers ok or cut
+(release `hive-v0.6.0`, pushed, tested). It does nothing until the models have these settings, on the rule (wins) or the
+endpoint, in the host or user routing file:
+
+* `priceCliffTokens` — input size above which the provider reprices the whole request (Claude Haiku: 100000). Unset = no cliff.
+* `cliffMargin` — fraction of the cliff to stay under (default 0.9).
+* `coldCutUnits` — when the cache is cold, the largest request worth sending as is (for cheap-cached models such as DeepSeek Flash;
+  units are about bytes / 4). Unset = never cut for coldness.
+* `cacheTtlMs` (already exists) — 300000 for Haiku (5 minutes); check each model's real cache lifetime.
+
+Also waiting: **go-ahead to deploy the router update** to nanotest (`hive_prefixrouter_commit` is bumped in the working tree,
+uncommitted; dry run shows 2 changes: new code directory and a recreated PrefixRouter container, so inference through the
+router drops for a few seconds). See `hive-vault-tools/docs/nanoclaw-integration.md` section 3d for the design.
+
+## 6. Smaller things
+
+* Create the private GitHub repo `hive-vault-tools` and push `main` and the tags (`v0.1.0`, `v0.2.0`); then the pin in
+  `group_vars/all.yml` switches from the local path to the remote with a deploy key.
+* Decide whether NanoClaw (`hive` branch with shims, pushed) gets deployed next, after the projected-session work.
 
 ## Decisions waiting for you (not urgent)
 
