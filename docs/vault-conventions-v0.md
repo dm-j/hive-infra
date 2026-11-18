@@ -430,3 +430,22 @@ converter quirks. Move settled items into `decisions.md`.
   gate every change, and anything the model cannot do acceptably goes to the
   `Registry/Questions/` review queue rather than into the wiki. Re-run the same
   drops on a stronger model periodically to see what a weak model loses.
+- **2026-11-18 qmd evaluation (CPU-only host, 4 math cores, no GPU).**
+  `@tobilu/qmd` 2.8.3 (MIT) runs fully offline once its GGUF models are fetched
+  once (about 2.2 GB for all three; the image build took 14.5 min because the
+  native llama.cpp bindings compile from source). Measured on 42 Pi docs plus the
+  11 fixture notes: embedding 278 chunks took 15 min (about 3 s per 900-token
+  chunk, which matches the arithmetic for a 300M model on 4 cores, not a
+  misconfiguration). In a cold per-query container: keyword 1.5 s, vector 37 s,
+  hybrid without rerank 15 s, hybrid with rerank 8 to 12 min. In a warm
+  long-lived server (`qmd mcp --http`): keyword 0.3 s, vector 0.3 s, keyword plus
+  vector fused 0.3 s (first vector query 12.7 s to warm the embed context), but
+  rerank over only 8 candidates 125 s. Conclusion: use qmd as a warm per-tenant
+  daemon with the embedding model only; the seeker's own model writes the typed
+  `lex:`/`vec:` sub-queries (so qmd's 1.7B query-expansion model is not needed);
+  never rerank on CPU. Fused scores are rank-based (1, 0.5, 0.33...), not
+  similarities. Results give file URI (percent-encoded), line, title, snippet and
+  docid, so a hit maps back to a note and the nearest `^block` through our vault
+  library. qmd's metadata filter needs a nested `qmd.metadata` frontmatter block;
+  filter `status` in our own layer instead. Exclude `Journal/Transcripts` from the
+  default collections.
