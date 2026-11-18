@@ -47,6 +47,11 @@ hive_deployments:
     embedding_mode: host
     # Semantic search service (qmd + embedding gateway) for this deployment's vault: one container, internal network only.
     search: true
+    # Seeker (read-only briefing API, Unix socket) and the manager (the single vault writer). The manager is deployed
+    # PAUSED: nothing touches the synced vault until `manager_paused: false` is set and applied. See docs/procedures.md.
+    seeker: true
+    manager: true
+    manager_paused: true
     vault_path: /home/nanotest/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.

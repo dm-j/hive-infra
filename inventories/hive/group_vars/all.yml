@@ -95,8 +95,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.1.0
-hive_vault_tools_commit: b7da2fe3bfeaffbea5ba432bb7a21e34efeb9d41
+hive_vault_tools_version: v0.2.0
+hive_vault_tools_commit: 633b250b028add63bdc55ea5f85b4ae939f39f5a
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -118,4 +118,32 @@ hive_vault_search_tenants: >-
   {{ hive_deployments | selectattr('search', 'defined') | selectattr('search', 'equalto', true)
      | map(attribute='name') | list }}
 hive_vault_search_interval_s: 30
+# Shared by the services role and by verification.
+hive_vault_services_dir_name: vault-services
+hive_vault_search_network: search_net
 hive_vault_search_mem_limit: 1g
+
+# Seeker (read-only briefing API on a socket in ~/vault-services/api) and manager (the single vault writer), per deployment.
+# `seeker: true` / `manager: true` in the deployment's host_vars entry; both DORMANT by default. `manager: true` needs
+# `vault_manager: true` (one designated writer per logical vault, see the sentinel) and is deployed PAUSED unless the
+# deployment sets `manager_paused: false` (the act of switching it on). Both reach PrefixRouter through router_down, so they
+# need the deployment's inference stack. `captured_writers: [..]` on a deployment lists writer ids whose drops are captured
+# conversation (source kind "captured") rather than agent reports.
+hive_vault_seeker_tenants: >-
+  {{ hive_deployments | selectattr('seeker', 'defined') | selectattr('seeker', 'equalto', true)
+     | map(attribute='name') | list }}
+hive_vault_manager_tenants: >-
+  {{ hive_deployments | selectattr('manager', 'defined') | selectattr('manager', 'equalto', true)
+     | map(attribute='name') | list }}
+hive_vault_services_tenants: "{{ (hive_vault_search_tenants + hive_vault_seeker_tenants + hive_vault_manager_tenants) | unique | list }}"
+# Models are PrefixRouter roles (plan for the weakest model that does the job).
+hive_vault_briefer_model: role/cheap-worker
+hive_vault_manager_model: role/cheap-worker
+hive_vault_seeker_mem_limit: 1g
+hive_vault_manager_mem_limit: 1g
+hive_vault_manager_poll_s: 10
+hive_vault_manager_maint_s: 300
+# full | identical | off: how far the manager goes resolving Syncthing conflict files (everything it does is logged and reversible).
+hive_vault_manager_reconcile: full
+# Health: the heartbeat must be newer than this (a pass can include a model call).
+hive_vault_manager_health_stale_s: 1200

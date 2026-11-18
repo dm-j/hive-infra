@@ -1,6 +1,0 @@
-galaxy_info:
-  author: hive-infra
-  description: Per-deployment semantic search service (qmd + embedding gateway), one container in the deployment's rootless Docker
-  license: proprietary
-  min_ansible_version: "2.16"
-dependencies: []

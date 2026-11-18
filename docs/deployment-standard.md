@@ -36,13 +36,14 @@ the register that keeps sprawl visible.
 | PrefixRouter | model routing container, per deployment, no route out | `dm-j/PrefixRouter` @ pinned commit | `hive_prefixrouter_code`, `hive_prefixrouter` | verify (inference stack) | remove from `hive_inference_stacks` |
 | OneCLI backups | encrypted backups of OneCLI | this repo | `hive_backup` | verify (when keys set) | empty recipients |
 | Vault tooling artifacts | pinned source, embedding model, image tarball (built once) | `hive-vault-tools` @ pinned commit | `hive_vault_host` | verify (tarball checksum) | no search/host-embedding tenants |
-| **Vault search service** | qmd + embedding gateway: semantic search over a deployment's vault; one container, internal network only, vault read-only | `hive-vault-tools` @ pin | `hive_vault_search` | verify (search play) | `search: false`, then apply |
+| **Vault search service** | qmd + embedding gateway: semantic search over a deployment's vault; internal network only, vault read-only | `hive-vault-tools` @ pin | `hive_vault_services` | verify (services play) | `search: false`, then apply |
 | Embedding worker (host) | shared CPU embedding, one socket per opted-in tenant. **Operator can read host-mode tenants' note text** | `hive-vault-tools` @ pin | `hive_embed_worker` | verify (embedding play) | `embedding_mode: user`, then apply |
-| Vault manager, seeker | ingest/compile and briefings; run-to-completion jobs from the same image | `hive-vault-tools` @ pin | **not yet deployed** (run by hand) | none yet | n/a |
+| **Seeker** | read-only briefing API on a private Unix socket (`~/vault-services/api/seeker.sock`); vault read-only; reaches PrefixRouter and, if on, search | `hive-vault-tools` @ pin | `hive_vault_services` | verify (services play) | `seeker: false`, then apply |
+| **Vault manager** | the single vault writer (ingest, compile, conflict maintenance); needs `vault_manager: true`; **deployed paused** (`manager_paused: true`, a file in a directory it can only read); history in `~/vault-services/manager/git` | `hive-vault-tools` @ pin | `hive_vault_services` | verify (services play: state matches the declaration, heartbeat fresh) | `manager: false`, then apply (history is kept) |
 | Off-box embedder, tunnel | optional: embeddings from another box over Tailscale | designed in `hive-vault-tools/docs` | **not built** | none | n/a |
 
-Open items against the rules: `hive-vault-tools` has no GitHub remote yet, so its pin is a local path; the manager and
-seeker are not deployed or verified; the off-box path is unbuilt.
+Open items against the rules: `hive-vault-tools` has no GitHub remote yet, so its pin is a local path; the off-box path is
+unbuilt; NanoClaw (the `hive` branch with shims) is built and tested but not yet deployed.
 
 ## Adding a component
 Write the register row first. If it cannot name its source, its Ansible role, its `verify` assertion and its removal

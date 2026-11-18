@@ -546,6 +546,36 @@ dry-run, apply (`scripts/hive apply --tags embed`; the first apply downloads abo
 GPU: set `hive_embed_gpu` (`auto`, `cuda`, `vulkan`) and install the driver first.
 
 
+## Vault services: search, seeker, manager (2026-11-18, opt-in per deployment, dormant by default)
+
+`hive_vault_host` (shared) and `hive_vault_services` (per deployment). See `deployment-standard.md` and decisions.md.
+One compose project (`vaultservices`) per deployment with up to three containers, each opt-in.
+
+| Item | Where | Owner |
+|---|---|---|
+| Pinned source | `/opt/hive/hive-vault/<commit12>/repo` | root |
+| Image tarball + checksum | `/opt/hive/images/hive-vault-<commit12>.tar` (`.sha256`) | root |
+| Builder | `hive-host`'s rootless Docker (images `hive-vault-qmd-base:<qmd>`, `hive-vault:<commit12>`) | hive-host |
+| Services | the deployment's `vault-services.service` (user unit, Compose project `vaultservices`, containers `search`, `seeker`, `manager`) | the deployment |
+| Search state | `~/vault-services/search/{cache,config}` (the index; rebuildable) | the deployment |
+| Seeker socket | `~/vault-services/api/seeker.sock`, mode 600 | the deployment |
+| Manager state | `~/vault-services/manager/` (`git/` history of every change: NOT rebuildable; `heartbeat.json`) | the deployment |
+| Pause switch | `~/vault-services/control/paused` (mounted read-only into the manager, outside every Syncthing folder) | the deployment |
+
+The first apply after this change migrates the old search-only layout (`vault-search.service`, project `vaultsearch`,
+`~/vault-search`): the old unit and project are taken down and the index is moved. Manager and seeker need the
+deployment's inference stack (they reach PrefixRouter on `router_down`); apply `--tags prefixrouter` first if it is not up.
+
+**Switching the manager on** is deliberate: it is deployed paused. Check the vault has arrived (Syncthing up to date) and
+what is in `00-Inbox/`, then set `manager_paused: false` for the deployment, dry-run, `scripts/hive apply --tags manager`,
+`scripts/hive verify` (it then expects heartbeat state `running`). To pause again: `manager_paused: true` and apply.
+
+To opt a deployment in: set `embedding_mode: host` in its `host_vars` entry,
+dry-run, apply (`scripts/hive apply --tags embed`; the first apply downloads about 320 MB), verify. To opt out, set
+`user` and apply: the socket, its directory and unit are removed (the model and code stay cached).
+GPU: set `hive_embed_gpu` (`auto`, `cuda`, `vulkan`) and install the driver first.
+
+
 ## Vault search service (2026-11-18, opt-in per deployment, dormant by default)
 
 `hive_vault_host` (shared) and `hive_vault_search` (per deployment). See `deployment-standard.md` and decisions.md.
@@ -558,7 +588,7 @@ GPU: set `hive_embed_gpu` (`auto`, `cuda`, `vulkan`) and install the driver firs
 | Service | the deployment's `vault-search.service` (user unit, Compose project `vaultsearch`, container `search`) | the deployment |
 | State | `~/vault-search/{cache,config}` (the index; rebuildable) | the deployment |
 
-To opt a deployment in: `search: true` in its `host_vars` entry (it needs `rootless_docker` and `vault_path`; its
+To opt a deployment in to search: `search: true` in its `host_vars` entry (it needs `rootless_docker` and `vault_path`; its
 `embedding_mode` picks where the CPU model runs), dry-run, `scripts/hive apply --tags search` (the first apply builds
 the image, about 15 minutes), `scripts/hive verify`. To opt out: `search: false` and apply: the unit and container are
 removed (the index and the tarball are kept). Upgrading: change `hive_vault_tools_commit`; the new tarball is built

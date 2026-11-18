@@ -1,0 +1,152 @@
+# Managed by hive-infra (hive_vault_services). Do not edit by hand. No secrets.
+#
+# Vault services for {{ dep.name }}, one compose project in this deployment's rootless Docker. Every service: read-only
+# root, all capabilities dropped, no-new-privileges, no published port. Services enabled here:
+#   search={{ hs_search }} seeker={{ hs_seeker }} manager={{ hs_manager }}{% if hs_manager %} (paused={{ hs_paused }}){% endif %}
+
+#
+# Networks: {{ hive_vault_search_network }} is internal (no route out) and joins search with its clients.
+# {{ hive_inference_network_down }} is the inference network of this deployment's PrefixRouter (hostname prefixrouter); it is
+# created by the inference stack, which must be up first.
+# The vault is mounted read-only everywhere except the manager, the only writer.
+name: {{ hive_vault_services_project }}
+
+services:
+{% if hs_search %}
+  search:
+    image: {{ hs_tag }}
+    container_name: search
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ hive_vault_search_mem_limit }}
+    working_dir: /app
+    entrypoint: ["node", "/app/src/search/service.mjs"]
+    environment:
+      VAULT_ROOT: /vault
+      UPDATE_INTERVAL_S: "{{ hive_vault_search_interval_s }}"
+{% if hs_mode == 'host' %}
+      EMBED_LOCAL_SOCKET: /embed/embed.sock
+{% else %}
+      EMBED_LOCAL_MODEL_PATH: /models/{{ hive_embed_model_file }}
+{% endif %}
+    volumes:
+      - {{ dep.vault_path }}:/vault:ro
+      - {{ hs_dir }}/search/cache:/cache
+      - {{ hs_dir }}/search/config:/config
+{% if hs_mode == 'host' %}
+      - {{ hive_embed_runtime_dir }}/{{ dep.name }}:/embed
+{% else %}
+      - {{ hive_embed_models_dir }}:/models:ro
+{% endif %}
+    networks:
+      - {{ hive_vault_search_network }}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8181/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+{% endif %}
+{% if hs_seeker %}
+  seeker:
+    image: {{ hs_tag }}
+    container_name: seeker
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ hive_vault_seeker_mem_limit }}
+    working_dir: /app
+    entrypoint: ["node", "/app/src/api/main.mjs"]
+    environment:
+      VAULT_ROOT: /vault
+      API_SOCKET: /api/seeker.sock
+      ROUTER_URL: http://prefixrouter:8787
+      BRIEFER_MODEL: {{ hive_vault_briefer_model }}
+{% if hs_search %}
+      QMD_URL: http://search:8181
+{% endif %}
+    volumes:
+      - {{ dep.vault_path }}:/vault:ro
+      - {{ hs_dir }}/api:/api
+    networks:
+      - {{ hive_inference_network_down }}
+{% if hs_search %}
+      - {{ hive_vault_search_network }}
+{% endif %}
+{% if hs_search %}
+    depends_on:
+      search:
+        condition: service_healthy
+{% endif %}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/api/seeker.sock',path:'/health'},(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+{% endif %}
+{% if hs_manager %}
+  manager:
+    image: {{ hs_tag }}
+    container_name: manager
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ hive_vault_manager_mem_limit }}
+    working_dir: /app
+    entrypoint: ["node", "/app/src/manager/daemon.mjs"]
+    environment:
+      HOME: /tmp
+      VAULT_ROOT: /vault
+      GIT_DIR: /state/git
+      MANAGER_CONTROL: /control
+      MANAGER_HEARTBEAT: /state/heartbeat.json
+      MANAGER_MODEL: {{ hive_vault_manager_model }}
+      ROUTER_URL: http://prefixrouter:8787
+      MANAGER_POLL_S: "{{ hive_vault_manager_poll_s }}"
+      MANAGER_MAINT_S: "{{ hive_vault_manager_maint_s }}"
+      MANAGER_RECONCILE: {{ hive_vault_manager_reconcile }}
+      CAPTURED_WRITERS: "{{ dep.captured_writers | default([]) | join(',') }}"
+    volumes:
+      - {{ dep.vault_path }}:/vault
+      - {{ hs_dir }}/manager:/state
+      - {{ hs_dir }}/control:/control:ro
+    networks:
+      - {{ hive_inference_network_down }}
+    healthcheck:
+      # The loop writes its heartbeat after every pass (paused or not); a pass can include a model call, so the window is wide.
+      test: ["CMD", "node", "-e", "process.exit(Date.now()-require('fs').statSync('/state/heartbeat.json').mtimeMs<{{ (hive_vault_manager_health_stale_s | int) * 1000 }}?0:1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+{% endif %}
+
+networks:
+{% if hs_search %}
+  {{ hive_vault_search_network }}:
+    name: {{ hive_vault_search_network }}
+    driver: bridge
+    internal: true
+{% endif %}
+{% if hs_seeker or hs_manager %}
+  {{ hive_inference_network_down }}:
+    name: {{ hive_inference_network_down }}
+    external: true
+{% endif %}

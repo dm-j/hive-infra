@@ -1,0 +1,33 @@
+- name: Opted-in deployments can run the services they ask for
+  ansible.builtin.assert:
+    that:
+      - item.rootless_docker | default(false)
+      - item.vault_path is defined
+      - (item.embedding_mode | default('user')) in ['user', 'host']
+      - (item.embedding_mode | default('user')) == 'user' or item.name not in hive_vault_search_tenants or item.name in hive_embed_tenants
+      - (not (item.manager | default(false))) or (item.vault_manager | default(false))
+      - (not (item.manager | default(false))) or (item.manager_paused | default(true)) in [true, false]
+      - (not (item.manager | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
+      - (not (item.seeker | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
+    fail_msg: >-
+      {{ item.name }}: the vault services need rootless_docker, vault_path and a valid embedding_mode; `manager: true` also
+      needs `vault_manager: true` (one designated writer per vault); manager and seeker need the deployment's inference stack
+      (hive_inference_stacks) because they reach PrefixRouter.
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_services_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Vault services for each deployment that opted in to any of them
+  ansible.builtin.include_tasks: tenant.yml
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_services_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"
+
+- name: Deployments that opted in to none run no vault service (stopped and removed if one was running)
+  ansible.builtin.include_tasks: cleanup.yml
+  loop: "{{ hive_deployments | rejectattr('name', 'in', hive_vault_services_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

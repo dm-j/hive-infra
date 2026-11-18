@@ -38,13 +38,13 @@
       tags: [prefixrouter]
     # Shared artifacts for the vault tooling (pinned source, model, image tarball); active only when something needs them.
     - role: hive_vault_host
-      tags: [vault, embed, search]
+      tags: [vault, embed, search, seeker, manager]
     # Shared embedding worker: dormant unless a deployment sets embedding_mode: host (a documented privacy trade-off).
     - role: hive_embed_worker
       tags: [embed]
-    # Per-deployment search service: dormant unless a deployment sets search: true.
-    - role: hive_vault_search
-      tags: [search]
+    # Per-deployment vault services (search, seeker, manager): each dormant unless the deployment opts in.
+    - role: hive_vault_services
+      tags: [search, seeker, manager, vault-services]
     # Encrypted OneCLI backups: dormant until hive_backup_age_recipients is set.
     - role: hive_backup
       tags: [backup]

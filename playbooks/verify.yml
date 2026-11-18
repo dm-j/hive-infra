@@ -419,11 +419,16 @@
           Embedding: {{ hive_embed_tenants | length }} deployment(s) on the shared worker
           ({{ hive_embed_tenants | join(', ') or 'none; worker not installed' }}).
 
-- name: Verify the vault search service
+- name: Verify the vault services (search, seeker, manager)
   hosts: hive_hosts
   become: true
   check_mode: true
   gather_facts: false
+  vars:
+    verify_svc_tenants:
+      search: "{{ hive_vault_search_tenants }}"
+      seeker: "{{ hive_vault_seeker_tenants }}"
+      manager: "{{ hive_vault_manager_tenants }}"
   tasks:
     - name: The source checkout is the labelled release at the pinned commit
       ansible.builtin.shell: |
@@ -436,7 +441,7 @@
       changed_when: false
       failed_when: false
       check_mode: false
-      when: hive_vault_search_tenants | length > 0 or hive_embed_tenants | length > 0
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
 
     - name: The checkout matches the pin (hash) and the release label (tag)
       ansible.builtin.assert:
@@ -445,7 +450,7 @@
           - "'tag=' ~ hive_vault_tools_version in verify_vt_src.stdout"
         fail_msg: "Vault tooling checkout does not match {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}"
         success_msg: "Vault tooling checkout is {{ hive_vault_tools_version }} at {{ hive_vault_tools_commit[:12] }}."
-      when: hive_vault_search_tenants | length > 0 or hive_embed_tenants | length > 0
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
 
     - name: The image tarball exists, is root-owned, and matches its recorded checksum
       ansible.builtin.shell: |
@@ -458,7 +463,7 @@
       changed_when: false
       failed_when: false
       check_mode: false
-      when: hive_vault_search_tenants | length > 0
+      when: hive_vault_services_tenants | length > 0
 
     - name: The tarball is the pinned build
       ansible.builtin.assert:
@@ -467,34 +472,54 @@
           - "'sum=1' in verify_search_tar.stdout"
         fail_msg: "Image tarball missing, loose, or not matching its checksum: {{ verify_search_tar.stdout }}"
         success_msg: "Image tarball for {{ hive_vault_tools_commit[:12] }}: root-owned, checksum OK."
-      when: hive_vault_search_tenants | length > 0
+      when: hive_vault_services_tenants | length > 0
 
-    - name: Probe the search service in each deployment's Docker
+    - name: Probe the vault services in each deployment's Docker
       ansible.builtin.shell: |
-        export XDG_RUNTIME_DIR=/run/user/{{ item.uid }} DOCKER_HOST=unix:///run/user/{{ item.uid }}/docker.sock
-        echo "unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
-        echo "containers=$(docker ps -a --filter name='^search$' --format x 2>/dev/null | wc -l)"
         {% raw %}
-        echo "state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' search 2>/dev/null || echo none)"
-        echo "networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' search 2>/dev/null | xargs)"
-        echo "ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' search 2>/dev/null || echo none)"
-        echo "readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' search 2>/dev/null || echo none)"
-        mfmt='{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}'
-        echo "vaultrw=$(docker inspect -f "$mfmt" search 2>/dev/null || echo none)"
-        echo "image=$(docker inspect -f '{{.Config.Image}}' search 2>/dev/null || echo none)"
-        echo "capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' search 2>/dev/null || echo none)"
-        envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
-        echo "embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        echo "unit=$(systemctl --user is-active vault-services.service 2>&1 | head -1)"
+        echo "legacy_unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
+        echo "legacy_unit_file=$([ -e $HOME/.config/systemd/user/vault-search.service ] && echo present || echo absent)"
         echo "netinternal=$(docker network inspect -f '{{.Internal}}' search_net 2>/dev/null || echo none)"
-        {% endraw %}
-        echo "qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
+        for c in search seeker manager; do
+          echo "$c.containers=$(docker ps -a --filter name="^$c\$" --format x 2>/dev/null | wc -l)"
+          echo "$c.state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' $c 2>/dev/null || echo none)"
+          echo "$c.networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+          echo "$c.ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' $c 2>/dev/null || echo none)"
+          echo "$c.readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.image=$(docker inspect -f '{{.Config.Image}}' $c 2>/dev/null || echo none)"
+          echo "$c.capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' $c 2>/dev/null || echo none)"
+        done
+        envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
+        echo "search.embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
+        echo "search.qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
         gj="fetch('http://127.0.0.1:8191/health').then(r=>r.json()).then(h=>console.log(h.cpu.mode))"
-        echo "gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
-        echo "cycles=$(docker logs --since {{ (hive_vault_search_interval_s | int) * 4 }}s search 2>&1 | grep -c '"cycle":true')"
+        echo "search.gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
+        echo "search.cycles=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"cycle":true')"
+        sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
+        sj="$sj.on('error',()=>console.log('down'))"
+        echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
+        echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
+        echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
+        echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
+        hb=$SVC_DIR/manager/heartbeat.json
+        if [ -s $hb ]; then
+          echo "manager.hb_age_s=$(( $(date +%s) - $(stat -c %Y $hb) ))"
+          echo "manager.hb_state=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('state'))" $hb)"
+          echo "manager.hb_conflicts=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('conflicts'))" $hb)"
+        else
+          echo "manager.hb_age_s=none"; echo "manager.hb_state=none"; echo "manager.hb_conflicts=none"
+        fi
+        {% endraw %}
       args:
         executable: /bin/bash
+      environment:
+        SVC_DIR: "{{ item.home }}/{{ hive_vault_services_dir_name }}"
+        SEARCH_WINDOW_S: "{{ (hive_vault_search_interval_s | int) * 4 }}"
       become_user: "{{ item.name }}"
-      register: verify_search
+      register: verify_svc
       changed_when: false
       failed_when: false
       check_mode: false
@@ -502,43 +527,136 @@
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Deployments that are not opted in run no search service
+    - name: A service a deployment did not opt in to is not running (and a deployment with none has no unit)
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
       ansible.builtin.assert:
         that:
-          - "'containers=0' in item.stdout"
-          - "'unit=active' not in item.stdout"
-        fail_msg: "{{ item.item.name }} is not opted in to search but runs it: {{ item.stdout }}"
-        success_msg: "{{ item.item.name }}: no search service (not opted in)."
+          - enabled or (svc ~ '.containers=0') in o
+        fail_msg: "{{ item.0.item.name }} is not opted in to {{ svc }} but a container exists: {{ o }}"
+        success_msg: "{{ item.0.item.name }}: no {{ svc }} (not opted in)."
         quiet: true
-      loop: "{{ verify_search.results | rejectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Deployments with no vault service have no unit; the search-only layout is gone everywhere"
+      ansible.builtin.assert:
+        that:
+          - "'legacy_unit_file=absent' in item.stdout_lines"
+          - "'legacy_unit=active' not in item.stdout_lines"
+          - item.item.name in hive_vault_services_tenants or 'unit=active' not in item.stdout_lines
+        fail_msg: "{{ item.item.name }}: stale search-only unit, or a services unit without any opted-in service: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: unit layout is as declared."
+        quiet: true
+      loop: "{{ verify_svc.results }}"
       loop_control:
         label: "{{ item.item.name }}"
 
-    - name: "Opted-in deployments run the pinned image healthy, isolated and read-only, in the declared embedding mode"
+    - name: "Every service in use: pinned image, healthy, read-only root, all capabilities dropped, no published port"
       vars:
-        o: "{{ item.stdout }}"
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - (svc ~ '.containers=1') in o
+          - (svc ~ '.state=running healthy') in o
+          - (svc ~ '.ports=0') in o
+          - (svc ~ '.readonlyfs=true') in o
+          - (svc ~ '.capdrop=[ALL]') in o
+          - (svc ~ '.image=hive-vault:' ~ hive_vault_tools_commit[:12]) in o
+          - "'unit=active' in o"
+        fail_msg: "{{ item.0.item.name }}/{{ svc }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.0.item.name }}/{{ svc }}: pinned image, healthy, read-only root, capabilities dropped, no published port."
+        quiet: true
+      when: "item.0.item.name in verify_svc_tenants[item.1]"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Isolation: who can reach what, and who may write the vault (only the manager)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep_name: "{{ item.item.name }}"
+        s: "{{ dep_name in hive_vault_search_tenants }}"
+        k: "{{ dep_name in hive_vault_seeker_tenants }}"
+        m: "{{ dep_name in hive_vault_manager_tenants }}"
+        seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - not s or 'search.networks=search_net' in o
+          - not s or 'search.vaultrw=false' in o
+          - not s or 'netinternal=true' in o
+          - not k or ('seeker.networks=' ~ seeker_nets) in o
+          - not k or 'seeker.vaultrw=false' in o
+          - not m or ('manager.networks=' ~ hive_inference_network_down) in o
+          - not m or 'manager.vaultrw=true' in o
+          - not m or 'manager.controlrw=false' in o
+        fail_msg: "Isolation of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
+        success_msg: "{{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_services_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Search: embedding in the declared mode, qmd and the gateway answer, the index is being kept fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
         mode: "{{ item.item.embedding_mode | default('user') }}"
       ansible.builtin.assert:
         that:
-          - "'unit=active' in o"
-          - "'containers=1' in o"
-          - "'state=running healthy' in o"
-          - "'networks=search_net' in o.splitlines()"
-          - "'netinternal=true' in o.splitlines()"
-          - "'ports=0' in o.splitlines()"
-          - "'readonlyfs=true' in o.splitlines()"
-          - "'vaultrw=false' in o.splitlines()"
-          - "'image=hive-vault:' ~ hive_vault_tools_commit[:12] in o.splitlines()"
-          - "'capdrop=[ALL]' in o.splitlines()"
-          - "'embedenv=' ~ ('EMBED_LOCAL_SOCKET' if mode == 'host' else 'EMBED_LOCAL_MODEL_PATH') in o.splitlines()"
-          - "'qmd=200' in o.splitlines()"
-          - "'gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o.splitlines()"
-          - "o | regex_search('cycles=([1-9][0-9]*)') is not none"
-        fail_msg: "Search service for {{ item.item.name }} deviates from the declared state: {{ o }}"
-        success_msg: >-
-          {{ item.item.name }}: search healthy ({{ mode }} embedding), internal network only, no published port,
-          read-only root, vault mounted read-only, index being kept fresh.
+          - "'search.embedenv=' ~ ('EMBED_LOCAL_SOCKET' if mode == 'host' else 'EMBED_LOCAL_MODEL_PATH') in o"
+          - "'search.qmd=200' in o"
+          - "'search.gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o"
+          - "(o | select('match', '^search.cycles=[1-9][0-9]*$') | list | length) == 1"
+        fail_msg: "Search for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: search healthy ({{ mode }} embedding), index being kept fresh."
         quiet: true
-      loop: "{{ verify_search.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Seeker: answers on its socket, and the socket is private to the deployment's user"
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'seeker.health=200' in o"
+          - "('seeker.socket=' ~ item.item.name ~ ' 600') in o"
+        fail_msg: "Seeker for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: seeker healthy; socket owned by {{ item.item.name }}, mode 600."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: running state matches the declaration (paused unless explicitly switched on), heartbeat is fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        paused: "{{ item.item.manager_paused | default(true) | bool }}"
+      ansible.builtin.assert:
+        that:
+          - "('manager.paused_file=' ~ ('yes' if paused else 'no')) in o"
+          - "('manager.hb_state=' ~ ('paused' if paused else 'running')) in o"
+          - "(o | select('match', '^manager.hb_age_s=[0-9]+$') | list | length) == 1"
+          - "((o | select('match', '^manager.hb_age_s=') | first | regex_replace('^manager.hb_age_s=', '')) | int) < (hive_vault_manager_health_stale_s | int)"
+        fail_msg: "Manager for {{ item.item.name }} is not in the declared state (manager_paused={{ paused }}): {{ o }}"
+        success_msg: "{{ item.item.name }}: manager {{ 'PAUSED (touches nothing in the vault)' if paused else 'RUNNING' }}, heartbeat fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): conflicts waiting for the manager or for a human"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: manager sees
+          {{ item.stdout_lines | select('match', '^manager.hb_conflicts=') | first | regex_replace('^manager.hb_conflicts=', '') }}
+          Syncthing conflict file(s) in the vault (flagged ones are in Registry/Questions/).
+      when: (item.stdout_lines | select('match', '^manager.hb_conflicts=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
       loop_control:
         label: "{{ item.item.name }}"

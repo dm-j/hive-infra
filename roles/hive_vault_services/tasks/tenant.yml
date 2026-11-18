@@ -1,0 +1,175 @@
+- name: "{{ dep.name }} | paths, the tag to run and which services are on"
+  ansible.builtin.set_fact:
+    hs_tag: "hive-vault:{{ hive_vault_tools_commit[:12] }}"
+    hs_tar: "{{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vault_tools_commit[:12] }}.tar"
+    hs_dir: "{{ dep.home }}/{{ hive_vault_services_dir_name }}"
+    hs_old_dir: "{{ dep.home }}/{{ hive_vault_services_legacy_dir_name }}"
+    hs_unit_dir: "{{ dep.home }}/.config/systemd/user"
+    hs_mode: "{{ dep.embedding_mode | default('user') }}"
+    hs_search: "{{ dep.name in hive_vault_search_tenants }}"
+    hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
+    hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
+    hs_paused: "{{ dep.manager_paused | default(true) | bool }}"
+    hs_env:
+      XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+      DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
+
+# --- one-time move from the search-only layout (vault-search.service, project vaultsearch, ~/vault-search) -------------------
+- name: "{{ dep.name }} | is the old search-only unit still installed?"
+  ansible.builtin.stat:
+    path: "{{ hs_unit_dir }}/{{ hive_vault_services_legacy_unit }}"
+  register: hs_legacy
+
+- name: "{{ dep.name }} | stop the old unit and take its compose project down (its container and network are recreated in the new project)"
+  ansible.builtin.shell: |
+    systemctl --user stop {{ hive_vault_services_legacy_unit }} || true
+    systemctl --user disable {{ hive_vault_services_legacy_unit }} || true
+    docker compose -p {{ hive_vault_services_legacy_project }} -f {{ hs_old_dir }}/docker-compose.yml down || true
+    docker rm -f search 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  when: hs_legacy.stat.exists and not ansible_check_mode
+  changed_when: true
+
+- name: "{{ dep.name }} | remove the old unit and compose file"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ hs_unit_dir }}/{{ hive_vault_services_legacy_unit }}"
+    - "{{ hs_old_dir }}/docker-compose.yml"
+  when: hs_legacy.stat.exists
+
+- name: "{{ dep.name }} | keep the old search index (rebuildable) by moving it into the new layout"
+  ansible.builtin.shell: "mkdir -p {{ hs_dir }}/search && mv {{ hs_old_dir }}/cache {{ hs_dir }}/search/cache"
+  args:
+    executable: /bin/bash
+    removes: "{{ hs_old_dir }}/cache"
+    creates: "{{ hs_dir }}/search/cache"
+  when: hs_legacy.stat.exists and hs_search and not ansible_check_mode
+
+# --- state directories ---------------------------------------------------------------------------------------------------------
+- name: "{{ dep.name }} | state directories (private). search: rebuildable. manager: its git history is NOT rebuildable"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  loop: "{{ ([hs_dir] + (['%s/search' % hs_dir, '%s/search/config' % hs_dir] if hs_search else [])
+            + (['%s/api' % hs_dir] if hs_seeker else [])
+            + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])) }}"
+
+- name: "{{ dep.name }} | search cache directory (the moved index may already be in place)"
+  ansible.builtin.file:
+    path: "{{ hs_dir }}/search/cache"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  when: hs_search
+
+# --- the pause switch: a file in a directory the manager can only read (and that no Syncthing folder contains) ----------------
+- name: "{{ dep.name }} | manager pause switch present (the manager is deployed paused unless manager_paused: false)"
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ hs_dir }}/control/paused"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+    force: false
+  when: hs_manager and hs_paused
+
+- name: "{{ dep.name }} | manager pause switch removed (manager_paused: false: this is the act of switching it on)"
+  ansible.builtin.file:
+    path: "{{ hs_dir }}/control/paused"
+    state: absent
+  when: hs_manager and not hs_paused
+
+# --- the inference network must exist for the seeker and the manager ----------------------------------------------------------
+- name: "{{ dep.name }} | the inference network exists (the deployment's PrefixRouter stack is up)"
+  ansible.builtin.command: "docker network inspect {{ hive_inference_network_down }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  register: hs_net
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: hs_seeker or hs_manager
+
+- name: "{{ dep.name }} | stop here if the inference network is missing (a clear message beats a compose error)"
+  ansible.builtin.assert:
+    that: hs_net.rc == 0
+    fail_msg: "{{ dep.name }}: network {{ hive_inference_network_down }} not found. Apply the inference stack first (--tags prefixrouter)."
+    quiet: true
+  when: (hs_seeker or hs_manager) and not ansible_check_mode
+
+# --- image, compose, unit ----------------------------------------------------------------------------------------------------
+- name: "{{ dep.name }} | is the image already in this deployment's Docker?"
+  ansible.builtin.command: "docker image inspect {{ hs_tag }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  register: hs_have
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ dep.name }} | the image tarball exists (built by hive_vault_host)"
+  ansible.builtin.stat:
+    path: "{{ hs_tar }}"
+  register: hs_tar_stat
+
+- name: "{{ dep.name }} | load the image from the root-owned tarball"
+  ansible.builtin.command: "docker load -i {{ hs_tar }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  when: hs_have.rc != 0 and hs_tar_stat.stat.exists and not ansible_check_mode
+  register: hs_loaded
+  changed_when: true
+
+- name: "{{ dep.name }} | compose file (no secrets)"
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ hs_dir }}/docker-compose.yml"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0640"
+  register: hs_compose
+
+- name: "{{ dep.name }} | user service unit"
+  ansible.builtin.template:
+    src: vault-services.service.j2
+    dest: "{{ hs_unit_dir }}/{{ hive_vault_services_unit }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: hs_unit
+
+- name: "{{ dep.name }} | reload the user systemd after a unit change"
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  when: hs_unit is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | services enabled and running (once the image is loaded)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_vault_services_unit }}"
+    scope: user
+    enabled: true
+    state: started
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  when: not ansible_check_mode and (hs_have.rc == 0 or hs_loaded is changed)
+
+- name: "{{ dep.name }} | apply a changed compose file or image to the running services (only changed parts are recreated)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_vault_services_unit }}"
+    scope: user
+    state: reloaded
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  when: not ansible_check_mode and (hs_compose is changed or hs_loaded is changed) and hs_unit is not changed

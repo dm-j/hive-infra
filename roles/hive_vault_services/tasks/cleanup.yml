@@ -1,0 +1,37 @@
+# A deployment that runs none of the vault services: no unit, no container. State directories are kept (the search index is
+# rebuildable; the manager's history is NOT and is never removed by this role).
+- name: "{{ dep.name }} | stop and disable a leftover services unit (absent is fine)"
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    scope: user
+    state: stopped
+    enabled: false
+  become_user: "{{ dep.name }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+  failed_when: false
+  loop:
+    - "{{ hive_vault_services_unit }}"
+    - "{{ hive_vault_services_legacy_unit }}"
+  when: dep.rootless_docker | default(false)
+
+- name: "{{ dep.name }} | remove leftover vault service containers (absent is fine)"
+  ansible.builtin.command: docker rm -f search seeker manager
+  become_user: "{{ dep.name }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+    DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
+  register: hs_rm
+  changed_when: hs_rm.rc == 0
+  failed_when: false
+  when: dep.rootless_docker | default(false) and not ansible_check_mode
+
+- name: "{{ dep.name }} | remove the generated units and compose files"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ dep.home }}/.config/systemd/user/{{ hive_vault_services_unit }}"
+    - "{{ dep.home }}/.config/systemd/user/{{ hive_vault_services_legacy_unit }}"
+    - "{{ dep.home }}/{{ hive_vault_services_dir_name }}/docker-compose.yml"
+    - "{{ dep.home }}/{{ hive_vault_services_legacy_dir_name }}/docker-compose.yml"

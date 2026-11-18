@@ -1,0 +1,20 @@
+# Managed by hive-infra (hive_vault_services).
+[Unit]
+Description=Vault services (search, seeker, manager as configured; Docker Compose project {{ hive_vault_services_project }})
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+Environment=DOCKER_HOST=unix://%t/docker.sock
+WorkingDirectory=%h/{{ hive_vault_services_dir_name }}
+ExecStart=/usr/bin/docker compose -p {{ hive_vault_services_project }} -f %h/{{ hive_vault_services_dir_name }}/docker-compose.yml up -d --wait --remove-orphans
+# Reload applies a changed compose file or image: only changed services are recreated.
+ExecReload=/usr/bin/docker compose -p {{ hive_vault_services_project }} -f %h/{{ hive_vault_services_dir_name }}/docker-compose.yml up -d --wait --remove-orphans
+# stop, not down: the index and the manager's history (bind mounts) and the network are kept.
+ExecStop=/usr/bin/docker compose -p {{ hive_vault_services_project }} -f %h/{{ hive_vault_services_dir_name }}/docker-compose.yml stop
+
+[Install]
+WantedBy=default.target

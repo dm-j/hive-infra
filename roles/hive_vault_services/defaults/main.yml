@@ -1,0 +1,15 @@
+# Per-deployment vault services: ONE compose project in the deployment's own rootless Docker, with up to three services,
+# each opt-in per deployment (DORMANT otherwise; a deployment with none gets no unit and no container):
+#   search   `search: true`   qmd + embedding gateway. Internal network only, vault read-only.
+#   seeker   `seeker: true`   read-only briefing API on a Unix socket in ~/vault-services/api. Vault read-only.
+#   manager  `manager: true`  the single vault writer (needs `vault_manager: true`). Deployed PAUSED unless the deployment
+#                             sets `manager_paused: false`. It is the only service with the vault mounted read-write.
+# Where the CPU embedding model runs is the deployment's `embedding_mode` (see docs/decisions.md for the privacy trade-off).
+# Names shared with verification (hive_vault_services_dir_name, hive_vault_search_network) are in group_vars/all.yml.
+hive_vault_services_project: vaultservices
+hive_vault_services_unit: vault-services.service
+
+# Names used before the role became a services stack; migrated away from on the first apply.
+hive_vault_services_legacy_project: vaultsearch
+hive_vault_services_legacy_dir_name: vault-search
+hive_vault_services_legacy_unit: vault-search.service
