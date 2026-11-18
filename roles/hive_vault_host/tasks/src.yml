@@ -27,13 +27,20 @@
   ansible.builtin.git:
     repo: "{{ hive_vault_tools_repo }}"
     dest: "{{ hive_vault_tools_root }}/{{ hive_vt_c12 }}/repo"
-    version: "{{ hive_vault_tools_commit }}"
+    version: "{{ hive_vault_tools_version }}"
     force: false
   environment:
     GIT_CONFIG_COUNT: "1"
     GIT_CONFIG_KEY_0: safe.directory
     GIT_CONFIG_VALUE_0: "{{ hive_vault_tools_repo }}/.git"
   when: hive_vt_src_ok
+
+- name: The release tag still points at the pinned commit (a moved tag would silently change what runs)
+  ansible.builtin.command: "git -C {{ hive_vault_tools_root }}/{{ hive_vt_c12 }}/repo rev-parse HEAD"
+  register: hive_vt_head
+  changed_when: false
+  failed_when: hive_vt_head.stdout != hive_vault_tools_commit
+  when: hive_vt_src_ok and not ansible_check_mode
 
 - name: The embedding model (pinned by SHA-256)
   ansible.builtin.get_url:

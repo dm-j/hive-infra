@@ -15,7 +15,13 @@ the register that keeps sprawl visible.
    lives only in a home directory.
 5. **Recorded.** Every decision that shapes a component goes in `docs/decisions.md`; every component has a row below
    (what and why, source, who deploys it, who verifies it, how to remove it).
-6. **Privacy trade-offs are named.** Where a component makes something operator-readable (see the embedding worker),
+6. **Few repos, clear boundaries.** New code goes into an existing repo unless it has a different upstream, a different
+   audience, or a different release cadence. Today: `hive-infra` (how this host is deployed), `hive-vault-tools` (what
+   runs for the vault, with its design docs), `hive-nanoclaw` (a fork with an upstream), `PrefixRouter` (a general tool).
+   Pins are release tags for readability plus the commit hash as the guard. Revisit merging `hive-infra` and
+   `hive-vault-tools` only if the pin routine becomes tiresome; the argument for keeping them apart is reuse of the
+   tooling by someone who is not deploying this host's inventory.
+7. **Privacy trade-offs are named.** Where a component makes something operator-readable (see the embedding worker),
    the drawback is written down next to it and the default is the private option.
 
 ## Component register

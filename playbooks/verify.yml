@@ -425,6 +425,28 @@
   check_mode: true
   gather_facts: false
   tasks:
+    - name: The source checkout is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_vault_tools_root }}/{{ hive_vault_tools_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+      args:
+        executable: /bin/bash
+      register: verify_vt_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_search_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The checkout matches the pin (hash) and the release label (tag)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_vault_tools_commit in verify_vt_src.stdout"
+          - "'tag=' ~ hive_vault_tools_version in verify_vt_src.stdout"
+        fail_msg: "Vault tooling checkout does not match {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}"
+        success_msg: "Vault tooling checkout is {{ hive_vault_tools_version }} at {{ hive_vault_tools_commit[:12] }}."
+      when: hive_vault_search_tenants | length > 0 or hive_embed_tenants | length > 0
+
     - name: The image tarball exists, is root-owned, and matches its recorded checksum
       ansible.builtin.shell: |
         t={{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vault_tools_commit[:12] }}.tar
