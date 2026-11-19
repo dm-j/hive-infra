@@ -17,8 +17,8 @@ hive_loopback_guards_extra: []
 # PrefixRouter: the deployed version. One root-owned, pinned copy per host under
 # hive_prefixrouter_code_root/<commit12>, shared by every inference stack.
 # Branch `hive` of the private repository; pin a COMMIT (a tag can move).
-hive_prefixrouter_commit: 6b7db66c5bb1c3359a5ea07c25d8f0e9b7231534
-hive_prefixrouter_tag: hive-v0.5.0
+hive_prefixrouter_commit: a785ee797468646d68e9c34ed926431b58a2076c
+hive_prefixrouter_tag: hive-v0.6.0
 hive_prefixrouter_code_root: /opt/hive/prefixrouter
 # Routing layers (see roles/hive_prefixrouter_code/defaults for the host file's content).
 # NOT under /etc: a rootless Docker daemon sees a copy of /etc taken when it
@@ -95,8 +95,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.2.0
-hive_vault_tools_commit: 633b250b028add63bdc55ea5f85b4ae939f39f5a
+hive_vault_tools_version: v0.3.0
+hive_vault_tools_commit: 993b879c4710ae2e94d24d49b69223c9ce765127
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
