@@ -294,6 +294,7 @@ print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], "
     (( ${#p1} >= 14 )) || { echo "use at least 14 characters" >&2; exit 1; }
     cc=$(ansible-inventory --host hive | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["hive_console_root"]+"/"+v["hive_console_commit"][:12]+"/repo/src/cli.mjs")')
     node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    [[ -f $cc ]] || as_root test -f "$cc" || { echo "the pinned console source is not installed on this host yet ($cc): apply it first (scripts/hive apply --tags console)" >&2; exit 1; }
     home=$(ansible-inventory --host hive | python3 -c 'import json,sys; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==sys.argv[1]][0]; print(d["home"])' "$dep")
     # The password goes through a 0600 file read by root's shell (a redirect), never argv or the environment.
     pwtmp=$(umask 077; mktemp "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hive-console.XXXXXX")
@@ -310,6 +311,7 @@ print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], "
     need_sudo
     cc=$(ansible-inventory --host hive | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["hive_console_root"]+"/"+v["hive_console_commit"][:12]+"/repo/src/cli.mjs")')
     node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    [[ -f $cc ]] || as_root test -f "$cc" || { echo "the pinned console source is not installed on this host yet ($cc): apply it first (scripts/hive apply --tags console)" >&2; exit 1; }
     home=$(ansible-inventory --host hive | python3 -c 'import json,sys; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==sys.argv[1]][0]; print(d["home"])' "$dep")
     read -r -p "Current 6-digit code from your authenticator: " code
     pwtmp=$(umask 077; mktemp "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hive-console.XXXXXX")
@@ -324,6 +326,7 @@ print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], "
     need_sudo
     cc=$(ansible-inventory --host hive | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["hive_console_root"]+"/"+v["hive_console_commit"][:12]+"/repo/src/cli.mjs")')
     node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    [[ -f $cc ]] || as_root test -f "$cc" || { echo "the pinned console source is not installed on this host yet ($cc): apply it first (scripts/hive apply --tags console)" >&2; exit 1; }
     home=$(ansible-inventory --host hive | python3 -c 'import json,sys; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==sys.argv[1]][0]; print(d["home"])' "$dep")
     as_root runuser -u "$dep" -- "$node" "$cc" audit-verify "$home/console/audit.log" || true
     as_root runuser -u "$dep" -- "$node" "$cc" audit-tail "$home/console/audit.log" "${2:-20}"
