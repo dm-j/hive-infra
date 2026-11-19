@@ -284,6 +284,7 @@ print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], "
     dep=${1:?usage: scripts/hive console-login <deployment> [user]}; cuser=${2:-admin}
     deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
     [[ $cuser =~ ^[A-Za-z0-9._-]{1,40}$ ]] || { echo "user name: letters, digits . _ - only" >&2; exit 1; }
+    [[ -t 0 ]] || { echo "console-login needs an interactive terminal (it asks for the password); run it in a normal shell, not through a pipe or an embedded prompt" >&2; exit 1; }
     need_sudo
     read -r -s -p "Console password for $dep (at least 14 characters): " p1; echo
     read -r -s -p "Repeat: " p2; echo
