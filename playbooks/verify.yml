@@ -490,9 +490,12 @@
           echo "$c.ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' $c 2>/dev/null || echo none)"
           echo "$c.readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' $c 2>/dev/null || echo none)"
           echo "$c.vaultrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.map=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/map"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.mapenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $c 2>/dev/null | grep -c '^VAULT_MAP=/map/vault-map.json$')"
           echo "$c.image=$(docker inspect -f '{{.Config.Image}}' $c 2>/dev/null || echo none)"
           echo "$c.capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' $c 2>/dev/null || echo none)"
         done
+        echo "map.sha=$(sha256sum $SVC_DIR/map/vault-map.json 2>/dev/null | cut -d' ' -f1)"
         envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
         echo "search.embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
         echo "search.qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
@@ -604,6 +607,7 @@
         s: "{{ dep_name in hive_vault_search_tenants }}"
         k: "{{ dep_name in hive_vault_seeker_tenants }}"
         m: "{{ dep_name in hive_vault_manager_tenants }}"
+        map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
         seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
       ansible.builtin.assert:
         that:
@@ -616,8 +620,14 @@
           - not m or ('manager.networks=' ~ hive_inference_network_down) in o
           - not m or 'manager.vaultrw=true' in o
           - not m or 'manager.controlrw=false' in o
+          - "('map.sha=' ~ map_sha) in o"
+          - not s or ('search.map=false' in o and 'search.mapenv=1' in o)
+          - not k or ('seeker.map=false' in o and 'seeker.mapenv=1' in o)
+          - not m or ('manager.map=false' in o and 'manager.mapenv=1' in o)
         fail_msg: "Isolation (or debug capture) of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
-        success_msg: "{{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch."
+        success_msg: >-
+          {{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch;
+          roles map as declared and read-only in every service.
         quiet: true
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_services_tenants) | list }}"
       loop_control:
@@ -669,7 +679,7 @@
       vars:
         o: "{{ item.stdout_lines }}"
         writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
-        tdir: "{{ item.item.transcript_dir | default('Journal/Transcripts') }}"
+        tdir: "{{ (item.item.vault_map | default({})).transcripts | default(item.item.transcript_dir | default('Journal/Transcripts')) }}"
         age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
       ansible.builtin.assert:
         that:

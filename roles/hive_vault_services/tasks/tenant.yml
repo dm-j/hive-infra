@@ -10,7 +10,8 @@
     hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
     hs_transcript: "{{ dep.name in hive_vault_transcript_tenants }}"
-    hs_tr_dir: "{{ dep.transcript_dir | default('Journal/Transcripts') }}"
+    hs_map: "{{ dep.vault_map | default({}) }}"
+    hs_tr_dir: "{{ (dep.vault_map | default({})).transcripts | default(dep.transcript_dir | default('Journal/Transcripts')) }}"
     # Debug capture of the briefer's inference traffic (conversation content on disk). Off unless the deployment says so.
     hs_debug: "{{ dep.name in hive_vault_seeker_tenants and (dep.debug_inference | default(false) | bool) }}"
     hs_paused: "{{ dep.manager_paused | default(true) | bool }}"
@@ -62,11 +63,21 @@
     owner: "{{ dep.name }}"
     group: "{{ dep.name }}"
     mode: "0700"
-  loop: "{{ ([hs_dir] + (['%s/search' % hs_dir, '%s/search/config' % hs_dir] if hs_search else [])
+  loop: "{{ ([hs_dir, '%s/map' % hs_dir] + (['%s/search' % hs_dir, '%s/search/config' % hs_dir] if hs_search else [])
             + (['%s/api' % hs_dir] if hs_seeker else [])
             + (['%s/debug' % hs_dir] if hs_debug else [])
             + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])
             + (['%s/transcript' % hs_dir] if hs_transcript else [])) }}"
+
+# The roles map: where each role lives. Outside the vault and outside anything an agent can write; mounted read-only into every service.
+- name: "{{ dep.name }} | the roles map (read-only to every service; a bad map stops the services at start, loudly)"
+  ansible.builtin.copy:
+    content: "{{ {'roles': hs_map} | to_nice_json }}\n"
+    dest: "{{ hs_dir }}/map/vault-map.json"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: hs_map_file
 
 - name: "{{ dep.name }} | search cache directory (the moved index may already be in place)"
   ansible.builtin.file:
@@ -127,6 +138,41 @@
   check_mode: false
   when: hs_transcript and not ansible_check_mode
 
+- name: "{{ dep.name }} | the messaging groups NanoClaw knows (a chat is a DM or a group; only DMs are declared for recording automatically)"
+  ansible.builtin.shell: cd {{ dep.home }}/{{ hive_nanoclaw_dir_name }} && corepack pnpm exec tsx src/cli/client.ts messaging-groups list --json
+  become_user: "{{ dep.name }}"
+  environment:
+    PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    NANOCLAW_INSTALL_ID: "{{ dep.name }}"
+  register: hs_tr_mg
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: hs_transcript and not ansible_check_mode
+
+- name: "{{ dep.name }} | transcript conversations: found direct messages (recorded), then the operator's own declarations (they win)"
+  vars:
+    json: "{{ (hs_tr_mg.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
+    found: "{{ (json | from_json).data | default([]) }}"
+    declared: "{{ dep.transcript_conversations | default([]) }}"
+  ansible.builtin.set_fact:
+    hs_tr_conversations: >-
+      {%- set out = [] -%}
+      {%- set keys = [] -%}
+      {%- for d in declared -%}
+      {%- set _ = out.append({'channel': d.channel, 'platformId': d.platform_id, 'name': d.name, 'record': d.record}) -%}
+      {%- set _ = keys.append(d.channel ~ '|' ~ d.platform_id) -%}
+      {%- endfor -%}
+      {%- for m in found if (m.is_group | default(0) | int) == 0 and m.channel_type not in ['cli', 'agent']
+          and (m.channel_type ~ '|' ~ m.platform_id) not in keys -%}
+      {%- set label = ((m.name | default('', true)) or m.platform_id) | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-+|-+$', '') -%}
+      {%- set nm = (m.channel_type ~ '-dm-' ~ label)[:80] | regex_replace('-+$', '') -%}
+      {%- set _ = out.append({'channel': m.channel_type, 'platformId': m.platform_id, 'name': nm, 'record': true}) -%}
+      {%- endfor -%}
+      {{ out }}
+  when: hs_transcript and not ansible_check_mode
+
 - name: "{{ dep.name }} | transcript config: groups found, existing config, whether the service can be rendered"
   vars:
     json: "{{ (hs_tr_ncl.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
@@ -163,6 +209,7 @@
       timezone: "{{ dep.transcript_timezone | default(hs_tr_tz.stdout) }}"
       pollMs: "{{ hive_vault_transcript_poll_ms | int }}"
       names: "{{ dep.transcript_names | default({}) }}"
+      conversations: "{{ hs_tr_conversations | default([]) }}"
       groups: "{{ hs_tr_groups }}"
   register: hs_tr_cfg
   when: hs_transcript and not ansible_check_mode and (hs_tr_groups | length) > 0

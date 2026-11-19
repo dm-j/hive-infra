@@ -95,8 +95,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.5.4
-hive_vault_tools_commit: 8770215d768e7034dce4f31bf42a51f47798ff79
+hive_vault_tools_version: v0.6.2
+hive_vault_tools_commit: 24fce9557bf74b22f82a19ef20c79d6e9e31e081
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -139,7 +139,15 @@ hive_vault_seeker_tenants: >-
 hive_vault_manager_tenants: >-
   {{ hive_deployments | selectattr('manager', 'defined') | selectattr('manager', 'equalto', true)
      | map(attribute='name') | list }}
-# Transcript sidecar (`transcript: true`): records the declared agent groups' conversations into the vault's Journal/Transcripts.
+# Roles map (`vault_map:` on a deployment): where each role lives in the vault, as data (hive-vault-dev/docs/digest-pipeline.md section 2).
+# Roles: inbox transcripts daily weekly monthly quarterly yearly originals knowledge entities registry archive. Unnamed roles keep the
+# v0 layout. Rendered to ~/vault-services/map/vault-map.json, mounted read-only into every vault service as VAULT_MAP.
+hive_vault_map_roles: [inbox, transcripts, daily, weekly, monthly, quarterly, yearly, originals, knowledge, entities, registry, archive]
+
+# Transcript sidecar (`transcript: true`): records the declared agent groups' conversations into the vault's transcripts folder
+# (role `transcripts` of the map; formerly `transcript_dir`), one file per conversation: <writer>/<conversation>.md. Conversations are
+# recorded only if declared: direct messages found in NanoClaw are declared automatically (record: true), `transcript_conversations:
+# [{channel, platform_id, name, record}]` overrides or adds (groups and channels are never recorded unless listed with record: true).
 # Needs nanoclaw: true on the same deployment. `transcript_groups: [{folder, writer, agent_name}]` (one writer id per group),
 # optional `transcript_names: {raw: shown}` and `transcript_timezone`. No network, sessions read-only, only Journal/Transcripts writable.
 hive_vault_transcript_tenants: >-

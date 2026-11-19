@@ -28,6 +28,7 @@ services:
     working_dir: /app
     entrypoint: ["node", "/app/src/search/service.mjs"]
     environment:
+      VAULT_MAP: /map/vault-map.json
       VAULT_ROOT: /vault
       UPDATE_INTERVAL_S: "{{ hive_vault_search_interval_s }}"
 {% if hs_mode == 'host' %}
@@ -37,6 +38,7 @@ services:
 {% endif %}
     volumes:
       - {{ dep.vault_path }}:/vault:ro
+      - {{ hs_dir }}/map:/map:ro
       - {{ hs_dir }}/search/cache:/cache
       - {{ hs_dir }}/search/config:/config
 {% if hs_mode == 'host' %}
@@ -69,6 +71,7 @@ services:
     working_dir: /app
     entrypoint: ["node", "/app/src/api/main.mjs"]
     environment:
+      VAULT_MAP: /map/vault-map.json
       VAULT_ROOT: /vault
       API_SOCKET: /api/seeker.sock
       ROUTER_URL: http://prefixrouter:8787
@@ -81,6 +84,7 @@ services:
 {% endif %}
     volumes:
       - {{ dep.vault_path }}:/vault:ro
+      - {{ hs_dir }}/map:/map:ro
       - {{ hs_dir }}/api:/api
 {% if hs_debug %}
       - {{ hs_dir }}/debug:/debug
@@ -119,6 +123,7 @@ services:
     entrypoint: ["node", "/app/src/manager/daemon.mjs"]
     environment:
       HOME: /tmp
+      VAULT_MAP: /map/vault-map.json
       VAULT_ROOT: /vault
       GIT_DIR: /state/git
       MANAGER_CONTROL: /control
@@ -131,6 +136,7 @@ services:
       CAPTURED_WRITERS: "{{ dep.captured_writers | default([]) | join(',') }}"
     volumes:
       - {{ dep.vault_path }}:/vault
+      - {{ hs_dir }}/map:/map:ro
       - {{ hs_dir }}/manager:/state
       - {{ hs_dir }}/control:/control:ro
     networks:

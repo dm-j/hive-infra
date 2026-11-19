@@ -55,9 +55,11 @@ hive_deployments:
     # Transcript sidecar: records Lumen's conversations (every channel) into Journal/Transcripts, which syncs with the vault. No
     # network, sessions read-only. One writer id per group. `transcript_names` shows a raw sender or destination under another name.
     transcript: true
-    # Where transcripts go (a vault-relative folder; default Journal/Transcripts) and the writer id: {server}-{deployment user}-{agent}.
-    # The id names the origin and never labels an instance as primary or copy (docs/digest-pipeline.md, 5b).
-    transcript_dir: 20-Daily/Transcripts
+    # The writer id: {server}-{deployment user}-{agent}. The id names the origin and never labels an instance as primary or copy
+    # (docs/digest-pipeline.md, 5b). Transcripts go where the roles map below says, one file per conversation. Conversations are
+    # recorded only when declared: this deployment's direct messages are declared automatically, groups and channels are not recorded
+    # unless listed in `transcript_conversations` (none yet).
+    transcript_conversations: []
     transcript_groups:
       - folder: lumen
         writer: hive-nanotest-lumen
@@ -73,13 +75,30 @@ hive_deployments:
     vault_path: /home/nanotest/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.
+    # The roles map (decided 2026-11-19): every folder here must sit under one of the syncthing_vault_dirs (asserted). Roles not named
+    # keep the v0 layout. The system roles live together under 90-System.
+    vault_map:
+      inbox: 00-Inbox
+      entities: 10-Entities
+      transcripts: 20-Daily/Transcripts
+      daily: 20-Daily/Digests
+      weekly: 21-Weekly
+      monthly: 22-Monthly
+      quarterly: 23-Quarterly
+      yearly: 24-Yearly
+      archive: 99-Archive
+      originals: 90-System/Originals
+      knowledge: 90-System/Knowledge
+      registry: 90-System/Registry
     syncthing_vault_dirs:
       - 00-Inbox
       - 10-Entities
       - 20-Daily
       - 21-Weekly
       - 22-Monthly
-      - 23-Yearly
+      - 23-Quarterly
+      - 24-Yearly
+      - 90-System
       - 99-Archive
     # Source checkouts that belong to the deployment. Verified to exist;
     # never cloned, pulled, reset or otherwise modified by provisioning.
