@@ -714,13 +714,26 @@
         done
         echo "agentnets=$(echo $nets | xargs -n1 | sort -u | paste -sd,)"
         echo "agentsnet.internal=$(docker network inspect -f '{{.Internal}}' $AGENTS_NET 2>/dev/null || echo none)"
-        echo "agentsnet.members=$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' $AGENTS_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-$NC_NAME-" | sort | paste -sd,)"
+        mem='{{range .Containers}}{{.Name}} {{end}}'
+        echo "agentsnet.members=$(docker network inspect -f "$mem" $AGENTS_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-$NC_NAME-" | sort | paste -sd,)"
         echo "onecli.nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' onecli 2>/dev/null | xargs -n1 | sort | paste -sd,)"
-        echo "downnet.members=$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' $DOWN_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-" | sort | paste -sd,)"
+        echo "downnet.members=$(docker network inspect -f "$mem" $DOWN_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-" | sort | paste -sd,)"
         # What an agent can reach, probed from a throwaway container on the agents network (agent image, nothing mounted).
-        probe="const t=async(u)=>{try{const r=await fetch(u,{signal:AbortSignal.timeout(6000)});return r.status}catch(e){return e.cause&&e.cause.code||'err'}};"
-        probe="$probe (async()=>{console.log('router='+await t('http://$ROUTER_ALIAS:$ROUTER_PORT/'));console.log('admin_by_name='+await t('http://onecli:10254/v1/secrets'));console.log('admin_by_gateway='+await t('http://host.docker.internal:10254/v1/secrets'));console.log('internet='+await t('http://example.com/'))})()"
-        docker run --rm --network $AGENTS_NET --entrypoint node nanoclaw-agent-v2-$NC_NAME:latest -e "$probe" 2>/dev/null | sed 's/^/probe./' || true
+        read -r -d '' probe <<'JS' || true
+        const t = async (u) => {
+          try { return (await fetch(u, { signal: AbortSignal.timeout(6000) })).status; }
+          catch (e) { return (e.cause && e.cause.code) || 'err'; }
+        };
+        (async () => {
+          const e = process.env;
+          console.log('router=' + await t('http://' + e.ROUTER_ALIAS + ':' + e.ROUTER_PORT + '/'));
+          console.log('admin_by_name=' + await t('http://onecli:10254/v1/secrets'));
+          console.log('admin_by_gateway=' + await t('http://host.docker.internal:10254/v1/secrets'));
+          console.log('internet=' + await t('http://example.com/'));
+        })();
+        JS
+        docker run --rm --network $AGENTS_NET -e ROUTER_ALIAS -e ROUTER_PORT --entrypoint node \
+          nanoclaw-agent-v2-$NC_NAME:latest -e "$probe" 2>/dev/null | sed 's/^/probe./' || true
         {% endraw %}
       args:
         executable: /bin/bash
@@ -732,7 +745,7 @@
         AGENTS_NET: "{{ hive_inference_network_agents }}"
         DOWN_NET: "{{ hive_inference_network_down }}"
         ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
-        ROUTER_PORT: "{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | first | default({})).prefixrouter_port | default(8787) }}"
+        ROUTER_PORT: "{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | first).prefixrouter_port }}"
       become_user: "{{ item.name }}"
       register: verify_nc
       changed_when: false
