@@ -44,6 +44,13 @@ change what an agent is allowed to do, so it is the most sensitive surface Hive 
 4. **Read-only views**: the groups and their wirings, engagement mode and whether each conversation is recorded, the attention file per
    conversation once it exists, last heartbeat of the services.
 
+## Read-only by default, edit mode on request (decided 2026-11-19)
+
+The page opens read-only. An "Edit mode" button asks for a fresh authenticator code (newer than the one used to log in), then allows
+changes for a limited time (`editMinutes`, default 10, at most 30), until the user leaves edit mode, or until logout. The server refuses every
+request that changes something unless the session is in edit mode, so future change endpoints inherit the rule; entering, leaving and
+refused attempts are audited. This replaces the per-action step-up for shims and prompt: entering edit mode is the step-up.
+
 ## Security
 
 * **Not on the public internet by default.** The server binds to loopback on the host and is reached over an SSH tunnel or the operator's
