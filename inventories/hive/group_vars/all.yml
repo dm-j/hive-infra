@@ -95,11 +95,15 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.4.0
-hive_vault_tools_commit: a33863e51a05838e6cb08eca33c45469c73f0f85
+hive_vault_tools_version: v0.5.4
+hive_vault_tools_commit: 8770215d768e7034dce4f31bf42a51f47798ff79
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
+# Revision of the base image build recipe (docker/qmd-base.Dockerfile) for that qmd version. Bump it when the recipe changes, or the
+# base is considered built and never rebuilt (the base is keyed by this tag). r2: install sqlite-vec's platform package (without it
+# qmd could not store any embedding).
+hive_vault_tools_qmd_base_rev: "3"
 hive_embed_models_dir: /opt/hive/models
 hive_embed_model_file: embeddinggemma-300M-Q8_0.gguf
 hive_embed_model_url: https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf
@@ -185,3 +189,7 @@ hive_nanoclaw_images_dir: /opt/hive/images
 # empty disables. Copied to ~/<dir_name> of each NanoClaw deployment and named to NanoClaw as its templates directory.
 hive_nanoclaw_templates_src: /home/david/hive-private/nanoclaw-templates
 hive_nanoclaw_templates_dir_name: nanoclaw-templates
+# The shared embedding worker's CPU cap (systemd CPUQuota; 100% = one core; the host has 8). 600% while the first bulk index of the
+# imported vault runs (operator-approved overnight use, 2026-11-19); it runs at nice 10, so interactive work still wins. Lower it again
+# (the role default is 300%) once the index is built, or when an off-box GPU embedder takes over.
+hive_embed_cpu_quota: 600%

@@ -10,6 +10,7 @@
     hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
     hs_transcript: "{{ dep.name in hive_vault_transcript_tenants }}"
+    hs_tr_dir: "{{ dep.transcript_dir | default('Journal/Transcripts') }}"
     # Debug capture of the briefer's inference traffic (conversation content on disk). Off unless the deployment says so.
     hs_debug: "{{ dep.name in hive_vault_seeker_tenants and (dep.debug_inference | default(false) | bool) }}"
     hs_paused: "{{ dep.manager_paused | default(true) | bool }}"
@@ -78,22 +79,26 @@
 
 # --- transcript sidecar: what it needs before its service can be rendered ------------------------------------------------------
 # The vault directory it may write (the only part of the vault it can write). It syncs with the rest of the vault.
-- name: "{{ dep.name }} | the vault's Journal directory"
-  ansible.builtin.file:
-    path: "{{ dep.vault_path }}/Journal"
-    state: directory
-    owner: "{{ dep.name }}"
-    group: "{{ dep.name }}"
-    mode: "0775"
+- name: "{{ dep.name }} | the transcript directory and the folders on the way to it"
+  ansible.builtin.set_fact:
+    hs_tr_paths: >-
+      {%- set out = [] -%}
+      {%- set acc = namespace(p='') -%}
+      {%- for part in hs_tr_dir.split('/') -%}
+      {%- set acc.p = (acc.p ~ '/' ~ part) if acc.p else part -%}
+      {%- set _ = out.append(acc.p) -%}
+      {%- endfor -%}
+      {{ out }}
   when: hs_transcript
 
-- name: "{{ dep.name }} | the vault's transcript directory (the transcript service mounts this and nothing else of the vault writable)"
+- name: "{{ dep.name }} | the vault folders on the way to the transcript directory (each plain, tenant-owned; the last is the only writable mount)"
   ansible.builtin.file:
-    path: "{{ dep.vault_path }}/Journal/Transcripts"
+    path: "{{ dep.vault_path }}/{{ item }}"
     state: directory
     owner: "{{ dep.name }}"
     group: "{{ dep.name }}"
     mode: "0775"
+  loop: "{{ hs_tr_paths }}"
   when: hs_transcript
 
 - name: "{{ dep.name }} | NanoClaw's session directory exists (it is mounted read-only; a missing one would be created by Docker as a bind source)"
@@ -153,6 +158,8 @@
       sessionsDir: /sessions
       vaultRoot: /vault
       stateDir: /state
+      transcriptsDir: "{{ hs_tr_dir }}"
+      idPrefix: "{{ inventory_hostname }}-{{ dep.name }}"
       timezone: "{{ dep.transcript_timezone | default(hs_tr_tz.stdout) }}"
       pollMs: "{{ hive_vault_transcript_poll_ms | int }}"
       names: "{{ dep.transcript_names | default({}) }}"

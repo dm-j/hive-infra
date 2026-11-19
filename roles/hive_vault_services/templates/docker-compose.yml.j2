@@ -144,7 +144,7 @@ services:
       retries: 3
 {% endif %}
 {% if hs_tr_ready | bool %}
-  # Transcript sidecar: reads NanoClaw's session databases (read-only), appends to the vault's Journal/Transcripts (the only
+  # Transcript sidecar: reads NanoClaw's session databases (read-only), appends to the vault's transcript directory ({{ hs_tr_dir }}; the only
   # writable part of the vault it sees). No network at all: it has nothing to talk to.
   transcript:
     image: {{ hs_tag }}
@@ -166,7 +166,7 @@ services:
       TRANSCRIPT_CONFIG: /state/config.json
     volumes:
       - {{ dep.home }}/{{ hive_nanoclaw_dir_name }}/data/v2-sessions:/sessions:ro
-      - {{ dep.vault_path }}/Journal/Transcripts:/vault/Journal/Transcripts
+      - {{ dep.vault_path }}/{{ hs_tr_dir }}:/vault/{{ hs_tr_dir }}
       - {{ hs_dir }}/transcript:/state
     healthcheck:
       # The loop writes its heartbeat after every pass, with or without news.

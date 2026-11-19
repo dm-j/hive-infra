@@ -499,6 +499,11 @@
         gj="fetch('http://127.0.0.1:8191/health').then(r=>r.json()).then(h=>console.log(h.cpu.mode))"
         echo "search.gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
         echo "search.cycles=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"cycle":true')"
+        # Embedding must SUCCEED, not merely be attempted (a base image without sqlite-vec attempted forever and stored nothing).
+        echo "search.embedok=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"embedOk":true')"
+        qs=$(docker exec -e XDG_CONFIG_HOME=/config search qmd --index vault status 2>/dev/null)
+        echo "search.vectors=$(echo "$qs" | sed -n 's/^ *Vectors: *\([0-9]*\) embedded.*/\1/p' | head -1)"
+        echo "search.pending=$(echo "$qs" | sed -n 's/^ *Pending: *\([0-9]*\) need.*/\1/p' | head -1)"
         sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
         sj="$sj.on('error',()=>console.log('down'))"
         echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
@@ -628,9 +633,20 @@
           - "'search.qmd=200' in o"
           - "'search.gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o"
           - "(o | select('match', '^search.cycles=[1-9][0-9]*$') | list | length) == 1"
+          - "(o | select('match', '^search.embedok=[1-9][0-9]*$') | list | length) == 1"
         fail_msg: "Search for {{ item.item.name }} deviates: {{ o }}"
         success_msg: "{{ item.item.name }}: search healthy ({{ mode }} embedding), index being kept fresh."
         quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): how far the semantic index has got"
+      vars:
+        vec: "{{ item.stdout_lines | select('match', '^search.vectors=') | first | default('?') | regex_replace('^search.vectors=', '') }}"
+        pend: "{{ item.stdout_lines | select('match', '^search.pending=') | first | default('?') | regex_replace('^search.pending=', '') }}"
+      ansible.builtin.debug:
+        msg: "{{ item.item.name }}: {{ vec }} chunks embedded, {{ pend }} documents still waiting (CPU embedding is slow)."
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
       loop_control:
         label: "{{ item.item.name }}"
@@ -649,21 +665,22 @@
       loop_control:
         label: "{{ item.item.name }}"
 
-    - name: "Transcript: no network, sessions read-only, only Journal/Transcripts writable, heartbeat fresh and clean, writers as declared"
+    - name: "Transcript: no network, sessions read-only, only the transcript directory writable, heartbeat fresh and clean, writers as declared"
       vars:
         o: "{{ item.stdout_lines }}"
         writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
+        tdir: "{{ item.item.transcript_dir | default('Journal/Transcripts') }}"
         age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
       ansible.builtin.assert:
         that:
           - "'transcript.netmode=none' in o"
-          - "'transcript.mounts=/sessions:false,/state:true,/vault/Journal/Transcripts:true' in o"
+          - "('transcript.mounts=/sessions:false,/state:true,/vault/' ~ tdir ~ ':true') in o"
           - "'transcript.hb_errors=0' in o"
           - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
           - age | int < (hive_vault_transcript_health_stale_s | int)
           - "('transcript.writers=' ~ writers) in o"
         fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
-        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only Journal/Transcripts writable, writers {{ writers }}."
+        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ tdir }} writable, writers {{ writers }}."
         quiet: true
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_transcript_tenants) | list }}"
       loop_control:

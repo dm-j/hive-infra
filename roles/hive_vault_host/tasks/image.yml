@@ -3,7 +3,7 @@
 - name: Image facts
   ansible.builtin.set_fact:
     hive_vt_tag: "hive-vault:{{ hive_vt_c12 }}"
-    hive_vt_base_tag: "hive-vault-qmd-base:{{ hive_vault_tools_qmd_version }}"
+    hive_vt_base_tag: "hive-vault-qmd-base:{{ hive_vault_tools_qmd_version }}-r{{ hive_vault_tools_qmd_base_rev }}"
     hive_vt_tar: "{{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vt_c12 }}.tar"
     hive_vt_platform: "{{ hive_vault_tools_arch_pkg[ansible_architecture] | default('') }}"
     hive_vt_builder: "{{ hive_host_users | selectattr('name', 'equalto', hive_vault_tools_builder) | first }}"

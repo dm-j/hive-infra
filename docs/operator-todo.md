@@ -12,6 +12,20 @@ time of writing). Releases so far: NanoClaw `hive-v0.1.5`, vault tools `v0.4.0` 
 deliberately ignore raw transcripts and cite digests, and the sealing and daily-digest jobs do not exist. Building them is the
 next thing that makes her memory real (item B1).
 
+### State at 02:00 on 2026-11-19 (read this first)
+* **Embedding is running overnight on the CPU** (shared worker capped at 600%, nice 10). qmd could store NOTHING before tonight
+  (a missing sqlite-vec package, then a batch-size/timeout mismatch); both are fixed (vault tools v0.5.4). About 4,900 chunks at about
+  5 s each is roughly 7 hours. Progress: `scripts/hive verify` prints "N chunks embedded, M documents still waiting". When it is done,
+  lower `hive_embed_cpu_quota` in `group_vars/all.yml` (role default 300%).
+* **Off-box embedding (your evening task):** use the SAME model (embeddinggemma-300M, same space) or the remote will be refused by the
+  canary and the CPU index would have to be rebuilt for a different model. The gateway tries the remote first and falls back to CPU.
+* **Transcripts moved** to `20-Daily/Transcripts/YYYY/MM/DD/hive-nanotest-lumen.md` with the full agent id in headers and block ids
+  (`Lumen (hive-nanotest-lumen) → DMJ - ...`, `^hive-nanotest-lumen-dmj-...`). The old `Journal/` folder is gone.
+* **Decisions waiting for you:** (1) per-conversation transcripts, layout `<day>/<writer>/<conversation>.md`, and the policy (DMs
+  recorded, groups and channels not until declared); (2) a nightly cap on entities created (suggest 10); (3) em dash and file-name
+  hygiene tooling (`hive-vault-dev/docs/text-hygiene.md`: 16,821 em dashes in 544 files, 295 file names, 0 case collisions today).
+* The old gaps still apply: no real channel yet, capture is not recall until the digest jobs exist (B1).
+
 ### Do first (15 minutes)
 1. `cd ~/hive-infra && scripts/hive verify` should end `VERIFY: PASS`. If not, the failing line names the service.
 2. Look at the transcript on your desktop (Obsidian or any editor): `Journal/Transcripts/2026/11/19/lumen.md`. Send a message

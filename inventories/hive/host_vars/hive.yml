@@ -55,9 +55,12 @@ hive_deployments:
     # Transcript sidecar: records Lumen's conversations (every channel) into Journal/Transcripts, which syncs with the vault. No
     # network, sessions read-only. One writer id per group. `transcript_names` shows a raw sender or destination under another name.
     transcript: true
+    # Where transcripts go (a vault-relative folder; default Journal/Transcripts) and the writer id: {server}-{deployment user}-{agent}.
+    # The id names the origin and never labels an instance as primary or copy (docs/digest-pipeline.md, 5b).
+    transcript_dir: 20-Daily/Transcripts
     transcript_groups:
       - folder: lumen
-        writer: lumen
+        writer: hive-nanotest-lumen
         agent_name: Lumen
     transcript_names:
       cli: DMJ
