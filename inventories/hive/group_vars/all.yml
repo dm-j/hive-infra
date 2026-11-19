@@ -152,8 +152,8 @@ hive_vault_manager_health_stale_s: 1200
 # for every deployment: pin by release tag AND by commit hash (the apply fails if the tag moves). Local path until the repo has
 # a remote. See roles/hive_nanoclaw/defaults/main.yml for the shape of the deployment.
 hive_nanoclaw_repo: /home/david/hive-nanoclaw-dev
-hive_nanoclaw_version: hive-v0.1.4
-hive_nanoclaw_commit: d9b0d0bc09eb9146d977cbd38dfb2a2d884305f1
+hive_nanoclaw_version: hive-v0.1.5
+hive_nanoclaw_commit: 71129b5c4a958bb5df0cfd7a2020dbb67e3585fb
 hive_nanoclaw_root: /opt/hive/nanoclaw
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)

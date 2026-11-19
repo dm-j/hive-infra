@@ -1,0 +1,19 @@
+# Release log
+
+Append-only. One entry per release that reached a host (fork tag, what changed, what was verified). Written by the
+`hive-release` skill; do not rewrite old entries, add a correcting entry instead.
+
+Format: `date | component tag (hash12) | what | verify | smoke test`
+
+## NanoClaw (fork `hive-nanoclaw`, pinned in `inventories/hive/group_vars/all.yml`)
+
+2026-11-18 | hive-v0.1.0 (aa94628201a0) | First pinned build: shims, Pi provider, briefing, projected sessions, OneCLI gateway overlay | PASS | trial agent answered through PrefixRouter (after v0.1.1)
+2026-11-18 | hive-v0.1.1 (dc06bc431852) | `NANOCLAW_CONTAINER_USER` for rootless Docker | PASS | trial agent: "pong"; projected turn recalled a fact
+2026-11-18 | hive-v0.1.2 (b821293ced2c) | Agents reach the router directly (`NO_PROXY`); agents' own internal network with a forwarder; unit sandbox | PASS (incl. isolation probe) | agent answered through the forwarder
+2026-11-18 | hive-v0.1.3 (83731a6ef589) | Projected-session contract appended to the Pi system prompt | PASS | Lumen described its context correctly
+2026-11-18 | hive-v0.1.4 (d9b0d0bc09eb) | Pi sends the composed project document (persona first); prefab agent image (tenants load, never build) | PASS (tarball checksum, image id equals prefab) | Lumen answered in persona; captured request showed persona, runtime contract, projected contract in order
+2026-11-18 | hive-v0.1.5 (71129b5c4a95) | `ncl` offered to Pi agents as a tool | PASS | Lumen ran `ncl groups get`, reported group scope
+
+## Vault tooling (`hive-vault-tools`)
+
+2026-11-18 | v0.3.0 (993b879c4710) | Briefer caps 80/30 words, inference debug tap (off by default), Pi cache warming off | PASS | briefings 3 to 5 s

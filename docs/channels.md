@@ -1,0 +1,40 @@
+# Channels (NanoClaw chat adapters)
+
+Procedure: the `hive-add-channel` skill. Why this way: `docs/nanoclaw-release-process.md`.
+
+A channel is third-party code that runs inside the NanoClaw host process with network access and the bot token. So each one is
+added to the fork once, from a **recorded upstream `channels` SHA**, its diff reviewed, then released and declared per deployment.
+Never copy from the tip of the `channels` branch at install time; never apply a channel skill inside a tenant.
+
+## Status
+
+| Piece | State |
+|---|---|
+| Channels in the fork | none yet (the CLI channel ships with core and is always on) |
+| Per-deployment declaration (`nanoclaw_channels`, catalogue of token keys and hostnames in group_vars, verify assertions) | **not built**: build it with the first channel, in the same release |
+| `scripts/hive channel-secret <deployment> <KEY>` (silent prompt, writes the tenant's `.env` at 0600) | **not built**: same |
+| Transcript export to the vault (what feeds Lumen's long-term memory, covering every channel) | **not built**: fork module, ahead of the first real channel |
+
+## Registry (one row per channel in the fork)
+
+| Channel | Upstream `channels` SHA | npm package@version | Token keys (in the tenant's `.env`) | Hostnames it needs | Pairing / human steps | Reviewed | Released in |
+|---|---|---|---|---|---|---|---|
+| (none) | | | | | | | |
+
+## What the review checks (written into the row's notes)
+
+Outbound hosts (`grep -n "fetch\|http\|https\|ws://\|wss://"`), how the token is read and whether it is logged or passed to a
+container, filesystem writes, `child_process`/`eval`, install scripts of every new dependency (pnpm `onlyBuiltDependencies`
+must not grow without the operator's approval), how inbound sender identity maps to users and the unknown-sender policy, and
+that the adapter returns nothing (is dormant) when its token is absent.
+
+## Who can talk to an agent (per wiring, operator-controlled)
+
+`ncl messaging-groups` / `ncl wirings` (`sender_scope`, `unknown_sender_policy`, `engage_mode`, `engage_pattern`,
+`session_mode`) and `ncl members`. Projected agents keep long-term memory in the vault, not in the session, so per-chat sessions
+are fine once the transcript export covers every channel.
+
+## Known limits with the Pi provider
+
+Turns are text only: attachments arrive as placeholders ("[image: … saved to …]") that Pi cannot open. Replies are rendered
+through the channel's formatter; check how they look on each new channel.

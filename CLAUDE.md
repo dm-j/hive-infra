@@ -1,0 +1,27 @@
+# hive-infra: notes for Claude (and for the operator, who forgets too)
+
+This repo declares and verifies the Hive host. The operator is the only one who decides to change a host.
+
+## Before you do any of these, read the doc and use the skill
+
+| Task | Read | Skill (in `.claude/skills/`, also linked from `~/.claude/skills/`) |
+|---|---|---|
+| Any change to the NanoClaw fork that must reach a host; rollback | `docs/nanoclaw-release-process.md` | `hive-release` |
+| Add a chat channel (Telegram, Discord, ...) | `docs/channels.md` | `hive-add-channel` |
+| Merge upstream NanoClaw into the fork | `hive-nanoclaw-dev/docs/hive-footprint.md` | `hive-sync-upstream` |
+
+Do not reinvent these procedures, and do not use upstream's `add-<channel>` / `update-nanoclaw` skills inside a tenant.
+
+## Standing rules
+
+* Source in repos, pinned builds (tag AND hash), declared in Ansible, asserted by `scripts/hive verify`, optional parts dormant.
+* No host change (apply, restart, anything outward-facing) without the operator's go-ahead for that change.
+* No secrets in repos, command lines, logs or chat. Tenant secrets: `~/nanoclaw/.env` (0600) written by the operator. Personal agent
+  content (personas): `~/hive-private/`, only its path is declared here.
+* Each release is logged in `docs/release-log.md` (append only).
+* Debug capture of inference traffic (`debug_inference`) is for looking, not for production; check it is off when a task ends.
+
+## Where things are
+
+`docs/as-built.md` (the host), `docs/decisions.md`, `docs/procedures.md`, `docs/secrets-and-data.md`, `docs/operator-todo.md`
+(open items for the operator), `docs/container-broker.md` (design: tenants without a Docker socket).
