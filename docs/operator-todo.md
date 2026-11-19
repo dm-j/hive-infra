@@ -206,3 +206,7 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
 * Open: the system prompt is ~29 KB because the generic runtime contract (Claude-oriented) rides along after the persona; slim it
   for Pi once you have read a few real requests.
 * Management console: to switch it on for nanotest, add `console: {port: 8480}` to its host_vars entry, run `scripts/hive console-login nanotest`, dry run, then `scripts/hive apply --tags console`. Not before the independent security review of `hive-console`.
+* When back at the desktop (console is running on nanotest since 2026-11-19, login and TOTP enrolled and tested): open an SSH tunnel
+  (`ssh -L 8480:127.0.0.1:8480 <host>`), browse `http://127.0.0.1:8480`, log in (user, password, current code), and check the read-only
+  view: groups, wirings, shims (no shim `env` values anywhere), projected settings. Report anything odd or missing before step 2 (shims and
+  skills page) is built. Also: the independent security review of `hive-console` is still due.
