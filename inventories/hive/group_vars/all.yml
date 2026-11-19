@@ -168,3 +168,5 @@ hive_nanoclaw_gateway_project: agentgateway
 hive_nanoclaw_gateway_dir_name: agent-gateway
 hive_nanoclaw_gateway_unit: agent-gateway.service
 hive_nanoclaw_router_alias: inference
+hive_nanoclaw_image_builder: hive-host
+hive_nanoclaw_images_dir: /opt/hive/images

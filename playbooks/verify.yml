@@ -674,6 +674,9 @@
         r={{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo
         echo "head=$(git -c safe.directory=$r -C $r rev-parse HEAD 2>&1)"
         echo "tag=$(git -c safe.directory=$r -C $r rev-parse '{{ hive_nanoclaw_version }}^{commit}' 2>&1)"
+        t={{ hive_nanoclaw_images_dir }}/hive-nanoclaw-agent-{{ hive_nanoclaw_commit[:12] }}.tar
+        echo "tar=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
       args:
         executable: /bin/bash
       register: verify_nc_src
@@ -687,6 +690,8 @@
         that:
           - "'head=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
           - "'tag=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tar=root:root 644' in verify_nc_src.stdout"
+          - "'sum=1' in verify_nc_src.stdout"
         fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ verify_nc_src.stdout }}"
         success_msg: "NanoClaw source is {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}."
       when: hive_nanoclaw_tenants | length > 0
@@ -705,6 +710,9 @@
         echo "stamp=$(cat $d/$NC_STAMP 2>/dev/null || echo none)"
         echo "dist=$([ -s $d/dist/index.js ] && echo yes || echo no)"
         echo "image=$(docker image inspect -f x nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null || echo none)"
+        run=$(docker image inspect -f '{{.Id}}' nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null)
+        pre=$(docker image inspect -f '{{.Id}}' hive-nanoclaw-agent:$NC_C12 2>/dev/null)
+        echo "prefab=$([ -n "$run" ] && [ "$run" = "$pre" ] && echo same || echo differs)"
         echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
         echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
         echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
@@ -742,6 +750,7 @@
         NC_UNIT: "{{ hive_nanoclaw_unit }}"
         NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
         NC_NAME: "{{ item.name }}"
+        NC_C12: "{{ hive_nanoclaw_commit[:12] }}"
         AGENTS_NET: "{{ hive_inference_network_agents }}"
         DOWN_NET: "{{ hive_inference_network_down }}"
         ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
@@ -777,6 +786,7 @@
           - "'stamp=' ~ hive_nanoclaw_commit in o"
           - "'dist=yes' in o"
           - "'image=x' in o"
+          - "'prefab=same' in o"
           - "'unit_enabled=enabled' in o"
           - "'lockdown=1' in o"
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"

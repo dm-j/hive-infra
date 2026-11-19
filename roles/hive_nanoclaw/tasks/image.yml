@@ -1,0 +1,80 @@
+# The agent container image, prefab: built ONCE per pinned commit by hive-host in its own rootless Docker from the root-owned
+# source, smoke-tested, saved as a root-owned tarball with its checksum; every deployment loads it. Tenants never build images,
+# so they never need the network or a toolchain for it, and all of them run byte-identical bytes.
+- name: Image facts
+  ansible.builtin.set_fact:
+    hive_nc_c12: "{{ hive_nanoclaw_commit[:12] }}"
+    hive_nc_builder: "{{ hive_host_users | selectattr('name', 'equalto', hive_nanoclaw_image_builder) | first }}"
+
+- name: Prefab image names
+  ansible.builtin.set_fact:
+    hive_nc_tag: "hive-nanoclaw-agent:{{ hive_nc_c12 }}"
+    hive_nc_tar: "{{ hive_nanoclaw_images_dir }}/hive-nanoclaw-agent-{{ hive_nc_c12 }}.tar"
+
+- name: Directory for image tarballs (root-owned)
+  ansible.builtin.file:
+    path: "{{ hive_nanoclaw_images_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Is the tarball for this commit already built?
+  ansible.builtin.stat:
+    path: "{{ hive_nc_tar }}"
+  register: hive_nc_tar_stat
+
+- name: Build, smoke-test and save (only when the tarball is missing)
+  when: not hive_nc_tar_stat.stat.exists and not ansible_check_mode
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hive_nc_builder.uid }}"
+    DOCKER_HOST: "unix:///run/user/{{ hive_nc_builder.uid }}/docker.sock"
+    NANOCLAW_INSTALL_ID: prefab
+  become_user: "{{ hive_nanoclaw_image_builder }}"
+  block:
+    - name: The builder's rootless Docker is running
+      ansible.builtin.command: docker info --format ok
+      changed_when: false
+
+    # The build script is the project's own; it only reads the source tree (the context is container/ in the pinned checkout).
+    - name: Build the agent image (slow the first time)
+      ansible.builtin.command: ./container/build.sh
+      args:
+        chdir: "{{ hive_nanoclaw_root }}/{{ hive_nc_c12 }}/repo"
+
+    - name: Give it the pinned name
+      ansible.builtin.command: "docker tag nanoclaw-agent-v2-prefab:latest {{ hive_nc_tag }}"
+
+    - name: Smoke-test (the runtime starts; the agent runner and its tool dependencies are present)
+      ansible.builtin.command: "docker run --rm --entrypoint sh {{ hive_nc_tag }} -c 'bun --version && node --version && test -d /app/node_modules'"
+      changed_when: false
+
+    - name: A private place for the tarball while it is written
+      ansible.builtin.file:
+        path: "{{ hive_nc_builder.home }}/build"
+        state: directory
+        mode: "0700"
+
+    - name: Save the image
+      ansible.builtin.command: "docker save -o {{ hive_nc_builder.home }}/build/hive-nanoclaw-agent-{{ hive_nc_c12 }}.tar {{ hive_nc_tag }}"
+
+- name: Install the tarball (root-owned, world-readable so each deployment can load it)
+  ansible.builtin.copy:
+    src: "{{ hive_nc_builder.home }}/build/hive-nanoclaw-agent-{{ hive_nc_c12 }}.tar"
+    remote_src: true
+    dest: "{{ hive_nc_tar }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not hive_nc_tar_stat.stat.exists and not ansible_check_mode
+
+- name: Record its SHA-256 next to it
+  ansible.builtin.shell: "sha256sum {{ hive_nc_tar }} > {{ hive_nc_tar }}.sha256 && chmod 0644 {{ hive_nc_tar }}.sha256"
+  when: not hive_nc_tar_stat.stat.exists and not ansible_check_mode
+  changed_when: true
+
+- name: Remove the builder's temporary copy
+  ansible.builtin.file:
+    path: "{{ hive_nc_builder.home }}/build/hive-nanoclaw-agent-{{ hive_nc_c12 }}.tar"
+    state: absent
+  when: not ansible_check_mode

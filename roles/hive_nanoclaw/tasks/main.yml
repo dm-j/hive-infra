@@ -15,6 +15,10 @@
   ansible.builtin.include_tasks: src.yml
   when: hive_nanoclaw_tenants | length > 0
 
+- name: Prefab agent image (built once by the builder account, loaded by every deployment)
+  ansible.builtin.include_tasks: image.yml
+  when: hive_nanoclaw_tenants | length > 0
+
 - name: NanoClaw for each deployment that opted in
   ansible.builtin.include_tasks: tenant.yml
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"

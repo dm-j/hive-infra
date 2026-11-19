@@ -68,7 +68,7 @@
   ansible.builtin.set_fact:
     nc_build: "{{ (nc_stamp.content | default('') | b64decode | trim) != hive_nanoclaw_commit }}"
 
-- name: "{{ dep.name }} | build: dependencies (frozen lockfile), host code, agent image (slow; only when the pin moved)"
+- name: "{{ dep.name }} | build: dependencies (frozen lockfile) and host code (only when the pin moved)"
   when: nc_build and not ansible_check_mode
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
@@ -84,11 +84,6 @@
 
     - name: Build the host code
       ansible.builtin.command: corepack pnpm run build
-      args:
-        chdir: "{{ nc_dir }}"
-
-    - name: Build the agent container image in the account's Docker
-      ansible.builtin.command: ./container/build.sh
       args:
         chdir: "{{ nc_dir }}"
 
@@ -118,6 +113,37 @@
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
   when: not ansible_check_mode and hive_nanoclaw_commit not in (nc_marker.stdout | default(''))
+
+# The agent image is prefab (hive_nanoclaw image.yml): loaded from the root-owned tarball, never built here.
+- name: "{{ dep.name }} | the prefab image's id in this account's Docker, and the id behind the name NanoClaw runs"
+  ansible.builtin.shell: |
+    {% raw %}
+    echo "pre=$(docker image inspect -f '{{.Id}}' "$PRE" 2>/dev/null)"
+    echo "run=$(docker image inspect -f '{{.Id}}' "$RUN" 2>/dev/null)"
+    {% endraw %}
+  args:
+    executable: /bin/bash
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env | combine({'PRE': 'hive-nanoclaw-agent:' ~ hive_nanoclaw_commit[:12], 'RUN': nc_image}) }}"
+  register: nc_ids
+  changed_when: false
+  check_mode: false
+
+- name: "{{ dep.name }} | load the image from the root-owned tarball"
+  ansible.builtin.command: "docker load -i {{ hive_nanoclaw_images_dir }}/hive-nanoclaw-agent-{{ hive_nanoclaw_commit[:12] }}.tar"
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: "nc_ids.stdout is not search('pre=sha256:') and not ansible_check_mode"
+  register: nc_loaded
+  changed_when: true
+
+- name: "{{ dep.name }} | run the pinned image under the name NanoClaw uses"
+  ansible.builtin.shell: "docker tag hive-nanoclaw-agent:{{ hive_nanoclaw_commit[:12] }} {{ nc_image }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  register: nc_retag
+  when: not ansible_check_mode and (nc_loaded is changed or (nc_ids.stdout_lines[0] | regex_replace('^pre=', '')) != (nc_ids.stdout_lines[1] | regex_replace('^run=', '')))
+  changed_when: true
 
 # --- the agents' only route out: the forwarder on an internal network (see the compose template) ---------------------------
 - name: "{{ dep.name }} | forwarder directories"
@@ -247,4 +273,6 @@
     state: restarted
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
-  when: not ansible_check_mode and (nc_unit is changed or nc_build or nc_checkout is changed or hive_nanoclaw_commit not in (nc_marker.stdout | default('')))
+  when:
+    - not ansible_check_mode
+    - nc_unit is changed or nc_build or nc_checkout is changed or nc_retag is changed or hive_nanoclaw_commit not in (nc_marker.stdout | default(''))
