@@ -70,9 +70,12 @@ router drops for a few seconds). See `hive-vault-tools/docs/nanoclaw-integration
 
 ## 6. Smaller things
 
-* Create the private GitHub repo `hive-vault-tools` and push `main` and the tags (`v0.1.0`, `v0.2.0`); then the pin in
+* Create the private GitHub repo `hive-vault-tools` and push `main` and the tags (`v0.1.0` to `v0.3.0`); then the pin in
   `group_vars/all.yml` switches from the local path to the remote with a deploy key.
-* Decide whether NanoClaw (`hive` branch with shims, pushed) gets deployed next, after the projected-session work.
+* NanoClaw is deployed on nanotest (`hive-v0.1.1`, agents egress-locked on the inference network). The trial group
+  `trial-computation` (Pi, `role/cheap-worker`, projected on) answers through `~/nanoclaw` `pnpm run chat`. Next: a Lumen group
+  on `role/conversational-agent` and a real channel (channel tokens go through OneCLI), the hive-nanoclaw GitHub remote
+  (the pin is a local path today), and `debug_inference: true` on nanotest when you want to read the traffic.
 
 ## Decisions waiting for you (not urgent)
 
