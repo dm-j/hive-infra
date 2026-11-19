@@ -145,6 +145,19 @@
   when: not ansible_check_mode and (nc_loaded is changed or (nc_ids.stdout_lines[0] | regex_replace('^pre=', '')) != (nc_ids.stdout_lines[1] | regex_replace('^run=', '')))
   changed_when: true
 
+# --- agent templates (standing instructions): declared on the host, copied in, never edited by the agent ----------------------
+# The source holds personal content (personas), so it lives outside this repository (a private directory) and only its path
+# is declared. Empty = dormant. Stamping a group from a template is a deliberate `ncl groups create --template <ref>`.
+- name: "{{ dep.name }} | agent templates directory"
+  ansible.builtin.copy:
+    src: "{{ hive_nanoclaw_templates_src }}/"
+    dest: "{{ dep.home }}/{{ hive_nanoclaw_templates_dir_name }}/"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "u=rwX,g=,o="
+    directory_mode: "0700"
+  when: hive_nanoclaw_templates_src | length > 0
+
 # --- the agents' only route out: the forwarder on an internal network (see the compose template) ---------------------------
 - name: "{{ dep.name }} | forwarder directories"
   ansible.builtin.file:

@@ -54,6 +54,9 @@ hive_deployments:
     manager_paused: true
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
+    # DEBUG: capture full inference requests and replies (conversation content) to disk, at the Seeker and at NanoClaw.
+    # Off in production. Both ends follow this one declaration; verify asserts it.
+    debug_inference: true
     vault_path: /home/nanotest/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.

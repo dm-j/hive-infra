@@ -85,3 +85,14 @@ router drops for a few seconds). See `hive-vault-tools/docs/nanoclaw-integration
 ## Done
 
 * 16 November 2026: GitHub token widened; `hive-infra` pushed to the private repo `dm-j/hive-infra` (`origin/main`).
+
+## Lumen on nanotest (2026-11-18)
+
+* Group `lumen` (template `lumen` from `~/hive-private/nanoclaw-templates`, Pi, `role/conversational-agent`, projected on) is wired to
+  the CLI channel (`pnpm run chat` in `~/nanoclaw` as nanotest; `trial-computation` was un-wired from it, not deleted).
+* **Debug capture is ON** (`debug_inference: true` on nanotest, host_vars): full requests/replies are in
+  `~/nanoclaw/data/v2-sessions/<group>/<session>/debug/inference` and `~/vault-services/debug`. Turn it off (and apply) when done reading.
+* The persona was adapted from the old lumen-instance (what was left out and why: `hive-private/nanoclaw-templates/lumen/README.md`).
+* Open: the system prompt is ~29 KB because the generic runtime contract (Claude-oriented) rides along after the persona; slim it
+  for Pi once you have read a few real requests.
+
