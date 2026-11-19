@@ -1,0 +1,34 @@
+# Managed by hive-infra (hive_nanoclaw). Secrets are in ~/{{ hive_nanoclaw_dir_name }}/.env (operator-written), not here.
+[Unit]
+Description=NanoClaw ({{ dep.name }}), {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/{{ hive_nanoclaw_dir_name }}
+Environment=PATH={{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin
+Environment=DOCKER_HOST=unix://%t/docker.sock
+# A fixed install id, so image and container names do not depend on the checkout path.
+Environment=NANOCLAW_INSTALL_ID={{ dep.name }}
+# Gateway: the OneCLI of this deployment's inference stack (loopback-published dashboard/API port).
+Environment=NANOCLAW_GATEWAY_PROVIDER=onecli
+Environment=ONECLI_URL=http://127.0.0.1:{{ nc_stack.onecli_dashboard_port }}
+# Egress lockdown on the internal inference network: agents reach PrefixRouter and the gateway only, with no route out.
+Environment=NANOCLAW_EGRESS_LOCKDOWN=true
+Environment=NANOCLAW_EGRESS_NETWORK={{ hive_inference_network_down }}
+# Pi provider: inference goes to PrefixRouter (a hostname on that network).
+Environment=NANOCLAW_PI_BASE_URL=http://prefixrouter:{{ nc_stack.prefixrouter_port }}
+{% if nc_seeker %}
+Environment=HIVE_SEEKER_SOCKET=%h/{{ hive_vault_services_dir_name }}/api/seeker.sock
+{% endif %}
+{% if nc_debug %}
+# DEBUG CAPTURE ON: full inference requests and replies (conversation content) are written to disk. Not for production.
+Environment=NANOCLAW_DEBUG_INFERENCE=1
+{% endif %}
+ExecStart={{ hive_nanoclaw_node_bin }}/node dist/index.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

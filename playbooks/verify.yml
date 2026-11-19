@@ -662,3 +662,106 @@
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
       loop_control:
         label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw (pinned build, egress-locked agents)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The root-owned source is the release tag at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo
+        echo "head=$(git -c safe.directory=$r -C $r rev-parse HEAD 2>&1)"
+        echo "tag=$(git -c safe.directory=$r -C $r rev-parse '{{ hive_nanoclaw_version }}^{commit}' 2>&1)"
+      args:
+        executable: /bin/bash
+      register: verify_nc_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: The pin holds (hash and release tag agree)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tag=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+        fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ verify_nc_src.stdout }}"
+        success_msg: "NanoClaw source is {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}."
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: Probe each deployment's NanoClaw
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        d=$HOME/$NC_DIR
+        echo "unit_file=$([ -e $HOME/.config/systemd/user/$NC_UNIT ] && echo present || echo absent)"
+        echo "unit_enabled=$(systemctl --user is-enabled $NC_UNIT 2>&1 | head -1)"
+        echo "unit_active=$(systemctl --user is-active $NC_UNIT 2>&1 | head -1)"
+        echo "env=$(stat -c '%U %a' $d/.env 2>/dev/null || echo missing)"
+        echo "head=$(git -c safe.directory=$d -C $d rev-parse HEAD 2>/dev/null || echo none)"
+        echo "dirty=$(git -c safe.directory=$d -C $d status --porcelain --untracked-files=no 2>/dev/null | wc -l)"
+        echo "stamp=$(cat $d/$NC_STAMP 2>/dev/null || echo none)"
+        echo "dist=$([ -s $d/dist/index.js ] && echo yes || echo no)"
+        echo "image=$(docker image inspect -f x nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null || echo none)"
+        echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
+        nets=''
+        for c in $(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null); do
+          nets="$nets $(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c)"
+        done
+        echo "agentnets=$(echo $nets | xargs -n1 | sort -u | paste -sd,)"
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        NC_DIR: "{{ hive_nanoclaw_dir_name }}"
+        NC_UNIT: "{{ hive_nanoclaw_unit }}"
+        NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
+        NC_NAME: "{{ item.name }}"
+      become_user: "{{ item.name }}"
+      register: verify_nc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not opt in has no NanoClaw unit
+      ansible.builtin.assert:
+        that: "'unit_file=absent' in item.stdout_lines"
+        fail_msg: "{{ item.item.name }} is not opted in to NanoClaw but has a unit: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: no NanoClaw (not opted in)."
+        quiet: true
+      when: item.item.name not in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "NanoClaw is the pinned, built, locked-down build; running; any secrets file is private"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        have_env: "{{ 'env=' ~ item.item.name ~ ' 600' in o }}"
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in o"
+          - "'dirty=0' in o"
+          - "'stamp=' ~ hive_nanoclaw_commit in o"
+          - "'dist=yes' in o"
+          - "'image=x' in o"
+          - "'unit_enabled=enabled' in o"
+          - "'lockdown=1' in o"
+          - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
+          - "'unit_active=active' in o"
+          - "'env=missing' in o or have_env"
+          - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_down) in o"
+        fail_msg: "NanoClaw for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: NanoClaw at {{ hive_nanoclaw_commit[:12] }}, built, egress-locked, debug capture as declared."
+        quiet: true
+      when: item.item.name in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"

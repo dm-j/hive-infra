@@ -1,0 +1,17 @@
+# NanoClaw (the hive-nanoclaw fork) per deployment: `nanoclaw: true` in the deployment's host_vars entry. DORMANT otherwise.
+#
+# Shape (decided 2026-11-18):
+#   * ONE pinned source (tag + commit hash, both asserted) cloned root-owned into hive_nanoclaw_root.
+#   * Each opted-in deployment gets a working checkout at ~/nanoclaw, detached at the pinned commit. NanoClaw keeps its data
+#     (data/, groups/, store/, .env: all git-ignored) in its working directory, so the checkout is per account. A checkout
+#     with local changes to tracked files is refused, never reset.
+#   * Built in place: `pnpm install --frozen-lockfile`, `pnpm run build`, then the agent image in the account's rootless Docker.
+#     A stamp file records which commit was built, so nothing is rebuilt until the pin moves.
+#   * Runs as a systemd user unit of the account. Agent containers sit ONLY on the internal inference network (egress
+#     lockdown): they reach PrefixRouter and the OneCLI gateway and nothing else.
+#   * Secrets are never here. An optional ~/nanoclaw/.env (mode 0600, written by the operator: channel tokens, ONECLI_API_KEY for a
+#     gateway that needs one) is checked to be private but never read or written by this role.
+hive_nanoclaw_unit: nanoclaw.service
+hive_nanoclaw_dir_name: nanoclaw
+hive_nanoclaw_stamp_name: .hive-built
+hive_nanoclaw_node_bin: /opt/hive/node/current/bin

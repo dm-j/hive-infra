@@ -1,0 +1,23 @@
+- name: Opted-in deployments can run NanoClaw
+  ansible.builtin.assert:
+    that:
+      - item.rootless_docker | default(false)
+      - hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0
+    fail_msg: >-
+      {{ item.name }}: NanoClaw needs rootless_docker and the deployment's inference stack (hive_inference_stacks): agent
+      containers reach PrefixRouter and the OneCLI gateway on its internal network.
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Pinned source (root-owned), when any deployment needs it
+  ansible.builtin.include_tasks: src.yml
+  when: hive_nanoclaw_tenants | length > 0
+
+- name: NanoClaw for each deployment that opted in
+  ansible.builtin.include_tasks: tenant.yml
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

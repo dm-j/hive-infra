@@ -1,0 +1,34 @@
+- name: Directories (root-owned, world-readable code)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_nanoclaw_root }}"
+    - "{{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}"
+
+- name: Does the source directory exist yet? (it does not on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}"
+  register: hive_nc_src_dir
+
+- name: The NanoClaw fork, pinned to the release tag (root-owned)
+  ansible.builtin.git:
+    repo: "{{ hive_nanoclaw_repo }}"
+    dest: "{{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo"
+    version: "{{ hive_nanoclaw_version }}"
+    force: false
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "{{ hive_nanoclaw_repo }}/.git"
+  when: not ansible_check_mode or hive_nc_src_dir.stat.exists
+
+- name: The release tag still points at the pinned commit (a moved tag would silently change what runs)
+  ansible.builtin.command: "git -C {{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo rev-parse HEAD"
+  register: hive_nc_head
+  changed_when: false
+  failed_when: hive_nc_head.stdout != hive_nanoclaw_commit
+  when: not ansible_check_mode

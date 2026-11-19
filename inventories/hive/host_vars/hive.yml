@@ -52,6 +52,8 @@ hive_deployments:
     seeker: true
     manager: true
     manager_paused: true
+    # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
+    nanoclaw: true
     vault_path: /home/nanotest/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.

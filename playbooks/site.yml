@@ -45,6 +45,9 @@
     # Per-deployment vault services (search, seeker, manager): each dormant unless the deployment opts in.
     - role: hive_vault_services
       tags: [search, seeker, manager, vault-services]
+    # NanoClaw per deployment (pinned build, egress-locked agents): dormant unless the deployment sets `nanoclaw: true`.
+    - role: hive_nanoclaw
+      tags: [nanoclaw]
     # Encrypted OneCLI backups: dormant until hive_backup_age_recipients is set.
     - role: hive_backup
       tags: [backup]

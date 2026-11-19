@@ -1,0 +1,174 @@
+- name: "{{ dep.name }} | facts"
+  ansible.builtin.set_fact:
+    nc_dir: "{{ dep.home }}/{{ hive_nanoclaw_dir_name }}"
+    nc_src: "{{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo"
+    nc_unit_dir: "{{ dep.home }}/.config/systemd/user"
+    nc_stack: "{{ hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first }}"
+    nc_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
+    # One declaration switches debug capture on at both ends (the Seeker and NanoClaw).
+    nc_debug: "{{ dep.debug_inference | default(false) | bool }}"
+    nc_env:
+      XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+      DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
+      PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+      NANOCLAW_INSTALL_ID: "{{ dep.name }}"
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      CI: "1"
+
+- name: "{{ dep.name }} | git trusts the root-owned pinned source (read-only to this account)"
+  ansible.builtin.shell: |
+    set -e
+    for p in "{{ nc_src }}" "{{ nc_src }}/.git"; do
+      git config --global --get-all safe.directory | grep -qxF "$p" || { git config --global --add safe.directory "$p"; echo added; }
+    done
+  args:
+    executable: /bin/bash
+  become_user: "{{ dep.name }}"
+  register: nc_safe
+  changed_when: "'added' in nc_safe.stdout"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | working checkout, detached at the pinned commit (never reset: local changes make this fail)"
+  ansible.builtin.git:
+    repo: "{{ nc_src }}"
+    dest: "{{ nc_dir }}"
+    version: "{{ hive_nanoclaw_commit }}"
+    force: false
+    update: true
+  become_user: "{{ dep.name }}"
+  environment:
+    GIT_CONFIG_COUNT: "2"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "{{ nc_src }}/.git"
+    GIT_CONFIG_KEY_1: safe.directory
+    GIT_CONFIG_VALUE_1: "{{ nc_src }}"
+  register: nc_checkout
+  when: not ansible_check_mode or (nc_src is exists)
+
+- name: "{{ dep.name }} | the checkout is the pinned commit and its tracked files are unmodified"
+  ansible.builtin.shell: |
+    set -e
+    test "$(git -C {{ nc_dir }} rev-parse HEAD)" = "{{ hive_nanoclaw_commit }}"
+    test -z "$(git -C {{ nc_dir }} status --porcelain --untracked-files=no)"
+  args:
+    executable: /bin/bash
+  become_user: "{{ dep.name }}"
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | which commit was built here last"
+  ansible.builtin.slurp:
+    src: "{{ nc_dir }}/{{ hive_nanoclaw_stamp_name }}"
+  register: nc_stamp
+  failed_when: false
+
+- name: "{{ dep.name }} | does this commit still need building?"
+  ansible.builtin.set_fact:
+    nc_build: "{{ (nc_stamp.content | default('') | b64decode | trim) != hive_nanoclaw_commit }}"
+
+- name: "{{ dep.name }} | build: dependencies (frozen lockfile), host code, agent image (slow; only when the pin moved)"
+  when: nc_build and not ansible_check_mode
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  block:
+    - name: The account's rootless Docker is running
+      ansible.builtin.command: docker info --format ok
+      changed_when: false
+
+    - name: Install host dependencies from the lockfile
+      ansible.builtin.command: corepack pnpm install --frozen-lockfile
+      args:
+        chdir: "{{ nc_dir }}"
+
+    - name: Build the host code
+      ansible.builtin.command: corepack pnpm run build
+      args:
+        chdir: "{{ nc_dir }}"
+
+    - name: Build the agent container image in the account's Docker
+      ansible.builtin.command: ./container/build.sh
+      args:
+        chdir: "{{ nc_dir }}"
+
+    # shell, not copy: copy needs temp files shared with the unprivileged account, which pipelining avoids.
+    - name: Record what was built
+      ansible.builtin.shell: "echo {{ hive_nanoclaw_commit }} > {{ nc_dir }}/{{ hive_nanoclaw_stamp_name }}"
+
+# NanoClaw refuses to start when its code was changed outside a "sanctioned upgrade path" (docs/upgrade-recovery.md). This role
+# IS the upgrade path here: the pin is declared, the build verified above. Per that document a deploy script stamps the marker
+# once the build succeeded; it is stamped only when the recorded commit differs from the pin.
+- name: "{{ dep.name }} | what the upgrade marker records"
+  ansible.builtin.command: corepack pnpm exec tsx scripts/upgrade-state.ts get
+  args:
+    chdir: "{{ nc_dir }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  register: nc_marker
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | stamp the upgrade marker (this build, deployed by hive-infra)"
+  ansible.builtin.command: corepack pnpm exec tsx scripts/upgrade-state.ts set "" hive-infra
+  args:
+    chdir: "{{ nc_dir }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: not ansible_check_mode and hive_nanoclaw_commit not in (nc_marker.stdout | default(''))
+
+- name: "{{ dep.name }} | user systemd directory"
+  ansible.builtin.file:
+    path: "{{ nc_unit_dir }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0755"
+
+- name: "{{ dep.name }} | service unit"
+  ansible.builtin.template:
+    src: nanoclaw.service.j2
+    dest: "{{ nc_unit_dir }}/{{ hive_nanoclaw_unit }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: nc_unit
+
+- name: "{{ dep.name }} | reload the user systemd after a unit change"
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: nc_unit is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | optional operator-written secrets file (contents never read here)"
+  ansible.builtin.stat:
+    path: "{{ nc_dir }}/.env"
+  register: nc_envfile
+
+- name: "{{ dep.name }} | the secrets file is private to the account"
+  ansible.builtin.assert:
+    that: nc_envfile.stat.mode in ['0600', '0400'] and nc_envfile.stat.pw_name == dep.name
+    fail_msg: "{{ nc_dir }}/.env must be owned by {{ dep.name }} with mode 0600."
+    quiet: true
+  when: nc_envfile.stat.exists
+
+- name: "{{ dep.name }} | enabled and running"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_nanoclaw_unit }}"
+    scope: user
+    enabled: true
+    state: started
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | restart to run the new build or unit (only when something changed and it is running)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_nanoclaw_unit }}"
+    scope: user
+    state: restarted
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: not ansible_check_mode and (nc_unit is changed or nc_build or nc_checkout is changed or hive_nanoclaw_commit not in (nc_marker.stdout | default('')))
