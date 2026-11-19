@@ -11,7 +11,4 @@
 #     lockdown): they reach PrefixRouter and the OneCLI gateway and nothing else.
 #   * Secrets are never here. An optional ~/nanoclaw/.env (mode 0600, written by the operator: channel tokens, ONECLI_API_KEY for a
 #     gateway that needs one) is checked to be private but never read or written by this role.
-hive_nanoclaw_unit: nanoclaw.service
-hive_nanoclaw_dir_name: nanoclaw
-hive_nanoclaw_stamp_name: .hive-built
-hive_nanoclaw_node_bin: /opt/hive/node/current/bin
+# Names shared with verification (hive_nanoclaw_unit, _dir_name, _stamp_name, _node_bin) are in group_vars/all.yml.
