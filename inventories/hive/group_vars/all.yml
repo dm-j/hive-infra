@@ -206,8 +206,8 @@ hive_embed_cpu_quota: 600%
 # DORMANT: a deployment opts in with `console: {port: N}` in host_vars; the page never starts until the operator has created its login
 # (scripts/hive console-login). Pinned by tag AND commit like everything else. Design: docs/management-page.md.
 hive_console_repo: /home/david/hive-console-dev
-hive_console_version: v0.1.0
-hive_console_commit: 81c6e5072e81cf3ed6f5a4998eca14aae6b00f4e
+hive_console_version: v0.1.1
+hive_console_commit: 977ad8401fc16c3746df3ef0de43571a394ec00c
 hive_console_root: /opt/hive/console
 hive_console_dir_name: console
 hive_console_unit: hive-console.service

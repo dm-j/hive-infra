@@ -25,6 +25,8 @@
 #   scripts/hive console-login <deployment> [user]
 #                          create or replace the management console's login (password asked twice,
 #                          never on a command line; prints the TOTP secret once; needs sudo)
+#   scripts/hive console-totp <deployment>
+#                          test a 6-digit code from your authenticator against the stored secret (stores nothing)
 #   scripts/hive console-audit <deployment> [n]
 #                          verify the console's audit chain and show its last n entries
 #
@@ -299,6 +301,21 @@ print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], "
     printf %s "$p1" > "$pwtmp"; unset p1 p2
     as_root bash -c 'exec runuser -u "$1" -- "$2" "$3" init-login "$4" "$5" < "$6"' _ "$dep" "$node" "$cc" "$home/console/credentials.json" "$cuser" "$pwtmp"
     echo "Now apply (scripts/hive apply --tags console) to start the page, then tunnel: ssh -L <port>:127.0.0.1:<port> <host>"
+    ;;
+
+  console-totp)
+    dep=${1:?usage: scripts/hive console-totp <deployment>}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    [[ -t 0 ]] || { echo "console-totp needs an interactive terminal" >&2; exit 1; }
+    need_sudo
+    cc=$(ansible-inventory --host hive | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["hive_console_root"]+"/"+v["hive_console_commit"][:12]+"/repo/src/cli.mjs")')
+    node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    home=$(ansible-inventory --host hive | python3 -c 'import json,sys; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==sys.argv[1]][0]; print(d["home"])' "$dep")
+    read -r -p "Current 6-digit code from your authenticator: " code
+    pwtmp=$(umask 077; mktemp "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hive-console.XXXXXX")
+    trap 'rm -f "$pwtmp"' EXIT
+    printf %s "$code" > "$pwtmp"
+    as_root bash -c 'exec runuser -u "$1" -- "$2" "$3" check-totp "$4" < "$5"' _ "$dep" "$node" "$cc" "$home/console/credentials.json" "$pwtmp"
     ;;
 
   console-audit)
