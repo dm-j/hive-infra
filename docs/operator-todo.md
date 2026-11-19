@@ -33,7 +33,9 @@ next thing that makes her memory real (item B1).
 ### Next builds, in order of value
 Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) and read `docs/nanoclaw-release-process.md` first.
 
-* **B1. Make the transcripts recallable (Lumen's long-term memory).** (a) the manager seals each day's transcript after
+* **B1. Make the transcripts recallable (Lumen's long-term memory).** Design and the four decisions waiting for you are in
+  `hive-vault-dev/docs/digest-pipeline.md` (roles map for the numbered folders, nightly ladder day/week/month/season/year, blind links, entity scan).
+  (a) the manager seals each day's transcript after
   UTC midnight plus a grace period; (b) a daily digest job (cheap model, deterministic prompt, cites transcript blocks) writes
   `Journal/Digests/Daily`; (c) the Seeker cites digests; (d) mark briefings as derived content before they are ever recorded
   (`vault-conventions-v0.md` 13b requirement 2) so memory cannot feed on itself. The manager is still PAUSED
