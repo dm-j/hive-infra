@@ -1,0 +1,34 @@
+- name: Console source directory (root-owned, world-readable)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_console_root }}"
+    - "{{ hive_console_root }}/{{ hive_console_commit[:12] }}"
+
+- name: Does the pinned directory exist yet? (not on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_console_root }}/{{ hive_console_commit[:12] }}"
+  register: hive_console_dir
+
+- name: The console source, pinned to the release tag (root-owned)
+  ansible.builtin.git:
+    repo: "{{ hive_console_repo }}"
+    dest: "{{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo"
+    version: "{{ hive_console_version }}"
+    force: false
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "{{ hive_console_repo }}/.git"
+  when: not ansible_check_mode or hive_console_dir.stat.exists
+
+- name: The tag still points at the pinned commit (a moved tag would silently change what runs)
+  ansible.builtin.command: "git -C {{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo rev-parse HEAD"
+  register: hive_console_head
+  changed_when: false
+  failed_when: hive_console_head.stdout != hive_console_commit
+  when: not ansible_check_mode

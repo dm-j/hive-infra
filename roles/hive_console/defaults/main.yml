@@ -1,0 +1,12 @@
+# Management console (repo hive-console): a web page over a deployment's NanoClaw `ncl` socket. DORMANT unless the deployment
+# declares `console:` in host_vars. Pinned values (repo, version, commit, root, unit name) are in group_vars/all.yml because the
+# verification reads them too.
+#
+#   console:
+#     port: 8480                       # loopback port; reached over an SSH tunnel (docs/management-page.md)
+#     allowed_hosts: ["127.0.0.1:8480", "localhost:8480"]   # optional; the Host headers the page answers to
+#
+# It runs as a sandboxed host process under the deployment's own account, not in a container: NanoClaw recreates data/ncl.sock on
+# every start, so a bind-mounted socket would go stale, and mounting the directory would expose the database. The login record is
+# created by the operator (scripts/hive console-login), never by Ansible; until it exists the unit is installed but not started.
+hive_deployments: []

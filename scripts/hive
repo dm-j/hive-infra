@@ -22,6 +22,12 @@
 #                          set the Syncthing admin password (stores only a
 #                          bcrypt hash in the private vars file; no sudo)
 #
+#   scripts/hive console-login <deployment> [user]
+#                          create or replace the management console's login (password asked twice,
+#                          never on a command line; prints the TOTP secret once; needs sudo)
+#   scripts/hive console-audit <deployment> [n]
+#                          verify the console's audit chain and show its last n entries
+#
 # Extra arguments after the command are passed to ansible-playbook
 # (e.g. `scripts/hive dryrun --tags docker`).
 #
@@ -272,6 +278,37 @@ print("Folder %r, device %s, %s: %s" % (r["folder"], r["device"], r["action"], "
       [[ $ans == pair ]] || { echo "aborted"; exit 1; }
     fi
     run_peer false >/dev/null && echo "Done."
+    ;;
+
+  console-login)
+    dep=${1:?usage: scripts/hive console-login <deployment> [user]}; cuser=${2:-admin}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    [[ $cuser =~ ^[A-Za-z0-9._-]{1,40}$ ]] || { echo "user name: letters, digits . _ - only" >&2; exit 1; }
+    need_sudo
+    read -r -s -p "Console password for $dep (at least 14 characters): " p1; echo
+    read -r -s -p "Repeat: " p2; echo
+    [[ $p1 == "$p2" ]] || { echo "passwords differ" >&2; exit 1; }
+    (( ${#p1} >= 14 )) || { echo "use at least 14 characters" >&2; exit 1; }
+    cc=$(ansible-inventory --host hive | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["hive_console_root"]+"/"+v["hive_console_commit"][:12]+"/repo/src/cli.mjs")')
+    node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    home=$(ansible-inventory --host hive | python3 -c 'import json,sys; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==sys.argv[1]][0]; print(d["home"])' "$dep")
+    # The password goes through a 0600 file read by root's shell (a redirect), never argv or the environment.
+    pwtmp=$(umask 077; mktemp "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hive-console.XXXXXX")
+    trap 'rm -f "$pwtmp"' EXIT
+    printf %s "$p1" > "$pwtmp"; unset p1 p2
+    as_root bash -c 'exec runuser -u "$1" -- "$2" "$3" init-login "$4" "$5" < "$6"' _ "$dep" "$node" "$cc" "$home/console/credentials.json" "$cuser" "$pwtmp"
+    echo "Now apply (scripts/hive apply --tags console) to start the page, then tunnel: ssh -L <port>:127.0.0.1:<port> <host>"
+    ;;
+
+  console-audit)
+    dep=${1:?usage: scripts/hive console-audit <deployment> [n]}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    need_sudo
+    cc=$(ansible-inventory --host hive | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["hive_console_root"]+"/"+v["hive_console_commit"][:12]+"/repo/src/cli.mjs")')
+    node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    home=$(ansible-inventory --host hive | python3 -c 'import json,sys; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==sys.argv[1]][0]; print(d["home"])' "$dep")
+    as_root runuser -u "$dep" -- "$node" "$cc" audit-verify "$home/console/audit.log" || true
+    as_root runuser -u "$dep" -- "$node" "$cc" audit-tail "$home/console/audit.log" "${2:-20}"
     ;;
 
   syncthing-password)

@@ -1,4 +1,13 @@
-# Management page (design, 2026-11-19; nothing here is built)
+# Management page (design 2026-11-19; build step 1 prepared, not applied)
+
+Status: `hive-console` v0.1.0 (repo `~/hive-console-dev`, local only) and the dormant role `roles/hive_console` exist. Nothing is deployed:
+no deployment declares `console:` yet. Steps 2 to 5 below are not built, and an independent security review is due before the first real use.
+
+**Decided while building step 1:** it runs as a sandboxed host process (systemd user unit, loopback only) under the deployment's account, not in a
+container. NanoClaw recreates `data/ncl.sock` on every start, so a bind-mounted socket goes stale, and mounting `data/` would expose the
+database. The unit's sandbox (read-only home except `~/console`, no new privileges, syscall filter, memory cap) was tested under an
+unprivileged user manager. To switch it on for a deployment: declare `console: {port: N}` in host_vars, run `scripts/hive console-login <dep>`,
+dry run, then apply with `--tags console`. The unit is installed but never started until the login record exists.
 
 A per-deployment web page, behind a login, where the person who runs an agent instance can look at and change how it behaves: which MCP
 shims and skills are on, the projected-session settings (literal tail length and so on), the base prompt. Security first: this page can

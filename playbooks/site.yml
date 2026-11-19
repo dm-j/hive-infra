@@ -48,6 +48,9 @@
     # NanoClaw per deployment (pinned build, egress-locked agents): dormant unless the deployment sets `nanoclaw: true`.
     - role: hive_nanoclaw
       tags: [nanoclaw]
+    # Management console per deployment (pinned source, sandboxed user unit, loopback only): dormant unless the deployment declares `console:`.
+    - role: hive_console
+      tags: [console]
     # Encrypted OneCLI backups: dormant until hive_backup_age_recipients is set.
     - role: hive_backup
       tags: [backup]

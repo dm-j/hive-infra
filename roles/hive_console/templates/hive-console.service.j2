@@ -1,0 +1,31 @@
+# Managed by hive-infra (hive_console). Management page for {{ dep.name }}: loopback only, login required.
+[Unit]
+Description=Hive management console ({{ dep.name }})
+After=default.target
+
+[Service]
+Type=simple
+Environment=HIVE_CONSOLE_CONFIG=%h/{{ hive_console_dir_name }}/config.json
+ExecStart={{ hive_nanoclaw_node_bin }}/node {{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo/src/main.mjs
+Restart=on-failure
+RestartSec=5
+# Sandbox. It runs as the deployment's own account (the ncl socket is 0600 to that account), so these limit what a flaw could reach.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/{{ hive_console_dir_name }}
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=default.target

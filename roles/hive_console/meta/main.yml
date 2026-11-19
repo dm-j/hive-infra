@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: "Per-deployment management console: a login-protected page over the NanoClaw ncl socket, loopback only, dormant unless declared"
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

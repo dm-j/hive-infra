@@ -869,3 +869,101 @@
       loop: "{{ verify_nc.results }}"
       loop_control:
         label: "{{ item.item.name }}"
+
+- name: Verify the management console (dormant unless a deployment declares it)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The console source is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        echo "owner=$(stat -c '%U' $r 2>/dev/null || echo missing)"
+      args:
+        executable: /bin/bash
+      register: verify_console_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_console_tenants | length > 0
+
+    - name: The checkout matches the pin (hash), the release label (tag) and is root-owned
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_console_commit in verify_console_src.stdout"
+          - "'tag=' ~ hive_console_version in verify_console_src.stdout"
+          - "'owner=root' in verify_console_src.stdout"
+        fail_msg: "Console checkout does not match {{ hive_console_version }} / {{ hive_console_commit }}: {{ verify_console_src.stdout }}"
+        success_msg: "Console source is {{ hive_console_version }} at {{ hive_console_commit[:12] }}, root-owned."
+      when: hive_console_tenants | length > 0
+
+    - name: Probe each deployment's console (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_console_dir_name }}
+        export XDG_RUNTIME_DIR=/run/user/{{ item.uid }}
+        u=$(runuser -u {{ item.name }} -- systemctl --user is-active {{ hive_console_unit }} 2>/dev/null | head -1)
+        echo "unit=${u:-none}"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "creds=$(stat -c '%U %a' $d/credentials.json 2>/dev/null || echo missing)"
+        echo "config=$(stat -c '%U %a' $d/config.json 2>/dev/null || echo missing)"
+        {% if item.console is defined %}
+        p={{ item.console.port | default(0) | int }}
+        echo "listen=$(ss -Hltn "sport = :$p" | awk '{print $4}' | sort | paste -sd,)"
+        if [ "$u" = active ]; then
+          echo "anon.groups=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/api/groups -H "Host: 127.0.0.1:$p")"
+          echo "badhost=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/ -H 'Host: evil.example')"
+          echo "csp=$(curl -sI --max-time 5 http://127.0.0.1:$p/ -H "Host: 127.0.0.1:$p" | grep -ci '^content-security-policy:.*default-src .none')"
+          cli={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo/src/cli.mjs
+          echo "audit=$(runuser -u {{ item.name }} -- {{ hive_nanoclaw_node_bin }}/node $cli audit-verify $d/audit.log 2>&1 | head -1)"
+        fi
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_console
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not declare the console runs none
+      ansible.builtin.assert:
+        that:
+          - "'unit=active' not in item.stdout"
+        fail_msg: "{{ item.item.name }}: a console is running but not declared: {{ item.stdout }}"
+        success_msg: "{{ item.item.name }}: no console declared, none running."
+        quiet: true
+      when: item.item.name not in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: A declared console is private, loopback-only, refuses anonymous and foreign-host requests, and has an intact audit chain
+      vars:
+        o: "{{ item.stdout_lines }}"
+        cport: "{{ item.item.console.port | default(0) | int }}"
+        running: "{{ ('unit=active' in o) | ternary('yes', 'no') }}"
+      ansible.builtin.assert:
+        that:
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+          - "'creds=missing' in o or ('creds=' ~ item.item.name ~ ' 600') in o"
+          - "'config=missing' in o or ('config=' ~ item.item.name ~ ' 600') in o"
+          - "running == 'no' or 'creds=missing' not in o"
+          - "running == 'no' or ('listen=127.0.0.1:' ~ cport) in o"
+          - "running == 'no' or 'anon.groups=401' in o"
+          - "running == 'no' or 'badhost=421' in o"
+          - "running == 'no' or 'csp=1' in o"
+          - "running == 'no' or (o | select('match', '^audit=.*\"ok\":true') | list | length == 1)"
+        fail_msg: "{{ item.item.name }}: the console deviates from its declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: console {{ ('running on 127.0.0.1:' ~ cport ~ ', login required, audit chain intact')
+          if running == 'yes' else 'installed, waiting for its login record (not running)' }}.
+        quiet: true
+      when: item.item.name in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"

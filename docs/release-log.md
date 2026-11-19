@@ -22,3 +22,7 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 2026-11-19 | host setting | `hive_embed_cpu_quota: 600%` for the shared embedding worker (was 300%), operator-approved overnight use for the first bulk index; lower it when the index is built | n/a | worker at about 360% CPU, 5 s per real chunk
 
 2026-11-19 | v0.6.3 (a19c46e8b112) | Vault tools: roles map (`vault-map.json`, read-only in every service, `VAULT_MAP`), per-conversation transcripts (`<day>/<writer>/<conversation>.md`; recorded only if declared, DMs found in NanoClaw declared automatically), message subjects on headers when present, text and file-name hygiene (`src/hygiene.mjs`, `src/lint.mjs`), `read_wiki_path` (any path form, ids at any depth, line ranges, start and end lines). v0.6.0 to v0.6.2 were intermediate and never deployed | PASS (map hash and read-only mounts, transcript isolation, search ignores the mapped transcripts folder) | transcripts re-recorded in the new layout, block for block identical to the old day files (10 + 2 of 12); 3387 chunks embedded at verify time
+
+## Management console (`hive-console`, local repo)
+
+2026-11-19 | v0.1.0 (81c6e5072e81) | Console core (login with scrypt and TOTP, sessions, CSRF, audit chain, allowlisted read-only ncl client); role `hive_console`, verify section, `scripts/hive console-login` / `console-audit` prepared | lint PASS | NOT APPLIED: no deployment declares `console:`

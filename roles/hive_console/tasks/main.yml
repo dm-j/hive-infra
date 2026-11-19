@@ -1,0 +1,33 @@
+- name: Opted-in deployments can run the console
+  ansible.builtin.assert:
+    that:
+      - item.nanoclaw | default(false)
+      - item.console.port is defined
+      - (item.console.port | int) > 1023 and (item.console.port | int) < 65536
+      - (item.console.port | int) not in (hive_console_other_ports | map('int') | list)
+      - (item.console.allowed_hosts | default([])) | map('regex_search', '^[A-Za-z0-9.-]+:[0-9]+$') | select('none') | list | length == 0
+    fail_msg: >-
+      {{ item.name }}: `console` needs `nanoclaw: true` (it talks to NanoClaw's ncl socket), a `port` between 1024 and 65535 that no other
+      guarded loopback service uses, and `allowed_hosts` (if given) written as host:port.
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_console_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Pinned source (root-owned), only when a deployment needs it
+  ansible.builtin.include_tasks: src.yml
+  when: hive_console_tenants | length > 0
+
+- name: Console for each deployment that opted in
+  ansible.builtin.include_tasks: tenant.yml
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_console_tenants) | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"
+
+- name: Deployments that did not opt in run no console (stopped and disabled if one was running; its state and audit log are kept)
+  ansible.builtin.include_tasks: cleanup.yml
+  loop: "{{ hive_deployments | rejectattr('name', 'in', hive_console_tenants) | selectattr('rootless_docker', 'defined') | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

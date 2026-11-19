@@ -1,0 +1,19 @@
+- name: "{{ dep.name }} | stop and disable a leftover console unit (absent is fine)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_console_unit }}"
+    scope: user
+    state: stopped
+    enabled: false
+  become_user: "{{ dep.name }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+  failed_when: false
+  when: dep.rootless_docker | default(false) and not ansible_check_mode
+
+- name: "{{ dep.name }} | remove the generated unit and config (the login record and the audit log are kept)"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ dep.home }}/.config/systemd/user/{{ hive_console_unit }}"
+    - "{{ dep.home }}/{{ hive_console_dir_name }}/config.json"

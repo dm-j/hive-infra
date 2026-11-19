@@ -15,6 +15,9 @@ hive_loopback_guard_derived: >-
     {%- set _ = out.append({'name': 'onecli-dashboard-' ~ s.account, 'port': s.onecli_dashboard_port | int, 'users': [s.account]}) -%}
     {%- set _ = out.append({'name': 'onecli-gateway-' ~ s.account, 'port': s.onecli_gateway_port | int, 'users': [s.account]}) -%}
   {%- endfor -%}
+  {%- for d in hive_deployments if d.console is defined and d.console.port is defined -%}
+    {%- set _ = out.append({'name': 'console-' ~ d.name, 'port': d.console.port | int, 'users': [d.name]}) -%}
+  {%- endfor -%}
   {{ out | to_json }}
 
 hive_loopback_guard_rules: >-

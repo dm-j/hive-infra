@@ -205,4 +205,4 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
 * The persona was adapted from the old lumen-instance (what was left out and why: `hive-private/nanoclaw-templates/lumen/README.md`).
 * Open: the system prompt is ~29 KB because the generic runtime contract (Claude-oriented) rides along after the persona; slim it
   for Pi once you have read a few real requests.
-
+* Management console: to switch it on for nanotest, add `console: {port: 8480}` to its host_vars entry, run `scripts/hive console-login nanotest`, dry run, then `scripts/hive apply --tags console`. Not before the independent security review of `hive-console`.

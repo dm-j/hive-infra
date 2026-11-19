@@ -1,0 +1,80 @@
+- name: "{{ dep.name }} | console paths"
+  ansible.builtin.set_fact:
+    hc_dir: "{{ dep.home }}/{{ hive_console_dir_name }}"
+    hc_unit_dir: "{{ dep.home }}/.config/systemd/user"
+    hc_port: "{{ dep.console.port | int }}"
+    hc_env:
+      XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+
+- name: "{{ dep.name }} | state directory (private: the login record, the audit log and the config live here)"
+  ansible.builtin.file:
+    path: "{{ hc_dir }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+
+- name: "{{ dep.name }} | console config (no secrets; the login record is a separate file the operator creates)"
+  ansible.builtin.copy:
+    content: "{{ hc_config | to_nice_json }}\n"
+    dest: "{{ hc_dir }}/config.json"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+  vars:
+    hc_config:
+      bind: 127.0.0.1
+      port: "{{ hc_port | int }}"
+      socketPath: "{{ dep.home }}/{{ hive_nanoclaw_dir_name }}/data/ncl.sock"
+      credentialsFile: "{{ hc_dir }}/credentials.json"
+      auditFile: "{{ hc_dir }}/audit.log"
+      allowedHosts: "{{ dep.console.allowed_hosts | default(['127.0.0.1:%s' % hc_port, 'localhost:%s' % hc_port]) }}"
+  register: hc_cfg
+
+- name: "{{ dep.name }} | user service unit"
+  ansible.builtin.template:
+    src: hive-console.service.j2
+    dest: "{{ hc_unit_dir }}/{{ hive_console_unit }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: hc_unit
+
+- name: "{{ dep.name }} | reload the user systemd after a unit change"
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  become_user: "{{ dep.name }}"
+  environment: "{{ hc_env }}"
+  when: hc_unit is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | has the operator created the login yet?"
+  ansible.builtin.stat:
+    path: "{{ hc_dir }}/credentials.json"
+  register: hc_creds
+
+- name: "PENDING ({{ dep.name }}): the console is installed but not started"
+  ansible.builtin.debug:
+    msg: >-
+      {{ dep.name }}: no login record yet. Create it with `scripts/hive console-login {{ dep.name }}` (password on stdin, then enrol the
+      TOTP secret it prints once), then apply again. The page is never started without a login.
+  when: not hc_creds.stat.exists and not ansible_check_mode
+
+- name: "{{ dep.name }} | console enabled and running (only with a login record)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_console_unit }}"
+    scope: user
+    enabled: true
+    state: started
+  become_user: "{{ dep.name }}"
+  environment: "{{ hc_env }}"
+  when: hc_creds.stat.exists and not ansible_check_mode
+
+- name: "{{ dep.name }} | restart after a config or unit change (drops the page's sessions, nothing else)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_console_unit }}"
+    scope: user
+    state: restarted
+  become_user: "{{ dep.name }}"
+  environment: "{{ hc_env }}"
+  when: hc_creds.stat.exists and (hc_cfg is changed or hc_unit is changed) and not ansible_check_mode

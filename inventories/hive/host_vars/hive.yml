@@ -69,6 +69,10 @@ hive_deployments:
       CLI: DMJ
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
+    # Management console (docs/management-page.md): loopback only, login + TOTP, reached over an SSH tunnel. Installed on apply; started
+    # only once the login exists (scripts/hive console-login nanotest). Declared 2026-11-19 with the operator's go-ahead.
+    console:
+      port: 8480
     # DEBUG: capture full inference requests and replies (conversation content) to disk, at the Seeker and at NanoClaw.
     # Off in production. Both ends follow this one declaration; verify asserts it.
     debug_inference: true
