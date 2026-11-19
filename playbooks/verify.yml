@@ -713,6 +713,14 @@
           nets="$nets $(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c)"
         done
         echo "agentnets=$(echo $nets | xargs -n1 | sort -u | paste -sd,)"
+        echo "agentsnet.internal=$(docker network inspect -f '{{.Internal}}' $AGENTS_NET 2>/dev/null || echo none)"
+        echo "agentsnet.members=$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' $AGENTS_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-$NC_NAME-" | sort | paste -sd,)"
+        echo "onecli.nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' onecli 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        echo "downnet.members=$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' $DOWN_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-" | sort | paste -sd,)"
+        # What an agent can reach, probed from a throwaway container on the agents network (agent image, nothing mounted).
+        probe="const t=async(u)=>{try{const r=await fetch(u,{signal:AbortSignal.timeout(6000)});return r.status}catch(e){return e.cause&&e.cause.code||'err'}};"
+        probe="$probe (async()=>{console.log('router='+await t('http://$ROUTER_ALIAS:$ROUTER_PORT/'));console.log('admin_by_name='+await t('http://onecli:10254/v1/secrets'));console.log('admin_by_gateway='+await t('http://host.docker.internal:10254/v1/secrets'));console.log('internet='+await t('http://example.com/'))})()"
+        docker run --rm --network $AGENTS_NET --entrypoint node nanoclaw-agent-v2-$NC_NAME:latest -e "$probe" 2>/dev/null | sed 's/^/probe./' || true
         {% endraw %}
       args:
         executable: /bin/bash
@@ -721,6 +729,10 @@
         NC_UNIT: "{{ hive_nanoclaw_unit }}"
         NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
         NC_NAME: "{{ item.name }}"
+        AGENTS_NET: "{{ hive_inference_network_agents }}"
+        DOWN_NET: "{{ hive_inference_network_down }}"
+        ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
+        ROUTER_PORT: "{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | first | default({})).prefixrouter_port | default(8787) }}"
       become_user: "{{ item.name }}"
       register: verify_nc
       changed_when: false
@@ -757,7 +769,15 @@
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"
-          - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_down) in o"
+          - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_agents) in o"
+          - "'agentsnet.internal=true' in o"
+          - "'agentsnet.members=agent-gateway' in o"
+          - "'onecli.nets=onecli_onecli,router_up' in o"
+          - "(o | select('match', '^downnet.members=') | first) is not search('onecli')"
+          - "'probe.router=200' in o"
+          - "'probe.admin_by_name=EAI_AGAIN' in o"
+          - "'probe.admin_by_gateway=ECONNREFUSED' in o"
+          - "'probe.internet=EAI_AGAIN' in o"
         fail_msg: "NanoClaw for {{ item.item.name }} deviates from the declared state: {{ o }}"
         success_msg: "{{ item.item.name }}: NanoClaw at {{ hive_nanoclaw_commit[:12] }}, built, egress-locked, debug capture as declared."
         quiet: true

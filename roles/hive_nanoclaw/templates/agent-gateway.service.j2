@@ -1,0 +1,18 @@
+# Managed by hive-infra (hive_nanoclaw).
+[Unit]
+Description=Agent gateway forwarder (the agents' only route; Docker Compose project {{ hive_nanoclaw_gateway_project }})
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+Environment=DOCKER_HOST=unix://%t/docker.sock
+WorkingDirectory=%h/{{ hive_nanoclaw_gateway_dir_name }}
+ExecStart=/usr/bin/docker compose -p {{ hive_nanoclaw_gateway_project }} -f %h/{{ hive_nanoclaw_gateway_dir_name }}/docker-compose.yml up -d --wait --remove-orphans
+ExecReload=/usr/bin/docker compose -p {{ hive_nanoclaw_gateway_project }} -f %h/{{ hive_nanoclaw_gateway_dir_name }}/docker-compose.yml up -d --wait --remove-orphans
+ExecStop=/usr/bin/docker compose -p {{ hive_nanoclaw_gateway_project }} -f %h/{{ hive_nanoclaw_gateway_dir_name }}/docker-compose.yml stop
+
+[Install]
+WantedBy=default.target

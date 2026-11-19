@@ -1,0 +1,48 @@
+# Managed by hive-infra (hive_nanoclaw). No secrets.
+#
+# The agents' only way out. Agent containers sit on {{ hive_inference_network_agents }} (internal: no route to anywhere) together
+# with this forwarder, which answers as `host.docker.internal` (the gateway's proxy port) and as `{{ hive_nanoclaw_router_alias }}` (the router; NOT `prefixrouter`, which the forwarder itself must resolve to the real router),
+# and forwards exactly those two ports on the inference network. Nothing else is reachable from an agent: not the gateway's
+# admin API, not the Seeker, not the manager.
+name: {{ hive_nanoclaw_gateway_project }}
+
+services:
+  agent-gateway:
+    image: {{ nc_image }}
+    container_name: agent-gateway
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    entrypoint: ["node", "/forward/tcp-forward.js"]
+    environment:
+      FORWARDS: "{{ hive_prefixrouter_onecli_internal_gateway_port }}={{ hive_prefixrouter_onecli_host }}:{{ hive_prefixrouter_onecli_internal_gateway_port }},{{ nc_stack.prefixrouter_port }}=prefixrouter:{{ nc_stack.prefixrouter_port }}"
+    volumes:
+      - ./forward:/forward:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect({{ hive_prefixrouter_onecli_internal_gateway_port }},'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
+    networks:
+      {{ hive_inference_network_agents }}:
+        aliases:
+          - host.docker.internal
+          - {{ hive_nanoclaw_router_alias }}
+      {{ hive_inference_network_up }}: {}
+
+networks:
+  {{ hive_inference_network_agents }}:
+    name: {{ hive_inference_network_agents }}
+    driver: bridge
+    internal: true
+  # Created by the OneCLI project: the gateway and the router are both on it.
+  {{ hive_inference_network_up }}:
+    external: true

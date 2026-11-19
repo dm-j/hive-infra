@@ -3,6 +3,8 @@
     nc_dir: "{{ dep.home }}/{{ hive_nanoclaw_dir_name }}"
     nc_src: "{{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo"
     nc_unit_dir: "{{ dep.home }}/.config/systemd/user"
+    nc_image: "nanoclaw-agent-v2-{{ dep.name }}:latest"
+    nc_gw_dir: "{{ dep.home }}/{{ hive_nanoclaw_gateway_dir_name }}"
     nc_stack: "{{ hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first }}"
     nc_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     # One declaration switches debug capture on at both ends (the Seeker and NanoClaw).
@@ -117,6 +119,45 @@
   environment: "{{ nc_env }}"
   when: not ansible_check_mode and hive_nanoclaw_commit not in (nc_marker.stdout | default(''))
 
+# --- the agents' only route out: the forwarder on an internal network (see the compose template) ---------------------------
+- name: "{{ dep.name }} | forwarder directories"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0755"
+  loop:
+    - "{{ nc_gw_dir }}"
+    - "{{ nc_gw_dir }}/forward"
+
+- name: "{{ dep.name }} | forwarder script"
+  ansible.builtin.copy:
+    src: tcp-forward.js
+    dest: "{{ nc_gw_dir }}/forward/tcp-forward.js"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: nc_gw_script
+
+- name: "{{ dep.name }} | forwarder compose file"
+  ansible.builtin.template:
+    src: agent-gateway.compose.yml.j2
+    dest: "{{ nc_gw_dir }}/docker-compose.yml"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: nc_gw_compose
+
+- name: "{{ dep.name }} | forwarder unit"
+  ansible.builtin.template:
+    src: agent-gateway.service.j2
+    dest: "{{ dep.home }}/.config/systemd/user/{{ hive_nanoclaw_gateway_unit }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: nc_gw_unit
+
 - name: "{{ dep.name }} | user systemd directory"
   ansible.builtin.file:
     path: "{{ nc_unit_dir }}"
@@ -141,6 +182,41 @@
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
   when: nc_unit is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | forwarder enabled and running (before NanoClaw, whose agents need it)"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_nanoclaw_gateway_unit }}"
+    scope: user
+    daemon_reload: "{{ nc_gw_unit is changed }}"
+    enabled: true
+    state: started
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | apply a changed forwarder file or image"
+  ansible.builtin.systemd_service:
+    name: "{{ hive_nanoclaw_gateway_unit }}"
+    scope: user
+    state: reloaded
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: not ansible_check_mode and (nc_gw_compose is changed or nc_gw_script is changed) and nc_gw_unit is not changed
+
+# Earlier NanoClaw runs attached the gateway container itself to the inference network. Agents no longer use that network.
+- name: "{{ dep.name }} | the gateway container is not on the network the Seeker and manager share"
+  ansible.builtin.shell: |
+    {% raw %}
+    nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' onecli 2>/dev/null)
+    if echo " $nets" | grep -q " $NET "; then docker network disconnect "$NET" onecli && echo disconnected; fi
+    {% endraw %}
+  args:
+    executable: /bin/bash
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env | combine({'NET': hive_inference_network_down}) }}"
+  register: nc_unlink
+  changed_when: "'disconnected' in nc_unlink.stdout"
+  when: not ansible_check_mode
 
 - name: "{{ dep.name }} | optional operator-written secrets file (contents never read here)"
   ansible.builtin.stat:

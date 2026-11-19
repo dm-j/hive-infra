@@ -152,8 +152,8 @@ hive_vault_manager_health_stale_s: 1200
 # for every deployment: pin by release tag AND by commit hash (the apply fails if the tag moves). Local path until the repo has
 # a remote. See roles/hive_nanoclaw/defaults/main.yml for the shape of the deployment.
 hive_nanoclaw_repo: /home/david/hive-nanoclaw-dev
-hive_nanoclaw_version: hive-v0.1.1
-hive_nanoclaw_commit: dc06bc431852efb20bb02fc684203036c852a710
+hive_nanoclaw_version: hive-v0.1.2
+hive_nanoclaw_commit: b821293ced2cc60d004035556a32b7a87c6e3539
 hive_nanoclaw_root: /opt/hive/nanoclaw
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)
@@ -162,3 +162,9 @@ hive_nanoclaw_unit: nanoclaw.service
 hive_nanoclaw_dir_name: nanoclaw
 hive_nanoclaw_stamp_name: .hive-built
 hive_nanoclaw_node_bin: /opt/hive/node/current/bin
+# Agents' own internal network (created by the forwarder's compose project) and the forwarder project's names.
+hive_inference_network_agents: agents_net
+hive_nanoclaw_gateway_project: agentgateway
+hive_nanoclaw_gateway_dir_name: agent-gateway
+hive_nanoclaw_gateway_unit: agent-gateway.service
+hive_nanoclaw_router_alias: inference
