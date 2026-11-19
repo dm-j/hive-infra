@@ -13,7 +13,7 @@ Never copy from the tip of the `channels` branch at install time; never apply a 
 | Channels in the fork | none yet (the CLI channel ships with core and is always on) |
 | Per-deployment declaration (`nanoclaw_channels`, catalogue of token keys and hostnames in group_vars, verify assertions) | **not built**: build it with the first channel, in the same release |
 | `scripts/hive channel-secret <deployment> <KEY>` (silent prompt, writes the tenant's `.env` at 0600) | **not built**: same |
-| Transcript export to the vault (what feeds Lumen's long-term memory, covering every channel) | **not built**: fork module, ahead of the first real channel |
+| Transcript export to the vault (covers every channel: it reads the session databases) | **built** 2026-11-19 (vault tools v0.4.0). Capture only: recall needs the sealing and digest jobs (see `docs/operator-todo.md` B1) |
 
 ## Registry (one row per channel in the fork)
 
