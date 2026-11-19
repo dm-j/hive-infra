@@ -9,6 +9,8 @@
     hs_search: "{{ dep.name in hive_vault_search_tenants }}"
     hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
+    # Debug capture of the briefer's inference traffic (conversation content on disk). Off unless the deployment says so.
+    hs_debug: "{{ dep.name in hive_vault_seeker_tenants and (dep.debug_inference | default(false) | bool) }}"
     hs_paused: "{{ dep.manager_paused | default(true) | bool }}"
     hs_env:
       XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
@@ -60,6 +62,7 @@
     mode: "0700"
   loop: "{{ ([hs_dir] + (['%s/search' % hs_dir, '%s/search/config' % hs_dir] if hs_search else [])
             + (['%s/api' % hs_dir] if hs_seeker else [])
+            + (['%s/debug' % hs_dir] if hs_debug else [])
             + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])) }}"
 
 - name: "{{ dep.name }} | search cache directory (the moved index may already be in place)"

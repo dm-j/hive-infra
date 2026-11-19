@@ -501,6 +501,7 @@
         sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
         sj="$sj.on('error',()=>console.log('down'))"
         echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
+        echo "seeker.debug=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' seeker 2>/dev/null | grep -c '^HIVE_DEBUG_DIR=')"
         echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
         echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
         echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
@@ -592,10 +593,11 @@
           - not s or 'netinternal=true' in o
           - not k or ('seeker.networks=' ~ seeker_nets) in o
           - not k or 'seeker.vaultrw=false' in o
+          - not k or ('seeker.debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o
           - not m or ('manager.networks=' ~ hive_inference_network_down) in o
           - not m or 'manager.vaultrw=true' in o
           - not m or 'manager.controlrw=false' in o
-        fail_msg: "Isolation of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
+        fail_msg: "Isolation (or debug capture) of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
         success_msg: "{{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch."
         quiet: true
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_services_tenants) | list }}"

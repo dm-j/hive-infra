@@ -73,12 +73,18 @@ services:
       API_SOCKET: /api/seeker.sock
       ROUTER_URL: http://prefixrouter:8787
       BRIEFER_MODEL: {{ hive_vault_briefer_model }}
+{% if hs_debug %}
+      HIVE_DEBUG_DIR: /debug
+{% endif %}
 {% if hs_search %}
       QMD_URL: http://search:8181
 {% endif %}
     volumes:
       - {{ dep.vault_path }}:/vault:ro
       - {{ hs_dir }}/api:/api
+{% if hs_debug %}
+      - {{ hs_dir }}/debug:/debug
+{% endif %}
     networks:
       - {{ hive_inference_network_down }}
 {% if hs_search %}
