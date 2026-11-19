@@ -63,6 +63,15 @@ reliable box generator. A coordinate grid overlay on the overview lets the agent
 go to Ollama Cloud, so strip EXIF and log hashes only; a local model later is a router change, not an agent change. Record "what
 the agent saw" as derived content in the transcript. Keep originals as evidence (vault `Originals/`).
 
+**Added 2026-11-19.** (1) **An OCR pass** as its own tool (`read_text`, whole image or a region), using a dedicated OCR engine in the
+same sandbox, returning the text with per-line boxes and confidence; the vision model's reading of small text is not to be trusted, and
+OCR on the full-resolution original (or tiles) beats it. The agent can then look at the image (meaning) and read it (text) separately.
+(2) **Present all image-derived text in Markdown `> ` quote blocks** (descriptions, OCR output, detector labels), each tagged as
+derived, never bare. Observed by the operator: agents are noticeably, though not completely, less likely to treat quoted text as an
+instruction. It is a mitigation, not a defence, so keep the others (data-not-instructions wording in the tool prompt and in the
+projected contract, no tools that act on image text without the agent's own decision, grants kept small). The projected tail and
+briefings already use this format.
+
 ### Commands you will want (nanotest)
 ```sh
 # talk to Lumen (the CLI channel points at her)
