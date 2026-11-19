@@ -52,6 +52,16 @@ hive_deployments:
     seeker: true
     manager: true
     manager_paused: true
+    # Transcript sidecar: records Lumen's conversations (every channel) into Journal/Transcripts, which syncs with the vault. No
+    # network, sessions read-only. One writer id per group. `transcript_names` shows a raw sender or destination under another name.
+    transcript: true
+    transcript_groups:
+      - folder: lumen
+        writer: lumen
+        agent_name: Lumen
+    transcript_names:
+      cli: DMJ
+      CLI: DMJ
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
     # DEBUG: capture full inference requests and replies (conversation content) to disk, at the Seeker and at NanoClaw.

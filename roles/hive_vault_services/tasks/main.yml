@@ -1,4 +1,6 @@
 - name: Opted-in deployments can run the services they ask for
+  vars:
+    tr_writers: "{{ item.transcript_groups | default([]) | map(attribute='writer') | list }}"
   ansible.builtin.assert:
     that:
       - item.rootless_docker | default(false)
@@ -9,10 +11,14 @@
       - (not (item.manager | default(false))) or (item.manager_paused | default(true)) in [true, false]
       - (not (item.manager | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
       - (not (item.seeker | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
+      - (not (item.transcript | default(false))) or (item.nanoclaw | default(false))
+      - (not (item.transcript | default(false))) or (item.transcript_groups | default([]) | length > 0)
+      - (not (item.transcript | default(false))) or (tr_writers | unique | length) == (tr_writers | length)
     fail_msg: >-
       {{ item.name }}: the vault services need rootless_docker, vault_path and a valid embedding_mode; `manager: true` also
       needs `vault_manager: true` (one designated writer per vault); manager and seeker need the deployment's inference stack
-      (hive_inference_stacks) because they reach PrefixRouter.
+      (hive_inference_stacks) because they reach PrefixRouter; `transcript: true` needs `nanoclaw: true` and `transcript_groups` with one
+      distinct writer id per group.
     quiet: true
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_services_tenants) | list }}"
   loop_control:

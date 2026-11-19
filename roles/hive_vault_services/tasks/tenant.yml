@@ -9,6 +9,7 @@
     hs_search: "{{ dep.name in hive_vault_search_tenants }}"
     hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
+    hs_transcript: "{{ dep.name in hive_vault_transcript_tenants }}"
     # Debug capture of the briefer's inference traffic (conversation content on disk). Off unless the deployment says so.
     hs_debug: "{{ dep.name in hive_vault_seeker_tenants and (dep.debug_inference | default(false) | bool) }}"
     hs_paused: "{{ dep.manager_paused | default(true) | bool }}"
@@ -63,7 +64,8 @@
   loop: "{{ ([hs_dir] + (['%s/search' % hs_dir, '%s/search/config' % hs_dir] if hs_search else [])
             + (['%s/api' % hs_dir] if hs_seeker else [])
             + (['%s/debug' % hs_dir] if hs_debug else [])
-            + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])) }}"
+            + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])
+            + (['%s/transcript' % hs_dir] if hs_transcript else [])) }}"
 
 - name: "{{ dep.name }} | search cache directory (the moved index may already be in place)"
   ansible.builtin.file:
@@ -73,6 +75,107 @@
     group: "{{ dep.name }}"
     mode: "0700"
   when: hs_search
+
+# --- transcript sidecar: what it needs before its service can be rendered ------------------------------------------------------
+# The vault directory it may write (the only part of the vault it can write). It syncs with the rest of the vault.
+- name: "{{ dep.name }} | the vault's Journal directory"
+  ansible.builtin.file:
+    path: "{{ dep.vault_path }}/Journal"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0775"
+  when: hs_transcript
+
+- name: "{{ dep.name }} | the vault's transcript directory (the transcript service mounts this and nothing else of the vault writable)"
+  ansible.builtin.file:
+    path: "{{ dep.vault_path }}/Journal/Transcripts"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0775"
+  when: hs_transcript
+
+- name: "{{ dep.name }} | NanoClaw's session directory exists (it is mounted read-only; a missing one would be created by Docker as a bind source)"
+  ansible.builtin.stat:
+    path: "{{ dep.home }}/{{ hive_nanoclaw_dir_name }}/data/v2-sessions"
+  register: hs_tr_sessions
+  when: hs_transcript
+
+- name: "{{ dep.name }} | the host's time zone (transcript times are local, with their UTC offset)"
+  ansible.builtin.command: timedatectl show -p Timezone --value
+  register: hs_tr_tz
+  changed_when: false
+  check_mode: false
+  when: hs_transcript
+
+- name: "{{ dep.name }} | the declared transcript groups, resolved from their folders to ids through ncl (NanoClaw must be up)"
+  ansible.builtin.shell: cd {{ dep.home }}/{{ hive_nanoclaw_dir_name }} && corepack pnpm exec tsx src/cli/client.ts groups list --json
+  become_user: "{{ dep.name }}"
+  environment:
+    PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    NANOCLAW_INSTALL_ID: "{{ dep.name }}"
+  register: hs_tr_ncl
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: hs_transcript and not ansible_check_mode
+
+- name: "{{ dep.name }} | transcript config: groups found, existing config, whether the service can be rendered"
+  vars:
+    json: "{{ (hs_tr_ncl.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
+    ids: "{{ (json | from_json).data | default([]) | items2dict(key_name='folder', value_name='id') }}"
+  ansible.builtin.set_fact:
+    hs_tr_groups: >-
+      {%- set out = [] -%}
+      {%- for g in (dep.transcript_groups | default([])) -%}
+      {%- if g.folder in ids -%}{%- set _ = out.append({'id': ids[g.folder], 'writer': g.writer, 'agentName': g.agent_name}) -%}{%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+  when: hs_transcript and not ansible_check_mode
+
+- name: "{{ dep.name }} | is there a transcript config already?"
+  ansible.builtin.stat:
+    path: "{{ hs_dir }}/transcript/config.json"
+  register: hs_tr_cfg_stat
+  when: hs_transcript
+
+- name: "{{ dep.name }} | transcript config (container paths; ids resolved above; never written by an agent)"
+  ansible.builtin.copy:
+    content: "{{ hs_tr_config | to_nice_json }}\n"
+    dest: "{{ hs_dir }}/transcript/config.json"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0640"
+  vars:
+    hs_tr_config:
+      sessionsDir: /sessions
+      vaultRoot: /vault
+      stateDir: /state
+      timezone: "{{ dep.transcript_timezone | default(hs_tr_tz.stdout) }}"
+      pollMs: "{{ hive_vault_transcript_poll_ms | int }}"
+      names: "{{ dep.transcript_names | default({}) }}"
+      groups: "{{ hs_tr_groups }}"
+  register: hs_tr_cfg
+  when: hs_transcript and not ansible_check_mode and (hs_tr_groups | length) > 0
+
+# Rendered only when it can work. A transient ncl failure keeps an already-working service (the existing config stays).
+- name: "{{ dep.name }} | can the transcript service run?"
+  ansible.builtin.set_fact:
+    hs_tr_ready: >-
+      {{ hs_transcript and (hs_tr_sessions.stat.exists | default(false))
+         and ((hs_tr_groups | default([]) | length) > 0 or (hs_tr_cfg_stat.stat.exists | default(false))) }}
+
+- name: "PENDING ({{ dep.name }}): the transcript service is not rendered yet"
+  vars:
+    why: >-
+      {{ 'NanoClaw has no session directory yet'
+         if not (hs_tr_sessions.stat.exists | default(false))
+         else 'none of the declared groups exists as an agent group yet (create it with ncl groups create)' }}
+  ansible.builtin.debug:
+    msg: "transcript is declared for {{ dep.name }} but cannot start: {{ why }}. Apply again once that is done."
+  when: hs_transcript and not (hs_tr_ready | bool) and not ansible_check_mode
 
 # --- the pause switch: a file in a directory the manager can only read (and that no Syncthing folder contains) ----------------
 - name: "{{ dep.name }} | manager pause switch present (the manager is deployed paused unless manager_paused: false)"

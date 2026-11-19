@@ -17,3 +17,4 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 ## Vault tooling (`hive-vault-tools`)
 
 2026-11-18 | v0.3.0 (993b879c4710) | Briefer caps 80/30 words, inference debug tap (off by default), Pi cache warming off | PASS | briefings 3 to 5 s
+2026-11-19 | v0.4.0 (a33863e51a05) | Transcript sidecar (`src/transcript/`): session mailboxes to `Journal/Transcripts`; service in the vault-services stack (no network, sessions read-only, only Journal/Transcripts writable) | PASS (incl. transcript isolation, heartbeat, writers) | live: Lumen test message recorded within seconds; 10 records from the previous evening captured on first pass

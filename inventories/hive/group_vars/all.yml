@@ -95,8 +95,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.3.0
-hive_vault_tools_commit: 993b879c4710ae2e94d24d49b69223c9ce765127
+hive_vault_tools_version: v0.4.0
+hive_vault_tools_commit: a33863e51a05838e6cb08eca33c45469c73f0f85
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -135,7 +135,18 @@ hive_vault_seeker_tenants: >-
 hive_vault_manager_tenants: >-
   {{ hive_deployments | selectattr('manager', 'defined') | selectattr('manager', 'equalto', true)
      | map(attribute='name') | list }}
-hive_vault_services_tenants: "{{ (hive_vault_search_tenants + hive_vault_seeker_tenants + hive_vault_manager_tenants) | unique | list }}"
+# Transcript sidecar (`transcript: true`): records the declared agent groups' conversations into the vault's Journal/Transcripts.
+# Needs nanoclaw: true on the same deployment. `transcript_groups: [{folder, writer, agent_name}]` (one writer id per group),
+# optional `transcript_names: {raw: shown}` and `transcript_timezone`. No network, sessions read-only, only Journal/Transcripts writable.
+hive_vault_transcript_tenants: >-
+  {{ hive_deployments | selectattr('transcript', 'defined') | selectattr('transcript', 'equalto', true)
+     | map(attribute='name') | list }}
+hive_vault_transcript_mem_limit: 256m
+hive_vault_transcript_poll_ms: 5000
+hive_vault_transcript_health_stale_s: 60
+hive_vault_services_tenants: >-
+  {{ (hive_vault_search_tenants + hive_vault_seeker_tenants + hive_vault_manager_tenants + hive_vault_transcript_tenants)
+     | unique | list }}
 # Models are PrefixRouter roles (plan for the weakest model that does the job).
 hive_vault_briefer_model: role/cheap-worker
 hive_vault_manager_model: role/cheap-worker

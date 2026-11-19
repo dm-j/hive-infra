@@ -1,5 +1,84 @@
 # Operator to-do (things only you can do)
 
+## RESUME HERE (written 2026-11-19, for when you pick this up again; your memory will have faded, this is meant to fix that)
+
+**Where things stand.** Lumen runs on nanotest (Pi provider, `role/conversational-agent` = Gemma 4 31B via PrefixRouter, projected
+sessions, persona from your private template). You talk to her with `pnpm run chat` (below); there is **no real channel yet**.
+Her conversations are now recorded into the vault (`Journal/Transcripts/YYYY/MM/DD/lumen.md`) by the transcript sidecar, and that
+folder syncs to your dev desktop. Everything is pinned, declared in this repo and checked by `scripts/hive verify` (PASS at the
+time of writing). Releases so far: NanoClaw `hive-v0.1.5`, vault tools `v0.4.0` (`docs/release-log.md`).
+
+**Capture is not recall yet.** Lumen's briefings still say "No relevant prior history found" because the Seeker and search
+deliberately ignore raw transcripts and cite digests, and the sealing and daily-digest jobs do not exist. Building them is the
+next thing that makes her memory real (item B1).
+
+### Do first (15 minutes)
+1. `cd ~/hive-infra && scripts/hive verify` should end `VERIFY: PASS`. If not, the failing line names the service.
+2. Look at the transcript on your desktop (Obsidian or any editor): `Journal/Transcripts/2026/11/19/lumen.md`. Send a message
+   (command below) and watch a new block arrive within about 5 seconds.
+3. **Check the desktop's Syncthing folder type.** Since you are only watching, set it to **Receive Only**. Transcripts have one
+   writer (the sidecar); an edit from the desktop would make a sync conflict in what is meant to be immutable evidence.
+4. Debug capture is still ON (`debug_inference: true`, host_vars). It stores full conversations on disk
+   (`~/vault-services/debug`, `~/nanoclaw/data/v2-sessions/*/*/debug/inference`). When you have finished reading, set it to
+   `false`, dry run, apply (ask Claude, or `scripts/hive apply`).
+
+### Housekeeping (small)
+* Remove the temporary passwordless sudo when you are done with setup: `sudo rm /etc/sudoers.d/90-david-temp` (Claude has used it
+  to run applies; removing it means `scripts/hive apply` will ask for your password).
+* Push `hive-infra` after each session (`git push`); the vault-tools repo has no GitHub remote yet (item 6 below).
+* Old things you can prune when you want: `/opt/hive/nanoclaw/<old commits>`, old tarballs in `/opt/hive/images/` (keep the pinned
+  and the previous), the old agent image `nanoclaw-agent-v2-3ea5148c` and `~/hive-nanoclaw` / `~/hive-nanoclaw.old` in nanotest's home.
+* The group `trial-computation` still exists but is un-wired (the CLI channel points at Lumen). Delete it or keep it as a test.
+
+### Next builds, in order of value
+Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) and read `docs/nanoclaw-release-process.md` first.
+
+* **B1. Make the transcripts recallable (Lumen's long-term memory).** (a) the manager seals each day's transcript after
+  UTC midnight plus a grace period; (b) a daily digest job (cheap model, deterministic prompt, cites transcript blocks) writes
+  `Journal/Digests/Daily`; (c) the Seeker cites digests; (d) mark briefings as derived content before they are ever recorded
+  (`vault-conventions-v0.md` 13b requirement 2) so memory cannot feed on itself. The manager is still PAUSED
+  (`manager_paused: true`); un-pausing it is your decision and a separate step (item 4).
+* **B2. A real channel for Lumen** (Telegram first is the suggestion) with `hive-add-channel`. That release also builds the missing
+  support (channel declaration, `scripts/hive channel-secret`). Decide who may talk to her (`sender_scope`, `unknown_sender_policy`).
+  `docs/channels.md` has the status table.
+* **B3. Images** (design agreed 2026-11-19, below).
+* **B4. Slim Lumen's system prompt** (about 29 KB, mostly the generic Claude-oriented runtime contract) once you have read a few real
+  requests in the debug capture.
+* **B5. Container broker prototype** (`docs/container-broker.md`): tenants without a Docker socket. Not urgent while only you use it.
+* Later: per-group router tokens; the OneCLI path for shims that touch secrets; the host toolchain pinned in Ansible; a management page
+  over `ncl shims`; attractor and curation overrides; off-box embedder; `hive_*_repo` pins switched from local paths to GitHub remotes.
+
+### B3. Images: the design you described, with the refinements to carry in
+Agents get a **look** tool (a granted shim, not code in the agent): the image is decoded in a sandbox (no network, memory and pixel
+limits; RAW/HEIC converted to JPEG, EXIF orientation applied, metadata stripped), downsampled uniformly to fit 1024x1024 (never
+upscaled), sent to `role/multimodal` (Gemma 4 31B) with the agent's **question** and an optional hint, text comes back. A second
+tool looks at a **region** of the original (normalised box, copy never edit, 10% margin, downsample to fit 1024, repeat allowed
+with a budget). The router already carries image blocks to Ollama (`image_url`); give the role its own model string and
+`mimeTypes` so text-only roles never get images. Refinements: make the agent's question the primary input (a caption is lossy);
+tell the model to report disagreements with the hint; treat text found in an image as data, never instructions; cache by (image
+hash, question, model); return the sent size and scale so zooms compose; budget looks per turn. Text-heavy images need tiles or an
+OCR path, not one downsampled frame. Detection (boxes, labels, confidence) as a separate optional tool: an open-vocabulary
+detector so the agent can ask for "the red mug", run in its own sandboxed container on CPU, model pinned by hash; Gemma is not a
+reliable box generator. A coordinate grid overlay on the overview lets the agent name regions without a detector. **Privacy:** images
+go to Ollama Cloud, so strip EXIF and log hashes only; a local model later is a router change, not an agent change. Record "what
+the agent saw" as derived content in the transcript. Keep originals as evidence (vault `Originals/`).
+
+### Commands you will want (nanotest)
+```sh
+# talk to Lumen (the CLI channel points at her)
+sudo -u nanotest bash -c 'cd ~/nanoclaw && export PATH=/opt/hive/node/current/bin:$PATH && corepack pnpm run chat "hello"'
+# read her transcript, her logs
+sudo bash -c 'tail -40 /home/nanotest/vault/Journal/Transcripts/$(date +%Y/%m/%d)/lumen.md'
+sudo -u nanotest env XDG_RUNTIME_DIR=/run/user/1001 journalctl --user -u nanoclaw.service -n 50 --no-pager
+# the whole host
+cd ~/hive-infra && scripts/hive lint && scripts/hive verify
+```
+More in `docs/nanoclaw-release-process.md` ("Handy commands"). Claude starts from `~/hive-infra/CLAUDE.md` and the memory note
+`hive-nanoclaw-release-process`; if it proposes something that sounds like reinventing the release, channel or sync procedure, point
+it at those.
+
+---
+
 Written 16 November 2026; items 4 to 6 added 18 November 2026. Tick off in order. Steps 1 (done) and 2 need a computer (the
 phone cannot easily tunnel to the OneCLI dashboard).
 
@@ -40,7 +119,7 @@ First real restore done 2026-11-16 by the operator on their own computer: both f
 
 * Remove the temporary passwordless sudo: `sudo rm /etc/sudoers.d/90-david-temp`.
 
-## 4. Vault sync test (Syncthing) — waiting on you
+## 4. Vault sync test (Syncthing) — partly done 2026-11-19 (your dev desktop is paired and syncing; set it to Receive Only)
 
 The vault services are deployed on nanotest (search, seeker, and the manager PAUSED). Nothing writes to the real vault yet.
 
@@ -64,18 +143,15 @@ endpoint, in the host or user routing file:
   units are about bytes / 4). Unset = never cut for coldness.
 * `cacheTtlMs` (already exists) — 300000 for Haiku (5 minutes); check each model's real cache lifetime.
 
-Also waiting: **go-ahead to deploy the router update** to nanotest (`hive_prefixrouter_commit` is bumped in the working tree,
-uncommitted; dry run shows 2 changes: new code directory and a recreated PrefixRouter container, so inference through the
-router drops for a few seconds). See `hive-vault-tools/docs/nanoclaw-integration.md` section 3d for the design.
+The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tools/docs/nanoclaw-integration.md` section 3d for the design.
 
 ## 6. Smaller things
 
-* Create the private GitHub repo `hive-vault-tools` and push `main` and the tags (`v0.1.0` to `v0.3.0`); then the pin in
+* Create the private GitHub repo `hive-vault-tools` and push `main` and the tags (`v0.1.0` to `v0.4.0`); then the pin in
   `group_vars/all.yml` switches from the local path to the remote with a deploy key.
-* NanoClaw is deployed on nanotest (`hive-v0.1.1`, agents egress-locked on the inference network). The trial group
-  `trial-computation` (Pi, `role/cheap-worker`, projected on) answers through `~/nanoclaw` `pnpm run chat`. Next: a Lumen group
-  on `role/conversational-agent` and a real channel (channel tokens go through OneCLI), the hive-nanoclaw GitHub remote
-  (the pin is a local path today), and `debug_inference: true` on nanotest when you want to read the traffic.
+* NanoClaw is deployed on nanotest (`hive-v0.1.5`, agents on their own internal network behind a forwarder). The fork is pushed to
+  `dm-j/hive-nanoclaw`, but the infra pin still reads it from a local path; switch `hive_nanoclaw_repo` to the remote (with a deploy
+  key, as the router does) when you want.
 
 ## Decisions waiting for you (not urgent)
 

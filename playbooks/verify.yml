@@ -429,6 +429,7 @@
       search: "{{ hive_vault_search_tenants }}"
       seeker: "{{ hive_vault_seeker_tenants }}"
       manager: "{{ hive_vault_manager_tenants }}"
+      transcript: "{{ hive_vault_transcript_tenants }}"
   tasks:
     - name: The source checkout is the labelled release at the pinned commit
       ansible.builtin.shell: |
@@ -482,7 +483,7 @@
         echo "legacy_unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
         echo "legacy_unit_file=$([ -e $HOME/.config/systemd/user/vault-search.service ] && echo present || echo absent)"
         echo "netinternal=$(docker network inspect -f '{{.Internal}}' search_net 2>/dev/null || echo none)"
-        for c in search seeker manager; do
+        for c in search seeker manager transcript; do
           echo "$c.containers=$(docker ps -a --filter name="^$c\$" --format x 2>/dev/null | wc -l)"
           echo "$c.state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' $c 2>/dev/null || echo none)"
           echo "$c.networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c 2>/dev/null | xargs -n1 | sort | paste -sd,)"
@@ -503,6 +504,19 @@
         echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
         echo "seeker.debug=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' seeker 2>/dev/null | grep -c '^HIVE_DEBUG_DIR=')"
         echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
+        echo "transcript.netmode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' transcript 2>/dev/null || echo none-container)"
+        tmounts='{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}'
+        echo "transcript.mounts=$(docker inspect -f "$tmounts" transcript 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        thb=$SVC_DIR/transcript/heartbeat.json
+        if [ -s $thb ]; then
+          echo "transcript.hb_age_s=$(( $(date +%s) - $(stat -c %Y $thb) ))"
+          echo "transcript.hb_errors=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('errors'))" $thb)"
+        else
+          echo "transcript.hb_age_s=none"; echo "transcript.hb_errors=none"
+        fi
+        tcfg=$SVC_DIR/transcript/config.json
+        tpy="import json,sys;d=json.load(open(sys.argv[1]));print(','.join(sorted(g['writer'] for g in d['groups'])))"
+        echo "transcript.writers=$(python3 -c "$tpy" $tcfg 2>/dev/null || echo none)"
         echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
         echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
         hb=$SVC_DIR/manager/heartbeat.json
@@ -539,7 +553,7 @@
         fail_msg: "{{ item.0.item.name }} is not opted in to {{ svc }} but a container exists: {{ o }}"
         success_msg: "{{ item.0.item.name }}: no {{ svc }} (not opted in)."
         quiet: true
-      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager']) | list }}"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
       loop_control:
         label: "{{ item.0.item.name }}/{{ item.1 }}"
 
@@ -574,7 +588,7 @@
         success_msg: "{{ item.0.item.name }}/{{ svc }}: pinned image, healthy, read-only root, capabilities dropped, no published port."
         quiet: true
       when: "item.0.item.name in verify_svc_tenants[item.1]"
-      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager']) | list }}"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
       loop_control:
         label: "{{ item.0.item.name }}/{{ item.1 }}"
 
@@ -632,6 +646,26 @@
         success_msg: "{{ item.item.name }}: seeker healthy; socket owned by {{ item.item.name }}, mode 600."
         quiet: true
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Transcript: no network, sessions read-only, only Journal/Transcripts writable, heartbeat fresh and clean, writers as declared"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
+        age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
+      ansible.builtin.assert:
+        that:
+          - "'transcript.netmode=none' in o"
+          - "'transcript.mounts=/sessions:false,/state:true,/vault/Journal/Transcripts:true' in o"
+          - "'transcript.hb_errors=0' in o"
+          - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
+          - age | int < (hive_vault_transcript_health_stale_s | int)
+          - "('transcript.writers=' ~ writers) in o"
+        fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only Journal/Transcripts writable, writers {{ writers }}."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_transcript_tenants) | list }}"
       loop_control:
         label: "{{ item.item.name }}"
 

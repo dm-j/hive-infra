@@ -138,11 +138,14 @@
   changed_when: true
 
 - name: "{{ dep.name }} | run the pinned image under the name NanoClaw uses"
-  ansible.builtin.shell: "docker tag hive-nanoclaw-agent:{{ hive_nanoclaw_commit[:12] }} {{ nc_image }}"
+  ansible.builtin.command: "docker tag hive-nanoclaw-agent:{{ hive_nanoclaw_commit[:12] }} {{ nc_image }}"
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
   register: nc_retag
-  when: not ansible_check_mode and (nc_loaded is changed or (nc_ids.stdout_lines[0] | regex_replace('^pre=', '')) != (nc_ids.stdout_lines[1] | regex_replace('^run=', '')))
+  vars:
+    nc_pre_id: "{{ nc_ids.stdout_lines[0] | regex_replace('^pre=', '') }}"
+    nc_run_id: "{{ nc_ids.stdout_lines[1] | regex_replace('^run=', '') }}"
+  when: not ansible_check_mode and (nc_loaded is changed or nc_pre_id != nc_run_id)
   changed_when: true
 
 # --- agent templates (standing instructions): declared on the host, copied in, never edited by the agent ----------------------

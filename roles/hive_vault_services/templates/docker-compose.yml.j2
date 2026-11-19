@@ -2,7 +2,7 @@
 #
 # Vault services for {{ dep.name }}, one compose project in this deployment's rootless Docker. Every service: read-only
 # root, all capabilities dropped, no-new-privileges, no published port. Services enabled here:
-#   search={{ hs_search }} seeker={{ hs_seeker }} manager={{ hs_manager }}{% if hs_manager %} (paused={{ hs_paused }}){% endif %}
+#   search={{ hs_search }} seeker={{ hs_seeker }} manager={{ hs_manager }} transcript={{ hs_transcript }}{% if hs_manager %} (paused={{ hs_paused }}){% endif %}
 
 #
 # Networks: {{ hive_vault_search_network }} is internal (no route out) and joins search with its clients.
@@ -138,6 +138,39 @@ services:
     healthcheck:
       # The loop writes its heartbeat after every pass (paused or not); a pass can include a model call, so the window is wide.
       test: ["CMD", "node", "-e", "process.exit(Date.now()-require('fs').statSync('/state/heartbeat.json').mtimeMs<{{ (hive_vault_manager_health_stale_s | int) * 1000 }}?0:1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+{% endif %}
+{% if hs_tr_ready | bool %}
+  # Transcript sidecar: reads NanoClaw's session databases (read-only), appends to the vault's Journal/Transcripts (the only
+  # writable part of the vault it sees). No network at all: it has nothing to talk to.
+  transcript:
+    image: {{ hs_tag }}
+    container_name: transcript
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ hive_vault_transcript_mem_limit }}
+    network_mode: none
+    working_dir: /app
+    entrypoint: ["node", "/app/src/transcript/daemon.mjs"]
+    environment:
+      HOME: /tmp
+      TRANSCRIPT_CONFIG: /state/config.json
+    volumes:
+      - {{ dep.home }}/{{ hive_nanoclaw_dir_name }}/data/v2-sessions:/sessions:ro
+      - {{ dep.vault_path }}/Journal/Transcripts:/vault/Journal/Transcripts
+      - {{ hs_dir }}/transcript:/state
+    healthcheck:
+      # The loop writes its heartbeat after every pass, with or without news.
+      test: ["CMD", "node", "-e", "process.exit(Date.now()-require('fs').statSync('/state/heartbeat.json').mtimeMs<{{ (hive_vault_transcript_health_stale_s | int) * 1000 }}?0:1)"]
       interval: 30s
       timeout: 5s
       start_period: 30s

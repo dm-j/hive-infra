@@ -16,7 +16,7 @@
   when: dep.rootless_docker | default(false)
 
 - name: "{{ dep.name }} | remove leftover vault service containers (absent is fine)"
-  ansible.builtin.command: docker rm -f search seeker manager
+  ansible.builtin.command: docker rm -f search seeker manager transcript
   become_user: "{{ dep.name }}"
   environment:
     XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
