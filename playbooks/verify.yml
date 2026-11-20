@@ -967,3 +967,49 @@
       loop: "{{ verify_console.results }}"
       loop_control:
         label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw shims (dormant unless a deployment declares nanoclaw_shims)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each deployment's shims directory and unit environment (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_nanoclaw_shims_dir_name }}
+        u={{ item.home }}/.config/systemd/user/{{ hive_nanoclaw_unit }}
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "ceiling=$(stat -c '%U %a' $d/ceiling.json 2>/dev/null || echo missing)"
+        py='import json,sys;print(",".join(sorted(json.load(open(sys.argv[1]))["shims"])))'
+        echo "ceilingids=$(python3 -c "$py" $d/ceiling.json 2>/dev/null || echo none)"
+        echo "loose=$(find $d/pool \( -perm -g+w -o -perm -o+w -o -perm -o+r \) 2>/dev/null | wc -l)"
+        echo "env=$(grep -c '^Environment=NANOCLAW_SHIMS_DIR=' $u 2>/dev/null)"
+      args:
+        executable: /bin/bash
+      register: verify_shims
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared shims setup is private, matches the declared ceiling and is named in the unit; an undeclared one is absent from the unit
+      vars:
+        o: "{{ item.stdout_lines }}"
+        ids: "{{ (item.item.nanoclaw_shims.ceiling | default([])) | unique | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - "('env=1' in o) == (item.item.nanoclaw_shims is defined)"
+          - "item.item.nanoclaw_shims is not defined or 'dir=' ~ item.item.name ~ ' 700' in o"
+          - "item.item.nanoclaw_shims is not defined or 'ceiling=' ~ item.item.name ~ ' 600' in o"
+          - "item.item.nanoclaw_shims is not defined or ('ceilingids=' ~ (ids if ids else '')) in o"
+          - "item.item.nanoclaw_shims is not defined or 'loose=0' in o"
+        fail_msg: "{{ item.item.name }}: shims deviate from the declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: {{ ('shims ceiling [' ~ ids ~ '], private, in the unit.')
+          if item.item.nanoclaw_shims is defined else 'no shims declared, none configured.' }}
+        quiet: true
+      loop: "{{ verify_shims.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"

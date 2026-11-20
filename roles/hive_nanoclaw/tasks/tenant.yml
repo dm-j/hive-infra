@@ -161,6 +161,54 @@
     directory_mode: "0700"
   when: hive_nanoclaw_templates_src | length > 0
 
+# --- shims: pool (private source) and the operator's ceiling, only for a deployment that declares `nanoclaw_shims` -------------
+- name: "{{ dep.name }} | shims declared for this deployment?"
+  ansible.builtin.set_fact:
+    nc_shims: "{{ dep.nanoclaw_shims is defined }}"
+    nc_shims_dir: "{{ dep.home }}/{{ hive_nanoclaw_shims_dir_name }}"
+
+- name: "{{ dep.name }} | the declared ceiling is well formed"
+  ansible.builtin.assert:
+    that:
+      - dep.nanoclaw_shims.ceiling is defined
+      - dep.nanoclaw_shims.ceiling is sequence and dep.nanoclaw_shims.ceiling is not string
+      - dep.nanoclaw_shims.ceiling | reject('match', '^[a-z0-9][a-z0-9_-]{0,31}/[a-z0-9][a-z0-9_-]{0,31}$') | list | length == 0
+    fail_msg: "{{ dep.name }}: nanoclaw_shims.ceiling must be a list of shim ids written server/name (lower case letters, digits, _ and -)."
+    quiet: true
+  when: nc_shims
+
+- name: "{{ dep.name }} | shims directories (private; state is the only part NanoClaw writes at run time)"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  loop:
+    - "{{ nc_shims_dir }}"
+    - "{{ nc_shims_dir }}/pool"
+    - "{{ nc_shims_dir }}/state"
+  when: nc_shims
+
+- name: "{{ dep.name }} | shim pool (copied from the private source; scripts keep their executable bit)"
+  ansible.builtin.copy:
+    src: "{{ hive_nanoclaw_shims_src }}/pool/"
+    dest: "{{ nc_shims_dir }}/pool/"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "u=rwX,g=,o="
+    directory_mode: "0700"
+  when: nc_shims and (hive_nanoclaw_shims_src | length) > 0
+
+- name: "{{ dep.name }} | shim ceiling (the operator's list; the management page can only grant within it)"
+  ansible.builtin.copy:
+    content: "{{ {'shims': dep.nanoclaw_shims.ceiling | unique | sort} | to_nice_json }}\n"
+    dest: "{{ nc_shims_dir }}/ceiling.json"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+  when: nc_shims
+
 # --- the agents' only route out: the forwarder on an internal network (see the compose template) ---------------------------
 - name: "{{ dep.name }} | forwarder directories"
   ansible.builtin.file:

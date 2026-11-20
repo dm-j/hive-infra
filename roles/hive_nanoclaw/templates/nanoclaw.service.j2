@@ -27,6 +27,10 @@ Environment=NANOCLAW_PI_BASE_URL=http://{{ hive_nanoclaw_router_alias }}:{{ nc_s
 # Local agent templates (standing instructions); copied in by hive-infra from a private source.
 Environment=NANOCLAW_TEMPLATES_DIR=%h/{{ hive_nanoclaw_templates_dir_name }}
 {% endif %}
+{% if nc_shims %}
+# Shim pool and the operator's ceiling (hive-infra writes both; agents never see this directory).
+Environment=NANOCLAW_SHIMS_DIR=%h/{{ hive_nanoclaw_shims_dir_name }}
+{% endif %}
 {% if nc_seeker %}
 Environment=HIVE_SEEKER_SOCKET=%h/{{ hive_vault_services_dir_name }}/api/seeker.sock
 {% endif %}

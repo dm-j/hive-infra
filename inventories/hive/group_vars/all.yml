@@ -197,6 +197,14 @@ hive_nanoclaw_images_dir: /opt/hive/images
 # empty disables. Copied to ~/<dir_name> of each NanoClaw deployment and named to NanoClaw as its templates directory.
 hive_nanoclaw_templates_src: /home/david/hive-private/nanoclaw-templates
 hive_nanoclaw_templates_dir_name: nanoclaw-templates
+# Shims (docs/management-page.md, hive-nanoclaw-dev docs/shims.md). A deployment opts in with `nanoclaw_shims: {ceiling: [server/name, ...]}`
+# in host_vars (an empty ceiling is a declaration that nothing may be granted); DORMANT otherwise. What an agent group may run = grants
+# (changed by the management page or `ncl shim grant/revoke`) within this operator-declared ceiling within the pool. The pool is a PRIVATE
+# source directory on this host (decided 2026-11-19; unpinned, unlike the other builds, so verify can only show the installed pool equals
+# its source at apply time): `<src>/pool/<server>/<name>` executable scripts. Empty = no pool. Copied to ~/<dir_name>/pool; the ceiling is
+# rendered to ~/<dir_name>/ceiling.json; both are written by hive-infra, never by an agent.
+hive_nanoclaw_shims_src: ""
+hive_nanoclaw_shims_dir_name: nanoclaw-shims
 # The shared embedding worker's CPU cap (systemd CPUQuota; 100% = one core; the host has 8). 600% while the first bulk index of the
 # imported vault runs (operator-approved overnight use, 2026-11-19); it runs at nice 10, so interactive work still wins. Lower it again
 # (the role default is 300%) once the index is built, or when an off-box GPU embedder takes over.

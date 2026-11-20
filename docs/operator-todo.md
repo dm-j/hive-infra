@@ -210,3 +210,8 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
   (`ssh -L 8480:127.0.0.1:8480 <host>`), browse `http://127.0.0.1:8480`, log in (user, password, current code), and check the read-only
   view: groups, wirings, shims (no shim `env` values anywhere), projected settings. Report anything odd or missing before step 2 (shims and
   skills page) is built. Also: the independent security review of `hive-console` is still due.
+* Shims for nanotest (prepared, dormant): put executable scripts at `~/hive-private/nanoclaw-shims/pool/<server>/<name>` (see
+  `hive-nanoclaw-dev/docs/shims.md` for the `--help` contract), set `hive_nanoclaw_shims_src: /home/david/hive-private/nanoclaw-shims`, and
+  declare `nanoclaw_shims: {ceiling: [server/name, ...]}` in nanotest's host_vars. Applying restarts NanoClaw (its unit gains
+  `NANOCLAW_SHIMS_DIR`), so pick a quiet moment. Then the console's shims section lists the pool within the ceiling. The pool source is a
+  private directory (your choice), so it is not pinned by hash like the other builds.
