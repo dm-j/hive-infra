@@ -51,6 +51,16 @@ changes for a limited time (`editMinutes`, default 10, at most 30), until the us
 request that changes something unless the session is in edit mode, so future change endpoints inherit the rule; entering, leaving and
 refused attempts are audited. This replaces the per-action step-up for shims and prompt: entering edit mode is the step-up.
 
+## Step 2 status (shims built, skills waiting on the fork)
+
+* **Shims (v0.1.3):** the page lists the shim pool limited by the deployment's `ceiling.json` (NanoClaw already enforces pool and ceiling on every
+  grant; the page checks the same first and fails closed if no ceiling is declared). Grant and revoke are `ncl shim-grant/revoke` with only
+  `group` and `shim` (never `env`: a shim that needs credentials is granted by the operator). A grant works at once; the agent's tool list
+  updates when its container restarts, so there is a separate restart button. **Not yet provisioned:** nanotest has no shim pool or ceiling, so
+  the page shows none until hive-infra declares them (next item).
+* **Skills:** not possible through `ncl` today (`groups config update` takes scalar fields only). Needs a new `ncl` operation in the fork and its
+  own release.
+
 ## Security
 
 * **Not on the public internet by default.** The server binds to loopback on the host and is reached over an SSH tunnel or the operator's

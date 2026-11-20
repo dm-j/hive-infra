@@ -28,3 +28,4 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 2026-11-19 | v0.1.0 (81c6e5072e81) | Console core (login with scrypt and TOTP, sessions, CSRF, audit chain, allowlisted read-only ncl client); role `hive_console`, verify section, `scripts/hive console-login` / `console-audit` prepared | lint PASS | NOT APPLIED: no deployment declares `console:`
 2026-11-19 | v0.1.1 (977ad8401fc1) | check-totp CLI (`scripts/hive console-totp`); first applied, console started after login and TOTP enrolled | verify PASS | anonymous 401, foreign host 421, CSP present
 2026-11-19 | v0.1.2 (bdd9db675b04) | Read-only by default; edit mode (fresh code, time-limited, server-enforced) | lint PASS | NOT APPLIED
+2026-11-19 | v0.1.3 (e2ef9f5dbf50) | Shims page: grant and revoke inside the operator's ceiling (edit mode only), restart a group's container; no ceiling means nothing is offered | lint PASS | NOT APPLIED
