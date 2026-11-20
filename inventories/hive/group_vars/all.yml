@@ -95,8 +95,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.6.3
-hive_vault_tools_commit: a19c46e8b112457c5da52231ffac185bd66f1ce2
+hive_vault_tools_version: v0.6.4
+hive_vault_tools_commit: bc6812cd99478e21af769ea8ff39abd2290981b8
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -175,8 +175,8 @@ hive_vault_manager_health_stale_s: 1200
 # for every deployment: pin by release tag AND by commit hash (the apply fails if the tag moves). Local path until the repo has
 # a remote. See roles/hive_nanoclaw/defaults/main.yml for the shape of the deployment.
 hive_nanoclaw_repo: /home/david/hive-nanoclaw-dev
-hive_nanoclaw_version: hive-v0.1.6
-hive_nanoclaw_commit: 2b36aaf68b89f1749729f371bf9bd8e06f91dc2a
+hive_nanoclaw_version: hive-v0.1.7
+hive_nanoclaw_commit: 8a546935955eb8068ba56ceacb789102148099fb
 hive_nanoclaw_root: /opt/hive/nanoclaw
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)

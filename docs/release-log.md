@@ -14,6 +14,7 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 2026-11-18 | hive-v0.1.4 (d9b0d0bc09eb) | Pi sends the composed project document (persona first); prefab agent image (tenants load, never build) | PASS (tarball checksum, image id equals prefab) | Lumen answered in persona; captured request showed persona, runtime contract, projected contract in order
 2026-11-18 | hive-v0.1.5 (71129b5c4a95) | `ncl` offered to Pi agents as a tool | PASS | Lumen ran `ncl groups get`, reported group scope
 2026-11-19 | hive-v0.1.6 (2b36aaf68b89) | `read_wiki_path`: projected agents follow a briefing's citation to its source (host-mediated through the Seeker's deterministic read; quote-block output; rate limited) | NOT APPLIED: gates green (container 752 pass/3 skip, host failures identical to baseline, tsc clean), pinned, lint PASS, dry run 2 changes | pending operator go-ahead
+2026-11-20 | hive-v0.1.7 (8a546935955e) | Routine upstream sync: NanoClaw v2026.11.0 (stable, 9+7 upstream commits since the base), merged clean; OneCLI overlay re-copied (pins unchanged); footprint unchanged (15 files) | NOT APPLIED: typecheck clean, container 752/3/0, host failures = environmental baseline, Hive paths 140+59 pass, lint PASS, dry run | pending operator go-ahead
 
 ## Vault tooling (`hive-vault-tools`)
 
