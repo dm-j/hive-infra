@@ -13,6 +13,7 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 2026-11-18 | hive-v0.1.3 (83731a6ef589) | Projected-session contract appended to the Pi system prompt | PASS | Lumen described its context correctly
 2026-11-18 | hive-v0.1.4 (d9b0d0bc09eb) | Pi sends the composed project document (persona first); prefab agent image (tenants load, never build) | PASS (tarball checksum, image id equals prefab) | Lumen answered in persona; captured request showed persona, runtime contract, projected contract in order
 2026-11-18 | hive-v0.1.5 (71129b5c4a95) | `ncl` offered to Pi agents as a tool | PASS | Lumen ran `ncl groups get`, reported group scope
+2026-11-19 | hive-v0.1.6 (2b36aaf68b89) | `read_wiki_path`: projected agents follow a briefing's citation to its source (host-mediated through the Seeker's deterministic read; quote-block output; rate limited) | NOT APPLIED: gates green (container 752 pass/3 skip, host failures identical to baseline, tsc clean), pinned, lint PASS, dry run 2 changes | pending operator go-ahead
 
 ## Vault tooling (`hive-vault-tools`)
 
