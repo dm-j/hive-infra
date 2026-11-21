@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""hive-sync-check: mechanical checks for the Hive upstream sync (skill hive-sync-upstream).
+
+Read-only. It never edits the fork, never touches a tenant, never installs anything.
+
+  hive-sync-check footprint [REPO] [--base REF] [--head REF]
+      The upstream files `hive` modifies (git diff --diff-filter=M against the merge-base with upstream) must be exactly the
+      files listed in docs/hive-footprint.md. Reports extra and missing files. Exit 1 on a difference.
+
+  hive-sync-check overlay [REPO] [--ref REF]
+      Each file under .claude/skills/add-onecli/payload/ belongs at the same path under the repo root. Classifies every file:
+        same        installed copy equals the payload
+        stale       installed copy equals the payload as of REF (the payload moved upstream: re-copy it)
+        local-edit  installed copy equals neither (a Hive edit, or a bad copy: review before overwriting)
+        missing     not installed
+      Exit 1 if anything is not `same`.
+
+  hive-sync-check deps FROM TO [REPO] [--ref REF]
+      Upstream files that Hive's own code imports (derived from the import lines of the files Hive added) plus a fixed list of
+      files we rely on by behaviour, and whether they changed between FROM and TO (refs in REPO). Changed ones are what to
+      re-read before trusting a clean merge: a textual merge can succeed while the meaning moves under us. Exit 0 always.
+
+  hive-sync-check baseline CANDIDATE_TREE REFERENCE_TREE [--cmd "pnpm exec vitest run"] [--reruns 2]
+      Runs the host test suite in both working trees (niced, one after the other), takes the failing test names, reruns each
+      failing file in isolation --reruns times on its own tree, and prints only what fails on the candidate and passes on the
+      reference, and the reverse. Timing flakes and environmental failures that are identical on both sides are not reported
+      as regressions. Exit 1 if the candidate has a failure the reference does not. Needs node and pnpm on PATH.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+DEFAULT_REPO = os.path.expanduser("~/hive-nanoclaw-dev")
+PAYLOAD = ".claude/skills/add-onecli/payload"
+# Upstream behaviour Hive depends on without importing a file by name (a message protocol, a guard, an allowlist).
+FIXED_WATCH = [
+    "src/modules/mount-security/index.ts",
+    "src/cli/dispatch.ts", "src/cli/crud.ts", "src/cli/delivery-action.ts",
+    "src/delivery.ts", "src/delivery-guard.ts",
+    "src/guard/index.ts",
+    "src/mailbox/sqlite/paths.ts",
+    "src/command-gate.ts",
+    "container/agent-runner/src/poll-loop.ts", "container/agent-runner/src/db/messages-out.ts",
+    "container/agent-runner/src/mcp-tools/server.ts",
+]
+
+
+def git(repo, *args, check=True):
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    if check and p.returncode:
+        sys.exit(f"git {' '.join(args)}: {p.stderr.strip()}")
+    return p.stdout
+
+
+def split_opts(argv, names):
+    opts, rest, i = {}, [], 0
+    while i < len(argv):
+        if argv[i] in names:
+            opts[argv[i]] = argv[i + 1] if i + 1 < len(argv) else sys.exit(f"{argv[i]} needs a value")
+            i += 2
+        else:
+            rest.append(argv[i]); i += 1
+    return opts, rest
+
+
+def footprint(argv):
+    o, rest = split_opts(argv, {"--base", "--head"})
+    repo = rest[0] if rest else DEFAULT_REPO
+    head = o.get("--head", "hive")
+    base = o.get("--base") or git(repo, "merge-base", "upstream/main", head).strip()
+    actual = set(git(repo, "diff", "--diff-filter=M", "--name-only", base, head).split())
+    doc = git(repo, "show", f"{head}:docs/hive-footprint.md")
+    section = doc.split("## Modified upstream files", 1)[1].split("\n## ", 1)[0]
+    documented = set()
+    for line in section.splitlines():
+        if line.startswith("|") and not line.startswith("|---") and not line.startswith("| File"):
+            documented |= set(re.findall(r"`([^`]+)`", line.split("|")[1]))
+    extra, missing = sorted(actual - documented), sorted(documented - actual)
+    print(f"base {base[:12]}  head {head}: {len(actual)} modified upstream files, {len(documented)} documented")
+    for f in extra: print(f"  NOT DOCUMENTED (modified but not in the footprint): {f}")
+    for f in missing: print(f"  NOT MODIFIED (documented but unchanged): {f}")
+    print("footprint: " + ("true" if not extra and not missing else "FALSE, fix docs/hive-footprint.md first"))
+    return 1 if extra or missing else 0
+
+
+def overlay(argv):
+    o, rest = split_opts(argv, {"--ref"})
+    repo = rest[0] if rest else DEFAULT_REPO
+    ref = o.get("--ref", "hive")
+    files = sorted(git(repo, "ls-files", PAYLOAD).split())
+    bad = 0
+    for pf in files:
+        rel = pf[len(PAYLOAD) + 1:]
+        payload = open(os.path.join(repo, pf), "rb").read()
+        dest = os.path.join(repo, rel)
+        if not os.path.exists(dest):
+            kind = "missing"
+        else:
+            cur = open(dest, "rb").read()
+            if cur == payload:
+                kind = "same"
+            else:
+                old = subprocess.run(["git", "-C", repo, "show", f"{ref}:{pf}"], capture_output=True).stdout
+                kind = "stale" if cur == old else "local-edit"
+        if kind != "same": bad += 1
+        print(f"  {kind:10} {rel}")
+    print(f"overlay: {len(files)} files, {bad} not in sync" + ("" if not bad else " (stale: re-copy; local-edit: review first)"))
+    return 1 if bad else 0
+
+
+def our_imports(repo, ref):
+    """Upstream source files imported by files Hive added (not tests)."""
+    base = git(repo, "merge-base", "upstream/main", ref).strip()
+    added = [f for f in git(repo, "diff", "--diff-filter=A", "--name-only", base, ref).split()
+             if re.search(r"\.(ts|mts)$", f) and not re.search(r"\.test\.|/test/", f) and (f.startswith("src/") or f.startswith("container/agent-runner/src/"))]
+    added_set = set(added)
+    found = {}
+    for f in added:
+        text = git(repo, "show", f"{ref}:{f}", check=False)
+        for m in re.finditer(r"""(?:from|import)\s*\(?\s*['"](\.{1,2}/[^'"]+)['"]""", text):
+            p = os.path.normpath(os.path.join(os.path.dirname(f), re.sub(r"\.js$", ".ts", m.group(1))))
+            if not p.endswith(".ts"): p += ".ts"
+            if p in added_set: continue
+            if git(repo, "cat-file", "-e", f"{base}:{p}", check=False) == "" and subprocess.run(
+                    ["git", "-C", repo, "cat-file", "-e", f"{base}:{p}"], capture_output=True).returncode == 0:
+                found.setdefault(p, set()).add(f)
+    return found
+
+
+def deps(argv):
+    o, rest = split_opts(argv, {"--ref"})
+    if len(rest) < 2: sys.exit("usage: hive-sync-check deps FROM TO [REPO]")
+    frm, to = rest[0], rest[1]
+    repo = rest[2] if len(rest) > 2 else DEFAULT_REPO
+    ref = o.get("--ref", "hive")
+    watch = {p: {"(fixed list)"} for p in FIXED_WATCH}
+    for p, users in our_imports(repo, ref).items():
+        watch.setdefault(p, set()).update(users)
+    changed = set(git(repo, "diff", "--name-only", frm, to, "--", *sorted(watch)).split())
+    print(f"watching {len(watch)} upstream files; {len(changed)} changed between {frm} and {to}")
+    for p in sorted(changed):
+        users = sorted(watch[p])
+        print(f"  CHANGED {p}\n          used by: {', '.join(users[:4])}{' ...' if len(users) > 4 else ''}")
+    if not changed: print("  none: a clean merge here is not hiding a changed dependency")
+    return 0
+
+
+def run_json(tree, cmd, outfile):
+    full = f"nice -n 19 {cmd} --reporter=json --outputFile={outfile}"
+    subprocess.run(full, shell=True, cwd=tree, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        data = json.load(open(outfile))
+    except Exception:
+        sys.exit(f"no test report from {tree} (is pnpm/node on PATH and node_modules installed?)")
+    fails = {}
+    for f in data.get("testResults", []):
+        for t in f.get("assertionResults", []):
+            if t.get("status") == "failed":
+                fails[(os.path.relpath(f["name"], tree), t["fullName"])] = True
+    return set(fails), data.get("numTotalTests")
+
+
+def isolated_fails(tree, cmd, files, reruns):
+    """Tests in `files` that fail in EVERY isolated run (a flake passes at least once)."""
+    always = None
+    for i in range(reruns):
+        out = os.path.join(os.environ.get("CLAUDE_JOB_DIR", "/tmp"), f"hive-sync-rerun-{os.getpid()}-{i}.json")
+        full = f"nice -n 19 {cmd} --reporter=json --outputFile={out} " + " ".join(files)
+        subprocess.run(full, shell=True, cwd=tree, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            data = json.load(open(out))
+        except Exception:
+            return None
+        cur = {(os.path.relpath(f["name"], tree), t["fullName"]) for f in data.get("testResults", []) for t in f.get("assertionResults", []) if t.get("status") == "failed"}
+        always = cur if always is None else always & cur
+    return always or set()
+
+
+def baseline(argv):
+    o, rest = split_opts(argv, {"--cmd", "--reruns"})
+    if len(rest) != 2: sys.exit("usage: hive-sync-check baseline CANDIDATE_TREE REFERENCE_TREE")
+    cand, ref = rest
+    cmd = o.get("--cmd", "pnpm exec vitest run")
+    reruns = int(o.get("--reruns", "2"))
+    tmp = os.environ.get("CLAUDE_JOB_DIR", "/tmp")
+    res = {}
+    for name, tree in (("candidate", cand), ("reference", ref)):
+        fails, total = run_json(tree, cmd, os.path.join(tmp, f"hive-sync-{name}-{os.getpid()}.json"))
+        files = sorted({f for f, _ in fails})
+        stable = isolated_fails(tree, cmd, files, reruns) if files else set()
+        if stable is None: sys.exit(f"isolated rerun produced no report in {tree}")
+        res[name] = stable
+        print(f"{name}: {total} tests, {len(fails)} failed in the full run, {len(stable)} still fail in {reruns} isolated runs ({len(fails) - len(stable)} flaked)")
+    new, fixed = sorted(res["candidate"] - res["reference"]), sorted(res["reference"] - res["candidate"])
+    for f, t in new: print(f"  NEW FAILURE on candidate only: {f} > {t}")
+    for f, t in fixed: print(f"  fixed on candidate (fails on reference): {f} > {t}")
+    same = len(res["candidate"] & res["reference"])
+    print(f"baseline: {len(new)} new failures, {same} identical on both sides (environmental), {len(fixed)} fixed")
+    return 1 if new else 0
+
+
+def main():
+    cmds = {"footprint": footprint, "overlay": overlay, "deps": deps, "baseline": baseline}
+    if len(sys.argv) < 2 or sys.argv[1] not in cmds:
+        print(__doc__); return 2
+    return cmds[sys.argv[1]](sys.argv[2:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

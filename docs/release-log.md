@@ -41,3 +41,7 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 ## 2026-11-21: vault tools v0.6.5 applied
 
 Interactive embedding requests (briefing and search queries) now take priority over background warm-up work in the host worker (`x-embed-priority: background` header from the warm cache; per-tenant, per-input). Pinned v0.6.5 / f9b01196742a; applied with `--tags vault,embed,search,seeker,manager,vault-services` (14 changes, 0 failures); verify PASS. Cause being addressed: briefing timeouts at 25 s during bulk indexing (2026-11-19, 2026-11-20). Indexing itself finished 2026-11-21 (1,872 files, 4,941 vectors, nothing pending). Open: lower `hive_embed_cpu_quota` from 600% (needs approval); confirm a real briefing is fast.
+
+## 2026-11-21: scripts/hive-sync-check (tooling, no host change)
+
+Read-only checks for the upstream sync: `footprint` (modified upstream files equal the footprint table), `overlay` (OneCLI payload same/stale/local-edit/missing), `deps FROM TO` (upstream files Hive imports or relies on, changed between two refs), `baseline CANDIDATE REFERENCE` (host test failures on both trees, isolated reruns to drop flakes, new failures only). First run found the footprint table naming `bun.lock` instead of `container/agent-runner/bun.lock`; fixed in the fork (docs-only commit on `hive`, not tagged). `hive-sync-upstream` skill still to be updated to call it.
