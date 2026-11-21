@@ -97,52 +97,55 @@ refused attempts are audited. This replaces the per-action step-up for shims and
 4. The prompt editor with history, preview and rollback.
 5. `scripts/hive` helpers: create the login, reset it, show the audit tail.
 
-## Layered prompts (requested 2026-11-21; design, nothing built)
+## Prompt editing and context feeds (revised 2026-11-21)
 
-The operator wants to edit, in the page, four prompt layers that are joined in this order (outermost first):
+Decided: **one editable layer per agent is enough** (its persona and standing instructions: Lumen's character, Computation's "solve
+calculation and data tasks with ad-hoc Python, JavaScript, TypeScript and Bash scripts"). The four-layer idea (hive, owner, group, agent)
+is shelved; the Hive-wide text already ships in the pinned build (`PROJECTED_CONTRACT`), and a shared layer can be added later as a second
+file in the same mechanism.
 
-1. **Hive**: what every agent on the deployment is told about the system (tools, memory, briefings, safety habits).
-2. **Owner** ("the user's agents"): standing instructions for all of one person's agents (who they serve, house style, preferences).
-3. **Group**: instructions for a named set of agents (for example the "workers" or "family" set).
-4. **Agent**: that one agent's personality and standing instructions (Lumen's character; Computation's "solve calculation and data tasks
-   with ad-hoc Python, JavaScript, TypeScript and Bash scripts").
+### 1. The persona editor (one layer)
 
-The composed text is `Hive + Owner + Group + Agent`, each under its own heading, placed ahead of NanoClaw's canon and module sections.
+* Today the persona is `instructions.prepend.md` in the group folder, which the agent can rewrite (the folder is mounted read-write). The
+  page edits it where the agent cannot: `~/console/prompts/agents/<agentGroupId>/NNNN.md` with a `current` pointer, history kept, rollback
+  = a new version, diff against the previous version, size shown against the cap, composed preview. The host reads that file in
+  `readGroupPersona`'s place (fork change, environment variable for the directory, same safe-read rules; the old file is the fallback until
+  imported once). Edit mode required. Applies at the agent's next start.
 
-### What exists today (checked in the fork, 2026-11-21)
+### 2. Context feeds (requested: the calendar "at her fingertips")
 
-* One layer: a per-group file `instructions.prepend.md` in the group folder, read by `readGroupPersona` and emitted as a `# Persona` section
-  first in the composed `CLAUDE.md`; created once from the template (`stageGroupPersona`, flag `wx`: never overwrites). The composed file is
-  rebuilt on every container start, so a change reaches the agent at its next spawn.
-* The group folder is mounted read-write into the agent's container. So **today the agent can rewrite its own persona file**. For layers 1 to 3
-  that is wrong, and for layer 4 it should be a choice, not an accident.
+What exists: a projected-session agent's context is rebuilt every turn as ONE message (`<briefing>`, `<recent-turns>`, new message) after a
+system prompt that is stable (persona, contract). So the persistent cache prefix is the system prompt, and anything before the changing part
+of the message extends it.
 
-### Design
+* **A feed** is a small markdown file, written by the host (never by an agent), that the container reads at every turn and places FIRST in
+  the per-turn message as `<calendar as-of="...">`, ahead of `<briefing>`. While the feed is unchanged it extends the cached prefix; when it
+  changes, only text after it loses the cache. That is the trade-off the operator accepted: tokens spent only when the calendar changes
+  instead of a fetch every few turns.
+* **Delivery:** the feeds directory (`~/nanoclaw-feeds/<agentGroupId>/`) is bind-mounted read-only into the container as a directory, so a
+  refresh is seen on the next turn with no restart. The mount is added by the existing spawn-prepare hook. Fork change (own hive-v release):
+  mount, read at turn build, size cap per feed and in total, an "as of" stamp, a staleness note in the contract text ("a feed older than its
+  stated limit may be out of date: say so").
+* **Refresh:** a host-side job (systemd timer under the tenant, dormant until declared) fetches, renders and writes atomically; it is code in
+  its own repo, pinned like everything else. For a calendar: today plus the next N days, local time zone, one line per event with time,
+  title, place, attendees count, and the next free slots; changes only rewrite the file when the rendered text differs (so the cache is not
+  invalidated by a timestamp). Agents opt in per agent: Routine (today, scheduling) and Lumen (today and the week).
+* **Untrusted text:** event titles, descriptions and attendee names come from other people (an invite from a stranger is an injection path).
+  Feed text is rendered as quoted `> ` blocks under an untrusted-text rule, descriptions are cut to a short length or left out, and the
+  feed never carries links or instructions as such.
+* **Privacy:** a feed puts calendar content into the inference provider's context. It is per agent, declared in `host_vars`, and listed in
+  the page.
+* **In the page:** per agent, the feeds it receives (on/off inside the operator's ceiling), last refresh time, age, size, a preview of
+  exactly what the agent sees, and a refresh-now button (a refresh is a read of the source, not a change of the agent).
+* **Open decision:** the calendar source. Options: Google Calendar API with a read-only OAuth grant (expands recurring events properly,
+  needs a client and a refresh token stored 0600), or the calendar's private iCal address (a bearer secret in one file, needs a
+  recurrence-capable parser, simplest to start). Also whether the calendar is Google, iCloud or something else.
 
-* **Storage outside the agent's reach.** Layers live in the instance's private area (`~/console/prompts/`, the console's one writable path),
-  not in `groups/<folder>`. The host reads them when it composes. Layout: `hive/`, `owner/`, `groups/<name>/`, `agents/<agentGroupId>/`, each
-  with numbered versions (`0001.md`, ...) and a `current` pointer, plus `layers.json` (group membership: which agents belong to which named
-  group, validated against `ncl groups-list`). History is the version files plus the audit log (who, when, layer, before/after hashes).
-* **One small fork change** (its own hive-v release): the compose step also reads the four layers from a directory named by an environment
-  variable (the same pattern as `NANOCLAW_SHIMS_DIR`), with the same safe-read rules as `readGroupPersona` (no symlinks, regular files
-  only, size cap per layer). Absent directory = today's behaviour. The existing `instructions.prepend.md` becomes the fallback agent layer
-  until migrated, then is imported once as layer 4 and retired. No new `ncl` operation is needed.
-* **Authority.** Layer 1 is the operator's. For nanotest the operator holds the login, so it is editable in the page; for a tenant it is shown
-  read-only and shipped by infra (declared per deployment, `prompt_layers: {hive: editable|readonly}`). Layers 2 to 4 are the instance
-  holder's. Editing needs edit mode (fresh TOTP), as for shims.
-* **The editor.** Per layer: text, byte size beside the budget (per-layer cap and the composed total), a diff against the previous version,
-  preview of the composed document for a chosen agent (which layers, in order, which sections the cap would drop), save, and one-click
-  rollback (a rollback is a new version). "Applies at the agent's next start" with the existing restart button.
-* **Safety.** Prompt text is operator-authored but displayed escaped; a save never includes secrets by construction, but the page warns when a
-  layer looks like it holds a token or key. Agent-authored text is never a layer (an agent that wants its prompt changed asks; the page shows
-  the request). Layers are not in the vault or in any repo: they are private instance data, backed up with the instance.
-* **Open questions for the operator:** whether "group" means a set of agents you name (this design) or something NanoClaw already has; whether
-  an agent may propose edits to its own layer 4 (a queue the operator approves) or never.
+### Build order
 
-### Build order (replaces steps 3 and 4 above)
-
-0. Independent security review of `hive-console` (due; before any feature that writes persona text).
-1. Projected settings with ranges (read, validate, write through `ncl`).
-2. Fork: layered-prompt compose + migration of existing personas; release; pin; apply with go-ahead.
-3. Console: layer storage, editor, diff, preview, rollback, group membership.
-4. `scripts/hive` helpers: show the composed prompt for an agent, list versions.
+0. Independent security review of `hive-console` (due; it precedes any feature that writes prompt text).
+1. Projected settings with ranges.
+2. Fork: persona from the instance directory, and the feeds mount and turn-time injection; release; pin; apply with go-ahead.
+3. Feed refresher for the calendar (dormant role), then declare it for Routine and Lumen.
+4. Console: persona editor, feeds panel.
+5. `scripts/hive` helpers: show the composed prompt and the feeds an agent receives.
