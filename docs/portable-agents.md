@@ -38,3 +38,9 @@ that holds the vault.
 7. Tenants stay separate: one vault per tenant, a transfer stays inside one tenant's vault.
 
 Related: `docs/management-page.md` (persona editor, includes, feeds).
+
+## Later: cross-host management (noted 2026-11-21, not designed)
+Hosts will need to report conflicts and send sanitized logs. Starting thoughts: the vault is already the shared channel, so each host could
+write `.hive/hosts/<host>/` (status, conflict list, rotated sanitized logs); reports only, never commands (a command channel in a
+synced folder is an injection path); content like the embed worker's logs (counts, timings, codes, no text, no secrets); everything read back is
+untrusted data and escaped; one vault per tenant, so reports never cross tenants; surfaced in the console per tenant first.
