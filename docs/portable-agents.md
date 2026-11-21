@@ -17,6 +17,11 @@ that holds the vault.
 * A NAME collision needs two hosts with the same host name in one ecosystem (same instance name, same transcript paths): host names must be
   unique per ecosystem (to enforce: each host registers its name in the vault; a duplicate shows as Syncthing conflict files on the
   instance's transcript paths).
+* Host registration (agreed in principle): each host drops a file named after the host into a `.hive/hosts/` folder of the vault (outside the
+  memory index) holding the host name and an immutable identifier. Proposed identifier: a hash of the machine ID with an application key
+  (not the raw `/etc/machine-id`, which is meant to stay private, and not a MAC: NICs are many and changeable). Check at apply and in
+  `verify`: same name with a different id = duplicate host name, refuse; same id under two names = a cloned machine, warn. A guard
+  against accidents, not a security boundary (any synced device can write there).
 * Two different hosts running the same AGENT (`lumen`) at once is not a name collision: instance names differ and transcripts do not clash.
   The clash is in the shared agent workspace and manifest (item 2, lease).
 
