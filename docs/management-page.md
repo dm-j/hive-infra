@@ -96,3 +96,53 @@ refused attempts are audited. This replaces the per-action step-up for shims and
 3. Projected settings with ranges.
 4. The prompt editor with history, preview and rollback.
 5. `scripts/hive` helpers: create the login, reset it, show the audit tail.
+
+## Layered prompts (requested 2026-11-21; design, nothing built)
+
+The operator wants to edit, in the page, four prompt layers that are joined in this order (outermost first):
+
+1. **Hive**: what every agent on the deployment is told about the system (tools, memory, briefings, safety habits).
+2. **Owner** ("the user's agents"): standing instructions for all of one person's agents (who they serve, house style, preferences).
+3. **Group**: instructions for a named set of agents (for example the "workers" or "family" set).
+4. **Agent**: that one agent's personality and standing instructions (Lumen's character; Computation's "solve calculation and data tasks
+   with ad-hoc Python, JavaScript, TypeScript and Bash scripts").
+
+The composed text is `Hive + Owner + Group + Agent`, each under its own heading, placed ahead of NanoClaw's canon and module sections.
+
+### What exists today (checked in the fork, 2026-11-21)
+
+* One layer: a per-group file `instructions.prepend.md` in the group folder, read by `readGroupPersona` and emitted as a `# Persona` section
+  first in the composed `CLAUDE.md`; created once from the template (`stageGroupPersona`, flag `wx`: never overwrites). The composed file is
+  rebuilt on every container start, so a change reaches the agent at its next spawn.
+* The group folder is mounted read-write into the agent's container. So **today the agent can rewrite its own persona file**. For layers 1 to 3
+  that is wrong, and for layer 4 it should be a choice, not an accident.
+
+### Design
+
+* **Storage outside the agent's reach.** Layers live in the instance's private area (`~/console/prompts/`, the console's one writable path),
+  not in `groups/<folder>`. The host reads them when it composes. Layout: `hive/`, `owner/`, `groups/<name>/`, `agents/<agentGroupId>/`, each
+  with numbered versions (`0001.md`, ...) and a `current` pointer, plus `layers.json` (group membership: which agents belong to which named
+  group, validated against `ncl groups-list`). History is the version files plus the audit log (who, when, layer, before/after hashes).
+* **One small fork change** (its own hive-v release): the compose step also reads the four layers from a directory named by an environment
+  variable (the same pattern as `NANOCLAW_SHIMS_DIR`), with the same safe-read rules as `readGroupPersona` (no symlinks, regular files
+  only, size cap per layer). Absent directory = today's behaviour. The existing `instructions.prepend.md` becomes the fallback agent layer
+  until migrated, then is imported once as layer 4 and retired. No new `ncl` operation is needed.
+* **Authority.** Layer 1 is the operator's. For nanotest the operator holds the login, so it is editable in the page; for a tenant it is shown
+  read-only and shipped by infra (declared per deployment, `prompt_layers: {hive: editable|readonly}`). Layers 2 to 4 are the instance
+  holder's. Editing needs edit mode (fresh TOTP), as for shims.
+* **The editor.** Per layer: text, byte size beside the budget (per-layer cap and the composed total), a diff against the previous version,
+  preview of the composed document for a chosen agent (which layers, in order, which sections the cap would drop), save, and one-click
+  rollback (a rollback is a new version). "Applies at the agent's next start" with the existing restart button.
+* **Safety.** Prompt text is operator-authored but displayed escaped; a save never includes secrets by construction, but the page warns when a
+  layer looks like it holds a token or key. Agent-authored text is never a layer (an agent that wants its prompt changed asks; the page shows
+  the request). Layers are not in the vault or in any repo: they are private instance data, backed up with the instance.
+* **Open questions for the operator:** whether "group" means a set of agents you name (this design) or something NanoClaw already has; whether
+  an agent may propose edits to its own layer 4 (a queue the operator approves) or never.
+
+### Build order (replaces steps 3 and 4 above)
+
+0. Independent security review of `hive-console` (due; before any feature that writes persona text).
+1. Projected settings with ranges (read, validate, write through `ncl`).
+2. Fork: layered-prompt compose + migration of existing personas; release; pin; apply with go-ahead.
+3. Console: layer storage, editor, diff, preview, rollback, group membership.
+4. `scripts/hive` helpers: show the composed prompt for an agent, list versions.
