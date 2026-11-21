@@ -37,3 +37,7 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 
 2026-11-20 | hive-v0.1.6 (2b36aaf68b89) and hive-v0.1.7 (8a546935955e) | Applied together with vault tools v0.6.4 (bc6812cd9947) and console v0.1.3 already live. NanoClaw is now at upstream v2026.11.0 with `read_wiki_path` | apply 32 changes, 0 failures; verify PASS | Lumen answered a Godot question and read `10-Entities/Tools/Godot.md` through `wiki_read` (host log: `wiki read ok=true ms=604`). NOTE: that turn's briefing timed out at 25 s (`brief_request` code=timeout) while bulk embedding was running; the same happened once on 2026-11-19 00:05. Before bulk embedding, briefings took 3 to 10 s.
 2026-11-20 | v0.6.4 (bc6812cd9947) | Background embedding warm-up has its own timeout; vectors 3387 -> 3441 and pending 157 -> 152 within minutes of the apply (it was stalled before) | verify PASS | see the briefing note above
+
+## 2026-11-21: vault tools v0.6.5 applied
+
+Interactive embedding requests (briefing and search queries) now take priority over background warm-up work in the host worker (`x-embed-priority: background` header from the warm cache; per-tenant, per-input). Pinned v0.6.5 / f9b01196742a; applied with `--tags vault,embed,search,seeker,manager,vault-services` (14 changes, 0 failures); verify PASS. Cause being addressed: briefing timeouts at 25 s during bulk indexing (2026-11-19, 2026-11-20). Indexing itself finished 2026-11-21 (1,872 files, 4,941 vectors, nothing pending). Open: lower `hive_embed_cpu_quota` from 600% (needs approval); confirm a real briefing is fast.
