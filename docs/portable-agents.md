@@ -61,7 +61,11 @@ whose NAME carries the fact. No server, no database, no network protocol between
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    SETTLED 2026-11-21 (see 'Item 1 decisions'): agent name = identity within a vault, so same name = same agent; `~` is the portable home
    `Agents/<agent>/home/`, `~inst` the instance space. A move = OneCLI needs met + the fleet agrees which host-tenant holds the lease.
-   Guards: creating an agent whose name already exists in the vault is 'adopt the existing agent', never a silent merge; names are
+   Guards (corrected by the operator: independent creation of one name shows up as Syncthing conflict files, not a silent merge): every agent
+   has a `manifest.json` written at creation with a random creation token, so two independent creations ALWAYS conflict on that file; a periodic
+   conflict sweep (`*.sync-conflict-*` under the vault, in `verify` and the management page) reports it as a problem; when the name is already
+   visible locally, create offers 'adopt the existing agent' first. Only distinct files in one folder could merge silently, which the manifest
+   sentinel covers. Names are
    lowercase `[a-z0-9-]` (case-insensitive desktops); a retired name leaves a tombstone so it is not reused by accident.
    (Earlier text, kept for the record:) Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
    destinations and members?), shim grants (applied inside the new host's ceiling, rest reported), import authority (explicit operator step
