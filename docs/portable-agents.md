@@ -25,6 +25,13 @@ that holds the vault.
 * Two different hosts running the same AGENT (`lumen`) at once is not a name collision: instance names differ and transcripts do not clash.
   The clash is in the shared agent workspace and manifest (item 2, lease).
 
+* Owner (agreed 2026-11-21): the same person may own several host-tenants (`hive-nanotest`, `other-othertenant`). So the vault is the
+  OWNER's boundary: one vault per owner, any number of that owner's host-tenants attach to it. A tenant account is a place where agents
+  run, not the privacy boundary. Consequences: agent names are unique per vault (across all of the owner's tenants); `lumen` on two
+  host-tenants is one agent unless named differently; the cross-host and tenant-privacy rules apply BETWEEN vaults (owners), e.g. a friend's
+  vault is separate and the operator is blind to it. Where the owner is recorded: `.hive/owner.json` in the vault (id, display name, the
+  attached host-tenants), to be designed.
+
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    IN DISCUSSION. Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
@@ -35,7 +42,7 @@ that holds the vault.
 4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
 5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
 6. Approval state (hashes for agent-maintained prompt files) lives on the host, never in the vault.
-7. Tenants stay separate: one vault per tenant, a transfer stays inside one tenant's vault.
+7. Owners stay separate: one vault per owner (not per tenant account); a transfer stays inside one owner's vault.
 
 Related: `docs/management-page.md` (persona editor, includes, feeds).
 
