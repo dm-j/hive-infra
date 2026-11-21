@@ -50,6 +50,8 @@ whose NAME carries the fact. No server, no database, no network protocol between
   host; task fragments such as Computation's scripting instructions). Wiring: destinations by agent name travel, channel bindings are
   intent only (checklist). Shim grants: names only, applied inside the new host's pool and ceiling, rest reported. Import: dry-run plan,
   operator confirms, never triggered by a sync arrival.
+* Include paths are vault-relative (operator's point): `~` and the other forms resolve against the host's configured vault root, so a moved
+  vault or a different mount path changes nothing; includes never hold absolute paths, and `..` is refused.
 * Include path convention (proposal under discussion): a Linux-like `~`. The operator suggested `~` for hive-nanotest-lumen resolving to
   `<vault>/hive/nanotest/lumen/home/`. Issue: that path is keyed on the host, so a moved Lumen would not find its identity; the shared
   identity wants a host-independent home. Candidate: `~/x` = the agent's portable home `Agents/<agent>/home/x`; `~inst/x` = its instance-local
