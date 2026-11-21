@@ -83,3 +83,8 @@ Hosts will need to report conflicts and send sanitized logs. Starting thoughts: 
 write `.hive/hosts/<host>/` (status, conflict list, rotated sanitized logs); reports only, never commands (a command channel in a
 synced folder is an injection path); content like the embed worker's logs (counts, timings, codes, no text, no secrets); everything read back is
 untrusted data and escaped; one vault per tenant, so reports never cross tenants; surfaced in the console per tenant first.
+
+## Out of scope at this level (operator, 2026-11-21)
+Accidentally partitioned setups (two groups of hosts that each believe they hold the whole vault, so Syncthing sees no conflict) cannot be
+detected by file conflicts and are not handled here. That is a policy question, likely for a host-level background agent that tries to
+reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) would be the evidence such an agent reads.
