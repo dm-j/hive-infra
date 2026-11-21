@@ -1,0 +1,31 @@
+# Portable agents: workspace in the vault (discussion record, 2026-11-21)
+
+Status: design discussion with the operator, item by item (operator says when to move on). Nothing built.
+
+Idea: an agent's whole workspace lives in the Syncthing-synced vault, so an agent that runs on one server can be moved to any server
+that holds the vault.
+
+## Naming (agreed)
+* Server (`hive`) / Linux user = tenant = deployment (`nanotest`) / agent (`lumen`). Instance name = `hive-nanotest-lumen`.
+* This is already the vault's scheme: transcripts carry `instance: hive-nanotest-lumen` and `conversation: cli-local`, stored at
+  `20-Daily/Transcripts/<yyyy>/<mm>/<dd>/<instance>/<conversation>.md` (checked 2026-11-21).
+* NanoClaw's internal `ag-<uuid>` is host-local and does not travel.
+* After a move the agent has a NEW instance name (new host part) and writes a NEW transcript; the old transcripts stay. Briefings are built from
+  everything in the vault (documents, entities, transcripts, digests), so the moved agent is briefed from the same collection. Identity
+  across hosts therefore needs no stable transcript key. The vault is the tenant boundary (one tenant, one vault), so tenant names need
+  not be globally unique; an agent name must be unique within a vault.
+* Two hosts running the same agent name against one vault at once = the conflict case (item 2, lease).
+
+## Items (in order)
+1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
+   IN DISCUSSION. Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
+   destinations and members?), shim grants (applied inside the new host's ceiling, rest reported), import authority (explicit operator step
+   with a diff).
+2. One host at a time: home-host marker and lease.
+3. Databases and caches must not sync: `.stignore` template, SQLite outside the synced path.
+4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
+5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
+6. Approval state (hashes for agent-maintained prompt files) lives on the host, never in the vault.
+7. Tenants stay separate: one vault per tenant, a transfer stays inside one tenant's vault.
+
+Related: `docs/management-page.md` (persona editor, includes, feeds).
