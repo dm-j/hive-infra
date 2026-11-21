@@ -41,6 +41,20 @@ whose NAME carries the fact. No server, no database, no network protocol between
   and a check on start, not mutual exclusion).
 * Reports and markers are data, never commands (see cross-host note).
 
+## Item 1 decisions (operator, 2026-11-21)
+* Members (channel sender identifiers) ARE in the manifest, editable in the management page; reviewing them is a step of every transfer.
+* No secrets, but the manifest carries a `needs` list so a transfer is never "broken with no idea what to put where": per entry a label,
+  the KIND of thing (Telegram bot token, Discord bot API key, third-party service password, ...), what it is for and what stops working
+  without it, and the exact OneCLI secret name/host pattern to store it under. Values never.
+* The persona is NOT part of the manifest. Composable identities and tasks come from include files (a shared base identity for Lumen on any
+  host; task fragments such as Computation's scripting instructions). Wiring: destinations by agent name travel, channel bindings are
+  intent only (checklist). Shim grants: names only, applied inside the new host's pool and ceiling, rest reported. Import: dry-run plan,
+  operator confirms, never triggered by a sync arrival.
+* Include path convention (proposal under discussion): a Linux-like `~`. The operator suggested `~` for hive-nanotest-lumen resolving to
+  `<vault>/hive/nanotest/lumen/home/`. Issue: that path is keyed on the host, so a moved Lumen would not find its identity; the shared
+  identity wants a host-independent home. Candidate: `~/x` = the agent's portable home `Agents/<agent>/home/x`; `~inst/x` = its instance-local
+  space `Agents/<agent>/instances/<host>-<tenant>/x`; `~other/x` = another agent's home, read-only and only when the include entry declares it.
+
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    IN DISCUSSION. Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
