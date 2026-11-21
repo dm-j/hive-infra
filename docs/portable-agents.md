@@ -32,6 +32,15 @@ that holds the vault.
   vault is separate and the operator is blind to it. Where the owner is recorded: `.hive/owner.json` in the vault (id, display name, the
   attached host-tenants), to be designed.
 
+## Principle (operator, 2026-11-21)
+The vault is the point of integration for an owner's whole fleet, handled entirely by Syncthing and files: manifests, and 0-byte marker files
+whose NAME carries the fact. No server, no database, no network protocol between hosts. Design rules that follow:
+* One writer per file. A host writes only files named for itself (`hosts/<host>.json`, a lease marker for its own claim), so Syncthing has
+  nothing to merge and conflict copies only appear when the rule is broken (which is the alarm).
+* Syncthing is eventually consistent: a marker is a claim that others see later, not a lock. Item 2 must work with that (claims with expiry
+  and a check on start, not mutual exclusion).
+* Reports and markers are data, never commands (see cross-host note).
+
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    IN DISCUSSION. Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
