@@ -45,3 +45,7 @@ Interactive embedding requests (briefing and search queries) now take priority o
 ## 2026-11-21: scripts/hive-sync-check (tooling, no host change)
 
 Read-only checks for the upstream sync: `footprint` (modified upstream files equal the footprint table), `overlay` (OneCLI payload same/stale/local-edit/missing), `deps FROM TO` (upstream files Hive imports or relies on, changed between two refs), `baseline CANDIDATE REFERENCE` (host test failures on both trees, isolated reruns to drop flakes, new failures only). First run found the footprint table naming `bun.lock` instead of `container/agent-runner/bun.lock`; fixed in the fork (docs-only commit on `hive`, not tagged). `hive-sync-upstream` skill still to be updated to call it.
+
+## 2026-11-21: sync skill uses hive-sync-check; formatting commit
+
+`hive-sync-upstream` now calls `scripts/hive-sync-check` (footprint gate, `deps` before merging, `overlay` after re-copy, `baseline` instead of hand-compared counts) and records the tooling lessons (niced runs, stable node/pnpm PATH, `CI=true pnpm install --frozen-lockfile --offline`). Fork: prettier applied to the 20 Hive-added `src` files only (`4110684b` on `hive`, formatting only, untouched upstream files keep merges small; not tagged, not deployed; the hive-v0.1.7 pin is unchanged). `hive_embed_cpu_quota` left at 600% by operator decision pending (see below).

@@ -29,13 +29,16 @@ what we changed and why, and anything outside it is a stop.
 ```
 B=$(git merge-base upstream/main hive); git diff --diff-filter=M --stat $B hive
 ```
-lists exactly the files in `docs/hive-footprint.md`. If not, fix the document first.
+lists exactly the files in `docs/hive-footprint.md`. If not, fix the document first. `scripts/hive-sync-check footprint` does this
+comparison for you (it prints extra and missing files).
 
 ## Procedure
 
 1. **Fetch and read.** `git fetch upstream --tags`; choose the target; `git log --oneline hive..<target> | wc -l`;
    read the release notes between the base and the target. Evidence: the target (tag and hash), the number of commits, any
-   migration or breaking-change notes quoted in one line each.
+   migration or breaking-change notes quoted in one line each. Run `scripts/hive-sync-check deps hive-base-tag <target>`: every
+   upstream file Hive imports or relies on that changed is read before the merge is trusted (a clean textual merge can hide a
+   changed meaning, e.g. the mailbox, CLI dispatch, delivery actions, mount-security).
 2. **Scratch branch and merge.** `git switch -c sync/<date>-<target> hive && git merge <target>`. Evidence: the list of
    conflicted files (or none).
 3. **Resolve by the footprint.**
@@ -53,7 +56,12 @@ lists exactly the files in `docs/hive-footprint.md`. If not, fix the document fi
    hive-infra runs (`hive_onecli_version`); a mismatch is a stop (it is a gateway upgrade, its own release). Each channel in
    `docs/channels.md`: `git fetch upstream channels`, record the new SHA, re-copy that adapter's files, re-run its step 6 review
    on the diff against the previously recorded SHA (not the whole file), update the row.
-5. **Prove it.** Full host and container test suites, both typechecks, frozen-lockfile installs, `pnpm run build`. Fix failures
+   After re-copying, `scripts/hive-sync-check overlay` must say 0 not in sync; `stale` means re-copy, `local-edit` means review first.
+5. **Prove it.** Run everything niced (`nice -n 19`) and never un-niced on the production host: it shares CPU with the embedding worker.
+   Tooling comes from a stable place, not a guess: node at `/opt/hive/node/current/bin`, pnpm and bun on PATH, installs with
+   `CI=true pnpm install --frozen-lockfile --offline` (a half install loses `node_modules/.bin` and the husky hook). Compare with
+   `scripts/hive-sync-check baseline <scratch tree> <hive tree>`: failures identical on both sides are environmental, timing flakes
+   are dropped by isolated reruns, only NEW failures are ours to fix. Do not hand-compare counts. Full host and container test suites, both typechecks, frozen-lockfile installs, `pnpm run build`. Fix failures
    that are ours; a failure in upstream's own tests is a stop (report it). Evidence: counts equal or better than before.
 6. **Exercise the Hive paths** that upstream cannot test for us: the Pi provider conformance and projected tests, shims,
    `ncl projected`, the briefing module, and a registration test per channel (present with token, absent without).
