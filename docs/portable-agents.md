@@ -14,7 +14,11 @@ that holds the vault.
   everything in the vault (documents, entities, transcripts, digests), so the moved agent is briefed from the same collection. Identity
   across hosts therefore needs no stable transcript key. The vault is the tenant boundary (one tenant, one vault), so tenant names need
   not be globally unique; an agent name must be unique within a vault.
-* Two hosts running the same agent name against one vault at once = the conflict case (item 2, lease).
+* A NAME collision needs two hosts with the same host name in one ecosystem (same instance name, same transcript paths): host names must be
+  unique per ecosystem (to enforce: each host registers its name in the vault; a duplicate shows as Syncthing conflict files on the
+  instance's transcript paths).
+* Two different hosts running the same AGENT (`lumen`) at once is not a name collision: instance names differ and transcripts do not clash.
+  The clash is in the shared agent workspace and manifest (item 2, lease).
 
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
