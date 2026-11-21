@@ -32,3 +32,8 @@ Format: `date | component tag (hash12) | what | verify | smoke test`
 2026-11-19 | v0.1.2 (bdd9db675b04) | Read-only by default; edit mode (fresh code, time-limited, server-enforced) | lint PASS | NOT APPLIED
 2026-11-19 | v0.1.3 (e2ef9f5dbf50) | Shims page: grant and revoke inside the operator's ceiling (edit mode only), restart a group's container; no ceiling means nothing is offered | lint PASS | NOT APPLIED
 2026-11-19 | infra | NanoClaw shims provisioning (pool from a private source, operator ceiling, `NANOCLAW_SHIMS_DIR`, verify section) | lint PASS, dormant dry run: 0 shim changes | NOT DECLARED for any deployment, nothing applied
+
+## Applied 2026-11-20 (entries above marked NOT APPLIED were applied then)
+
+2026-11-20 | hive-v0.1.6 (2b36aaf68b89) and hive-v0.1.7 (8a546935955e) | Applied together with vault tools v0.6.4 (bc6812cd9947) and console v0.1.3 already live. NanoClaw is now at upstream v2026.11.0 with `read_wiki_path` | apply 32 changes, 0 failures; verify PASS | Lumen answered a Godot question and read `10-Entities/Tools/Godot.md` through `wiki_read` (host log: `wiki read ok=true ms=604`). NOTE: that turn's briefing timed out at 25 s (`brief_request` code=timeout) while bulk embedding was running; the same happened once on 2026-11-19 00:05. Before bulk embedding, briefings took 3 to 10 s.
+2026-11-20 | v0.6.4 (bc6812cd9947) | Background embedding warm-up has its own timeout; vectors 3387 -> 3441 and pending 157 -> 152 within minutes of the apply (it was stalled before) | verify PASS | see the briefing note above
