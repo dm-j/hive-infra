@@ -158,6 +158,31 @@ All supported devices are hosts provisioned by hive-infra, so everything below i
 6. Size: warn-only (no hard cap on a synced folder). `verify` and the page warn when one agent's home passes 2 GB or `agents/` as a whole passes
    10 GB (thresholds to be tuned).
 
+### Item 6: approval state lives on the host, never in the vault (SETTLED 2026-11-22)
+The agent-maintained prompt file (the "limited self-direction" file in the agent's home) is agent-writable and synced, so the record of what the
+owner approved must live where no agent can write.
+* The host stores the approved TEXT, not only its hash, in the console's own store (`~/console/approvals/<agent>/<file>/`: `approved.md` plus a
+  record with sha256, size, approved-at, approved-by, auto or manual). The prompt is composed from the approved copy, never from the live file
+  (no check-then-read window). The store is outside the owner root (never synced) and in no container's mounts.
+* Pending edits are shown as a diff (live file against approved copy). Approval needs edit mode with a fresh TOTP. Until approved, the agent runs on
+  the old approved text. A deletion or emptying is also a pending change.
+* History: the last 8 approved versions (rollback from the page). File size cap 8 KB.
+* Prompt placement: its own labelled section ranked below persona and contract ("the agent's own standing notes, approved by the owner on <date>");
+  it changes only on approval, so the prefix cache is stable between approvals.
+* Auto-accept: per-agent host-side flag, default off; when on, edits apply at once but each is logged in a visible changelog and the size cap
+  still applies. Turning it on needs edit mode and TOTP.
+* Approval scope is a per-host-tenant setting, default `host` (a moved agent starts unapproved and the owner reviews once on the new host). The
+  owner may change it to `global` (operator: an approved change should not need approving again merely because the agent moved). In `global` mode
+  approvals are shared through `.hive/approvals/<agent>/<file>/<sha256>` (content-addressed: the file name is the hash of its content, which the
+  reading host re-checks; write-once records naming the approving host-tenant and time). `.hive/` is synced to hosts but mounted in no container.
+  Caveat, stated in the page: records in `.hive/` are unauthenticated (any device that can write the synced root can plant one), the same gap as the
+  manifest (a per-owner signing key is the later fix), which is why `host` is the default. Changing the scope needs edit mode and TOTP.
+* The rule is general: any include that resolves into `agents/` goes through approval; includes into `vault/` are trusted and read live.
+* Persona: the persona file is read-only to the agent (today `instructions.prepend.md` is mounted read-write at `/workspace/agent`; fork change:
+  mount it read-only or keep it out of the agent's mounts). If the agent wants it changed, it asks the owner; the only agent-writable prompt input
+  is the approved self-direction file.
+* To verify in the hive-console security review: agent containers cannot reach the console.
+
 ### Unsupported devices (operator: a risky hack, not part of the workflow; not made easy, not made painful)
 A device outside hive-infra's provisioning (for example a desktop running a sync client or Obsidian) is outside the design and gets none of its
 checks. If one is used anyway: set its `.stignore` BEFORE the first sync, because the file is per device and not synced. Minimum content:
@@ -184,7 +209,7 @@ written by agents. Nothing verifies this, and no procedure is promised.
 3. Databases and caches must not sync: scratch via `/tmp` + per-agent `/var/tmp` (see exchange design); ignore list as backstop; sweep. SETTLED 2026-11-21 (see exchange design).
 4. Agent-written files vs trusted memory: SETTLED 2026-11-22 (see 'Layout and trust'): `agents/` is a sibling of `vault/`, never mounted by the vault container; structural exclusion; promote is an explicit host-side copy.
 5. Syncthing spreads agent writes to every device: SETTLED 2026-11-22 (see 'Layout and trust'): ignorePerms, scripted `.stignore`, symlink rule, warn-only size thresholds; desktops unsupported.
-6. Approval state (hashes for agent-maintained prompt files) lives on the host, never in the vault.
+6. Approval state (approved text for agent-maintained prompt files) lives on the host, never in the vault: SETTLED 2026-11-22 (see 'Layout and trust'): scope `host` by default, owner may choose `global` via `.hive/approvals/`; 8 versions, 8 KB; persona read-only to the agent.
 7. Owners stay separate: one vault per owner (not per tenant account); a transfer stays inside one owner's vault.
 
 Related: `docs/management-page.md` (persona editor, includes, feeds).
@@ -213,6 +238,7 @@ reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) 
 | Manifest export and import, `needs` list | fork and `scripts/hive` | not started |
 | Host registration file, conflict sweep, Syncthing ignore list, `ignorePerms`, size warnings | infra roles and `verify` | not started |
 | Re-layout to `<owner root>/{vault,agents,.hive}` (Syncthing root moves up one level; vault mount source, Obsidian path change) | `hive_syncthing`, vault role, tenant script | not started; read how Syncthing is configured today first |
-| Management page: persona editor, members, includes, feeds, transfers | hive-console | not started |
+| Management page: persona editor, members, includes, feeds, transfers, approvals (pending diff, history of 8, scope, auto-accept) | hive-console | not started |
+| Persona mounted read-only to the agent | fork (`container-runner`) | not started |
 Procedures for the two dormant roles: `docs/procedures.md` section 6.
 
