@@ -49,3 +49,7 @@ Read-only checks for the upstream sync: `footprint` (modified upstream files equ
 ## 2026-11-21: sync skill uses hive-sync-check; formatting commit
 
 `hive-sync-upstream` now calls `scripts/hive-sync-check` (footprint gate, `deps` before merging, `overlay` after re-copy, `baseline` instead of hand-compared counts) and records the tooling lessons (niced runs, stable node/pnpm PATH, `CI=true pnpm install --frozen-lockfile --offline`). Fork: prettier applied to the 20 Hive-added `src` files only (`4110684b` on `hive`, formatting only, untouched upstream files keep merges small; not tagged, not deployed; the hive-v0.1.7 pin is unchanged). `hive_embed_cpu_quota` left at 600% by operator decision pending (see below).
+
+## 2026-11-21: pruned old images and build cache (operator: prune old containers freely)
+
+nanotest rootless Docker: no stopped containers existed (8 running). Removed old image tags (hive-nanoclaw-agent v0.1.2 to v0.1.5; hive-vault tags older than v0.6.4; the pre-Hive `nanoclaw-agent-v2-3ea5148c`; hello-world), all unused build cache. Kept current and previous releases for rollback (hive-nanoclaw-agent 8a546935955e and 2b36aaf68b89, hive-vault f9b01196742a and bc6812cd9947, tag `nanoclaw-agent-v2-nanotest:latest`). Docker store 18 GB to 11 GB, root volume 48 GB to 42 GB used. All containers still healthy. The sync-check scratch builds are unaffected.

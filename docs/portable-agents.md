@@ -110,6 +110,12 @@ recreated). The OLDEST claim holds the agent.
   agent going wild up to the tenant cap is acceptable. Declared per deployment (`scratch_quota`, proposed default 10 GB, optional per-agent
   ceiling), one quota object over the tenant's scratch parent directory, warning at 80%. Mechanism (filesystem project quota, loop image, or
   a size check) waits for a look at the host filesystem, not yet done.
+* Quota mechanism (looked at 2026-11-21): `/` is one ext4 volume (221 GB, no `project`/`quota` feature, no `prjquota`), so a hard per-tenant
+  cap uses a loop-mounted ext4 image per tenant (sparse file, systemd mount unit, size declared per deployment, grown with resize2fs),
+  which works on any fresh install; a `project` mode is available when a host declares a volume with project quotas. Warning at 80% from a
+  size check. Operator requirement: the system is re-creatable and re-deployable, and this server will be WIPED and rebuilt by Ansible when
+  the project is done, so every feature here (scratch directories, the quota image, mounts, Syncthing folder and ignore settings, host
+  registration, per-tenant declarations) is provisioned by a role and asserted by `scripts/hive verify`, never made by hand.
 * No real timeout (operator): the agent is TOLD inbox files are short-lived so it does not procrastinate until the file drops out of its
   context; the host does not actually delete on that clock (the cold, size-capped audit store and the tenant quota bound the space). Proposed
   wording that stays true: "inbox files are meant to be collected within 20 minutes; collect them promptly". Late receives are served and
