@@ -63,8 +63,14 @@ the claim (proposed: also in the NAME, `<timestamp>.<host>-<tenant>`, so sorting
 recreated). The OLDEST claim holds the agent.
 * A host writes only its own claims; any host may DELETE a claim (idempotent; deleting is the transfer). One-writer-per-file concerns
   content, and a write-once file has no content conflicts, only deletes, which Syncthing handles.
-* Before running: no claim, or only its own = run (a first claim on an empty queue waits about 2 minutes for sync, then re-checks). An older
-  claim from another host = do not run; the claim stays in the queue as a transfer request; the owner is asked whether to transfer.
+* The wake check (operator's formulation, 2026-11-21), claim names ending in the instance id (`<timestamp>.hive-nanotest-lumen`):
+  list the claim files sorted by name.
+  - The first one ends in my instance id: run.
+  - The first one is another host's: do NOT execute; send a throttled request for an owner decision (surfaced in the management page and,
+    where the host has a channel to the owner, as a message). My own claim, if I had one, stays in the queue as the transfer request.
+  - No claim exists: write my own and execute (no settle wait).
+  Two hosts waking inside the sync lag can both find the queue empty and both run one turn; the next wake of each finds two claims and the
+  younger stands down. That window is accepted as rare and bounded by one turn.
 * EVERY wake verifies the claim before executing (operator, 2026-11-21): the agent runs only if its own claim is the oldest in the queue.
   That replaces any directory watch or 'step up monitoring': a holder whose claim has been deleted (with another claim present) finds out at its next
   wake and stands down; the exposure is at most one turn. The check is a directory listing, so its cost is trivial.
