@@ -123,6 +123,51 @@ recreated). The OLDEST claim holds the agent.
   but has not yet been collected."
 * My defaults unless the operator objects: working directory `/var/tmp/work`; no age cleanup of `/var/tmp`; the quota above (tenant-wide, not per agent); a periodic size check that warns and refuses new sends if no hard cap is available.
 
+## Layout and trust (items 4 and 5, operator discussion 2026-11-22)
+This section SUPERSEDES the paths above that put `Agents/...`, `Exchange/` and `.hive/` inside the vault. One Syncthing folder is shared at the
+owner root; the vault is a sibling directory, not the root:
+```
+<owner root>/            the one Syncthing folder (carries .stfolder and, per host, .stignore)
+  vault/                 trusted memory: notes, entities, digests, transcripts. Seeker and the vault container mount ONLY this.
+  agents/                agent territory, never indexed: <agent>/home/ (workspace, persona, feeds), <agent>/.lease/,
+                         <agent>/instances/<host>-<tenant>/, Exchange/<recipient>/in/<request-id>/
+  .hive/                 fleet control, written by hosts: hosts/<host>.json, owner.json, per-host .alive
+```
+Wherever earlier sections say `Agents/<agent>/...` read `agents/<agent>/...`, and `Exchange/` is `agents/Exchange/`.
+
+### Item 4: agent-written files vs trusted memory (SETTLED)
+* The exclusion is structural, not configured: the vault container and Seeker do not mount `agents/`, so no agent-written file can be indexed or
+  appear in a briefing as the owner's own writing. Obsidian-style clients open `vault/` only.
+* Promotion into trusted memory is an explicit host-side copy from `agents/<agent>/home/...` into `vault/...`, offered by the management page,
+  which records who promoted what and when. Nothing crosses by itself.
+* An opt-in lower-trust collection (read-only mount of one agent's home as a separate Seeker collection, never in briefings, always in `> `
+  blocks) is deferred; the layout needs no change to add it later.
+* An include of a file from `vault/` is trusted; an include from an agent's own home is agent-written and goes through approval by hash (item 6).
+* Transcripts stay in `vault/` (system-written). Agents' writes into `vault/` through the vault tools are a separate, existing design question.
+
+### Item 5: Syncthing spreads agent writes to every device (SETTLED)
+All supported devices are hosts provisioned by hive-infra, so everything below is scripted at tenant creation and asserted by `verify`.
+1. No permission bits travel: folder `ignorePerms: true`. Nothing in the system runs a file from `agents/`.
+2. A shared ignore list, written to `.stignore` by the tenant-creation script (the file is per device and not synced):
+   `*.db *.db-wal *.db-shm *.sqlite* node_modules .venv __pycache__ .cache *.pyc *.tmp`. It is a safety net; caches and working files live in
+   `/var/tmp` (item 3).
+3. Symlinks sync as symlinks. Every host-side reader of agent files (the `~` include resolver, promote, feeds mount, exchange handler) resolves the
+   real path and refuses anything outside its allowed root. Symlinks that resolve inside an allowed root stay permitted.
+4. One writer per agent home: only the lease holder writes `agents/<agent>/home/`; the conflict sweep notices when that breaks.
+5. No Receive Only on agent hosts (they write).
+6. Size: warn-only (no hard cap on a synced folder). `verify` and the page warn when one agent's home passes 2 GB or `agents/` as a whole passes
+   10 GB (thresholds to be tuned).
+
+### Unsupported devices (operator: a risky hack, not part of the workflow; not made easy, not made painful)
+A device outside hive-infra's provisioning (for example a desktop running a sync client or Obsidian) is outside the design and gets none of its
+checks. If one is used anyway: set its `.stignore` BEFORE the first sync, because the file is per device and not synced. Minimum content:
+```
+/agents
+/.hive
+```
+(add the ignore list above if it will ever hold `agents/`). A device without these lines receives every agent's files, including scripts
+written by agents. Nothing verifies this, and no procedure is promised.
+
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    SETTLED 2026-11-21 (see 'Item 1 decisions'): agent name = identity within a vault, so same name = same agent; `~` is the portable home
@@ -137,8 +182,8 @@ recreated). The OLDEST claim holds the agent.
    with a diff).
 2. One host at a time: the claim queue above. SETTLED 2026-11-21 (timestamped claim names, per-wake verification).
 3. Databases and caches must not sync: scratch via `/tmp` + per-agent `/var/tmp` (see exchange design); ignore list as backstop; sweep. SETTLED 2026-11-21 (see exchange design).
-4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
-5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
+4. Agent-written files vs trusted memory: SETTLED 2026-11-22 (see 'Layout and trust'): `agents/` is a sibling of `vault/`, never mounted by the vault container; structural exclusion; promote is an explicit host-side copy.
+5. Syncthing spreads agent writes to every device: SETTLED 2026-11-22 (see 'Layout and trust'): ignorePerms, scripted `.stignore`, symlink rule, warn-only size thresholds; desktops unsupported.
 6. Approval state (hashes for agent-maintained prompt files) lives on the host, never in the vault.
 7. Owners stay separate: one vault per owner (not per tenant account); a transfer stays inside one owner's vault.
 
@@ -166,7 +211,8 @@ reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) 
 | `send_file_to_agent` and receive, inbox in the vault, transfer log | fork module `exchange`, Pi tools | not started |
 | Persona from the instance directory, host-resolved includes, `~` | fork | not started |
 | Manifest export and import, `needs` list | fork and `scripts/hive` | not started |
-| Host registration file, conflict sweep, Syncthing ignore list | infra roles and `verify` | not started |
+| Host registration file, conflict sweep, Syncthing ignore list, `ignorePerms`, size warnings | infra roles and `verify` | not started |
+| Re-layout to `<owner root>/{vault,agents,.hive}` (Syncthing root moves up one level; vault mount source, Obsidian path change) | `hive_syncthing`, vault role, tenant script | not started; read how Syncthing is configured today first |
 | Management page: persona editor, members, includes, feeds, transfers | hive-console | not started |
 Procedures for the two dormant roles: `docs/procedures.md` section 6.
 
