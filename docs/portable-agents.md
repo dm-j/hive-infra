@@ -183,6 +183,22 @@ owner approved must live where no agent can write.
   is the approved self-direction file.
 * To verify in the hive-console security review: agent containers cannot reach the console.
 
+### Item 7: owners stay separate (SETTLED 2026-11-22)
+* An owner is identified by the ROOT, not by a person: the owner ID in `.hive/owner.json` is a random identifier created with the root, and every
+  host-tenant attached to that root belongs to that owner. No separate cross-host identity is needed or designed.
+* One tenant attaches to exactly one owner root. Two owners means two tenants and two roots (each its own Syncthing folder); a host may serve both.
+  Nothing crosses between roots automatically.
+* A transfer stays inside one root. There is no transfer to another owner: giving an agent to someone else is simply creating a new agent in
+  their tenant (operator), so no export/import path between owners exists or is planned.
+* `.hive/owner.json` is written once at root creation: owner ID, display name, creation time, format version. It carries no host list; each
+  host-tenant writes its own `.hive/hosts/<host>-<tenant>.json` (host name, hashed machine ID, tenant), and the page derives the attachment list
+  from those files (one writer per file).
+* Wrong-root guard: each tenant's Ansible config declares its expected owner ID; the tenant script and `verify` refuse a root whose `owner.json`
+  shows a different ID (stops a tenant being pointed at another owner's Syncthing folder).
+* The hashed machine ID is salted with the owner ID, so the same machine has a different hash in each root and two owners cannot correlate hosts.
+* Cross-host reports and logs are per root; the fleet view covers only roots the viewer owns. Aggregating across roots would need an owner to share
+  status files deliberately; nothing assumes it.
+
 ### Unsupported devices (operator: a risky hack, not part of the workflow; not made easy, not made painful)
 A device outside hive-infra's provisioning (for example a desktop running a sync client or Obsidian) is outside the design and gets none of its
 checks. If one is used anyway: set its `.stignore` BEFORE the first sync, because the file is per device and not synced. Minimum content:
@@ -210,7 +226,9 @@ written by agents. Nothing verifies this, and no procedure is promised.
 4. Agent-written files vs trusted memory: SETTLED 2026-11-22 (see 'Layout and trust'): `agents/` is a sibling of `vault/`, never mounted by the vault container; structural exclusion; promote is an explicit host-side copy.
 5. Syncthing spreads agent writes to every device: SETTLED 2026-11-22 (see 'Layout and trust'): ignorePerms, scripted `.stignore`, symlink rule, warn-only size thresholds; desktops unsupported.
 6. Approval state (approved text for agent-maintained prompt files) lives on the host, never in the vault: SETTLED 2026-11-22 (see 'Layout and trust'): scope `host` by default, owner may choose `global` via `.hive/approvals/`; 8 versions, 8 KB; persona read-only to the agent.
-7. Owners stay separate: one vault per owner (not per tenant account); a transfer stays inside one owner's vault.
+7. Owners stay separate: SETTLED 2026-11-22 (see 'Layout and trust'): one root per owner, `owner.json` write-once, declared owner ID checked, salted machine hash, no cross-owner transfer.
+
+All seven items are settled (2026-11-22); what remains is the build (see 'Build status').
 
 Related: `docs/management-page.md` (persona editor, includes, feeds).
 
@@ -236,7 +254,7 @@ reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) 
 | `send_file_to_agent` and receive, inbox in the vault, transfer log | fork module `exchange`, Pi tools | not started |
 | Persona from the instance directory, host-resolved includes, `~` | fork | not started |
 | Manifest export and import, `needs` list | fork and `scripts/hive` | not started |
-| Host registration file, conflict sweep, Syncthing ignore list, `ignorePerms`, size warnings | infra roles and `verify` | not started |
+| Host registration file (`.hive/hosts/<host>-<tenant>.json`, owner-salted machine hash), `owner.json`, declared owner ID check, conflict sweep, Syncthing ignore list, `ignorePerms`, size warnings | infra roles and `verify` | not started |
 | Re-layout to `<owner root>/{vault,agents,.hive}` (Syncthing root moves up one level; vault mount source, Obsidian path change) | `hive_syncthing`, vault role, tenant script | not started; read how Syncthing is configured today first |
 | Management page: persona editor, members, includes, feeds, transfers, approvals (pending diff, history of 8, scope, auto-accept) | hive-console | not started |
 | Persona mounted read-only to the agent | fork (`container-runner`) | not started |
