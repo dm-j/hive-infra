@@ -33,6 +33,10 @@ hive_deployments:
     # this host: below Linux's ephemeral range (32768+) and clear of Syncthing's
     # default 22000. Must be unique per host and reachable by peers.
     syncthing_sync_port: 23400
+    # Scratch space (docs/portable-agents.md, procedures 6a): one size-capped loop-mounted ext4 volume at ~/scratch for the tenant's agents'
+    # /var/tmp. Declared 2026-11-22 with the operator's go-ahead; grow-only.
+    scratch:
+      quota_gb: 10
     # Persistent, deployment-specific paths. Created if missing and kept at
     # this owner/mode. Ownership is never applied recursively.
     persistent_paths:
