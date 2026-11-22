@@ -1,0 +1,92 @@
+- name: "{{ dep.name }} | scratch paths"
+  ansible.builtin.set_fact:
+    hs_dir: "{{ dep.home }}/{{ hive_scratch_dir_name }}"
+    hs_img: "{{ hive_scratch_img_root }}/{{ dep.name }}.img"
+    hs_quota_gb: "{{ dep.scratch.quota_gb | int }}"
+
+- name: "{{ dep.name }} | the unit name systemd derives from the mount point"
+  ansible.builtin.command: systemd-escape --path --suffix=mount {{ hs_dir }}
+  register: hs_unit_name
+  changed_when: false
+  check_mode: false
+
+- name: "{{ dep.name }} | mount point directory"
+  ansible.builtin.file:
+    path: "{{ hs_dir }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+
+- name: "{{ dep.name }} | is there an image already, and how big?"
+  ansible.builtin.stat:
+    path: "{{ hs_img }}"
+  register: hs_stat
+
+- name: "{{ dep.name }} | the cap may be raised, never lowered (shrinking an ext4 image under data is not done by Ansible)"
+  ansible.builtin.assert:
+    that:
+      - not hs_stat.stat.exists or (hs_stat.stat.size | int) <= (hs_quota_gb | int) * 1073741824
+    fail_msg: >-
+      {{ dep.name }}: the image {{ hs_img }} is {{ (hs_stat.stat.size / 1073741824) | round(1) }} GB, larger than the declared {{ hs_quota_gb }} GB.
+      Lowering a cap is an operator decision (check usage, then resize by hand); raise the declaration back or do it deliberately.
+    quiet: true
+  when: hs_stat.stat.exists
+
+- name: "{{ dep.name }} | create the sparse image and format it (once; the tenant owns the root of the new filesystem)"
+  ansible.builtin.shell: |
+    set -e
+    truncate -s {{ hs_quota_gb }}G {{ hs_img }}
+    chmod 0600 {{ hs_img }}
+    mkfs.ext4 -q -F -m 0 -L scratch-{{ dep.name }} -E root_owner={{ dep.uid }}:{{ dep.gid }} {{ hs_img }}
+  args:
+    executable: /bin/bash
+    creates: "{{ hs_img }}"
+
+- name: "{{ dep.name }} | mount unit"
+  ansible.builtin.template:
+    src: scratch.mount.j2
+    dest: "/etc/systemd/system/{{ hs_unit_name.stdout }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: hs_unit
+
+- name: "{{ dep.name }} | reload systemd after a unit change"
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: hs_unit is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | mounted now and at boot"
+  ansible.builtin.systemd_service:
+    name: "{{ hs_unit_name.stdout }}"
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | grow the image and the filesystem when the declared cap was raised"
+  ansible.builtin.shell: |
+    set -e
+    want=$(( {{ hs_quota_gb }} * 1073741824 ))
+    have=$(stat -c %s {{ hs_img }})
+    if [ "$have" -lt "$want" ]; then
+      truncate -s {{ hs_quota_gb }}G {{ hs_img }}
+      dev=$(findmnt -n -o SOURCE {{ hs_dir }})
+      losetup -c "$dev"
+      resize2fs "$dev" >/dev/null
+      echo grown
+    fi
+  args:
+    executable: /bin/bash
+  register: hs_grow
+  changed_when: "'grown' in hs_grow.stdout"
+  when: hs_stat.stat.exists and not ansible_check_mode
+
+- name: "{{ dep.name }} | the mounted filesystem root is private to the tenant"
+  ansible.builtin.file:
+    path: "{{ hs_dir }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  when: not ansible_check_mode

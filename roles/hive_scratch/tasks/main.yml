@@ -1,0 +1,27 @@
+- name: Declared scratch sizes are sane
+  ansible.builtin.assert:
+    that:
+      - item.scratch.quota_gb is defined
+      - (item.scratch.quota_gb | int) >= 1
+      - (item.scratch.quota_gb | int) <= (hive_scratch_max_gb | int)
+    fail_msg: "{{ item.name }}: `scratch.quota_gb` must be a whole number of GB between 1 and {{ hive_scratch_max_gb }}."
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('scratch', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Root-owned home of the images (only when a deployment declares scratch)
+  ansible.builtin.file:
+    path: "{{ hive_scratch_img_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: hive_deployments | selectattr('scratch', 'defined') | list | length > 0
+
+- name: Scratch space for each deployment that declared it
+  ansible.builtin.include_tasks: tenant.yml
+  loop: "{{ hive_deployments | selectattr('scratch', 'defined') | list }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

@@ -11,6 +11,8 @@ hive_base_packages:
   - git
   - unattended-upgrades
   - nftables            # per-user loopback guard (hive_loopback_guard)
+  - sqlite3             # read NanoClaw's databases (v2.db, sessions) when managing a deployment, and for Claude Code on the host
+  - e2fsprogs           # mkfs.ext4 and resize2fs for the per-deployment scratch image (hive_scratch)
 
 # Sleep states are masked: hive is an always-on server.
 hive_base_masked_units:

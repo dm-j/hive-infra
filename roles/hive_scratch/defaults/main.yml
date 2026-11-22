@@ -1,0 +1,13 @@
+# Per-deployment scratch space: a loop-mounted ext4 image of a declared size, so that ALL of a deployment's agents together cannot
+# exceed one cap (docs/portable-agents.md). DORMANT unless the deployment declares `scratch:` in host_vars.
+#
+#   scratch:
+#     quota_gb: 10        # the hard cap for every agent's scratch together; may be raised, never lowered
+#
+# The root volume has no project quota (checked 2026-11-21), and a fresh Debian install may not either, so a loop image is the mechanism
+# that works everywhere. Per-agent directories (`<mount>/<agent>/var-tmp`, mode 0700) are created by NanoClaw when it spawns the agent,
+# not here. The image is never deleted by Ansible; removing the declaration leaves the unit and image in place (an operator decision).
+hive_deployments: []
+hive_scratch_img_root: /var/lib/hive/scratch
+hive_scratch_dir_name: scratch
+hive_scratch_max_gb: 500

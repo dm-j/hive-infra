@@ -53,3 +53,9 @@ Read-only checks for the upstream sync: `footprint` (modified upstream files equ
 ## 2026-11-21: pruned old images and build cache (operator: prune old containers freely)
 
 nanotest rootless Docker: no stopped containers existed (8 running). Removed old image tags (hive-nanoclaw-agent v0.1.2 to v0.1.5; hive-vault tags older than v0.6.4; the pre-Hive `nanoclaw-agent-v2-3ea5148c`; hello-world), all unused build cache. Kept current and previous releases for rollback (hive-nanoclaw-agent 8a546935955e and 2b36aaf68b89, hive-vault f9b01196742a and bc6812cd9947, tag `nanoclaw-agent-v2-nanotest:latest`). Docker store 18 GB to 11 GB, root volume 48 GB to 42 GB used. All containers still healthy. The sync-check scratch builds are unaffected.
+
+## 2026-11-21: host tooling and dormant roles (Ansible)
+
+* `sqlite3` and `e2fsprogs` added to `hive_base_packages` and APPLIED (3 changes, 0 failures): sqlite3 3.46.1 to read NanoClaw's databases when managing a deployment, e2fsprogs for the scratch image.
+* New role `hive_scratch` (dormant; `scratch: {quota_gb}` per deployment): a loop-mounted ext4 image per deployment as a hard cap for all its agents' scratch (docs/portable-agents.md), mount unit, grow-only resize, verify section (image 0600 root, size, mounted loop nosuid nodev, tenant 0700, usage warning at 80%). Lint passes; mkfs flags tested on a throwaway file; NOT applied and not yet exercised against a real declaration.
+* New role `hive_claude_code` (dormant; `hive_claude_code_enabled`): Claude Code pinned to npm 2.1.330 with the registry integrity checked against the install's lockfile, root-owned under /opt/hive/claude-code, `/usr/local/bin/claude` linked; verify section. Install procedure tested in a throwaway directory (claude --version 2.1.330, integrity matches). NOT enabled or applied; the operator's own native install is untouched.

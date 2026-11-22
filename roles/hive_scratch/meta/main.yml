@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: "Per-deployment scratch space with a hard size cap (a loop-mounted ext4 image), dormant unless declared"
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

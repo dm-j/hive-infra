@@ -1,0 +1,13 @@
+# Managed by hive-infra (hive_scratch). Scratch space for deployment {{ dep.name }}: a loop-mounted image with a hard size cap.
+[Unit]
+Description=Hive scratch space for {{ dep.name }} ({{ hs_quota_gb }} GB cap)
+RequiresMountsFor={{ hive_scratch_img_root }}
+
+[Mount]
+What={{ hs_img }}
+Where={{ hs_dir }}
+Type=ext4
+Options=loop,nosuid,nodev,noatime
+
+[Install]
+WantedBy=multi-user.target

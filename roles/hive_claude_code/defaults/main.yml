@@ -1,0 +1,15 @@
+# Claude Code on the host (the operator's management assistant), pinned like everything else: an exact npm version AND the registry's
+# integrity hash of that package tarball, checked after install. Installed root-owned under /opt/hive/claude-code/<version> with the
+# pinned Node from hive_node; /usr/local/bin/claude points at it. It is the npm package (its platform binary comes from the pinned
+# lockfile of this install, not from an auto-updating installer), so the version only changes when this pin does.
+#
+# To upgrade: set the version, then read the integrity with
+#   npm view @anthropic-ai/claude-code@<version> dist.integrity
+# and dry-run. Old versions stay on disk until removed by hand.
+#
+# DORMANT unless `hive_claude_code_enabled: true` (host_vars). An operator's own installer-managed copy in ~/.local/bin is untouched; it
+# normally comes first on that user's PATH.
+hive_claude_code_enabled: false
+hive_claude_code_root: /opt/hive/claude-code
+hive_claude_code_version: ""
+hive_claude_code_integrity: ""

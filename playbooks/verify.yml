@@ -1013,3 +1013,91 @@
       loop: "{{ verify_shims.results }}"
       loop_control:
         label: "{{ item.item.name }}"
+
+- name: Verify per-deployment scratch space (dormant unless a deployment declares `scratch:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each declaring deployment's scratch image and mount (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_scratch_dir_name }}
+        i={{ hive_scratch_img_root }}/{{ item.name }}.img
+        echo "img=$(stat -c '%U %a' $i 2>/dev/null || echo missing)"
+        echo "imgsize=$(stat -c %s $i 2>/dev/null || echo 0)"
+        echo "mounted=$(findmnt -n -o FSTYPE,OPTIONS $d 2>/dev/null | awk '{print $1}' || true)"
+        echo "opts=$(findmnt -n -o OPTIONS $d 2>/dev/null | tr ',' ' ' | grep -o -w -E 'loop|nosuid|nodev' | sort | paste -sd, || true)"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "usedpct=$(df --output=pcent $d 2>/dev/null | tail -1 | tr -dc 0-9)"
+      args:
+        executable: /bin/bash
+      register: verify_scratch
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('scratch', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared scratch space is a private image of the declared size, mounted with nosuid and nodev, owned by the tenant
+      vars:
+        o: "{{ item.stdout_lines }}"
+        want: "{{ (item.item.scratch.quota_gb | int) * 1073741824 }}"
+      ansible.builtin.assert:
+        that:
+          - "'img=root 600' in o"
+          - "'imgsize=' ~ want in o"
+          - "'mounted=ext4' in o"
+          - "'opts=loop,nodev,nosuid' in o"
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+        fail_msg: "{{ item.item.name }}: scratch deviates from the declaration ({{ item.item.scratch.quota_gb }} GB): {{ o }}"
+        success_msg: "{{ item.item.name }}: scratch is a {{ item.item.scratch.quota_gb }} GB loop-mounted image, private to the tenant."
+        quiet: true
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Scratch usage above 80% is worth a look (a warning, not a failure)
+      vars:
+        pct: "{{ (item.stdout_lines | select('match', '^usedpct=[0-9]+$') | list | first | default('usedpct=0')).split('=')[1] | int }}"
+      ansible.builtin.debug:
+        msg: "WARNING {{ item.item.name }}: scratch is {{ pct }}% full."
+      when: (pct | int) >= 80
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify Claude Code on the host (dormant unless hive_claude_code_enabled)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe the pinned install (read-only)
+      ansible.builtin.shell: |
+        d={{ hive_claude_code_root }}/{{ hive_claude_code_version }}
+        echo "owner=$(stat -c '%U' $d 2>/dev/null || echo missing)"
+        echo "link=$(readlink /usr/local/bin/claude 2>/dev/null || echo missing)"
+        echo "version=$(/usr/local/bin/claude --version 2>/dev/null | awk '{print $1}' || echo none)"
+        py='import json,sys;print(json.load(open(sys.argv[1]))["packages"]["node_modules/@anthropic-ai/claude-code"]["integrity"])'
+        echo "integrity=$(python3 -c "$py" $d/package-lock.json 2>/dev/null || echo none)"
+      args:
+        executable: /bin/bash
+      register: verify_claude_code
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_claude_code_enabled | bool
+
+    - name: Claude Code is the pinned version, root-owned, with the pinned integrity
+      ansible.builtin.assert:
+        that:
+          - "'owner=root' in verify_claude_code.stdout_lines"
+          - "'link=' ~ hive_claude_code_root ~ '/' ~ hive_claude_code_version ~ '/node_modules/.bin/claude' in verify_claude_code.stdout_lines"
+          - "'version=' ~ hive_claude_code_version in verify_claude_code.stdout_lines"
+          - "'integrity=' ~ hive_claude_code_integrity in verify_claude_code.stdout_lines"
+        fail_msg: "Claude Code deviates from the pin {{ hive_claude_code_version }}: {{ verify_claude_code.stdout_lines }}"
+        success_msg: "Claude Code {{ hive_claude_code_version }} is installed, root-owned, at the pinned integrity."
+        quiet: true
+      when: hive_claude_code_enabled | bool

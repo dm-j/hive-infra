@@ -226,3 +226,7 @@ hive_console_other_ports: >-
   {{ (hive_deployments | selectattr('syncthing_gui', 'defined') | map(attribute='syncthing_gui.address') | map('regex_replace', '^.*:', '') | list)
      + (hive_inference_stacks | default([]) | map(attribute='onecli_dashboard_port') | list)
      + (hive_inference_stacks | default([]) | map(attribute='onecli_gateway_port') | list) }}
+
+# Claude Code on the host (hive_claude_code role; enabled per host in host_vars). Pinned: exact npm version and the registry's integrity.
+hive_claude_code_version: "2.1.330"
+hive_claude_code_integrity: "sha512-KQMl6kixLMGHRCDUhkUPebuBhw13MpxlH3+17QzHQx40FNVd1z3uFKUSqQXB5zF9vLQGcpoC/8wWe5R35lsWvQ=="

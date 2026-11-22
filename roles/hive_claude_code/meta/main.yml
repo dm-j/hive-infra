@@ -1,0 +1,7 @@
+galaxy_info:
+  author: hive-infra
+  description: "Pinned Claude Code on the host, so a freshly built Hive server can be managed by it; dormant unless enabled"
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies:
+  - role: hive_node

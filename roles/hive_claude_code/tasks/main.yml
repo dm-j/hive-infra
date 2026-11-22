@@ -1,0 +1,51 @@
+- name: Claude Code is pinned (version and integrity) when enabled
+  ansible.builtin.assert:
+    that:
+      - hive_claude_code_version | length > 0
+      - hive_claude_code_integrity is match('^sha512-')
+    fail_msg: "hive_claude_code_enabled needs hive_claude_code_version and hive_claude_code_integrity (npm view @anthropic-ai/claude-code@<v> dist.integrity)."
+    quiet: true
+  when: hive_claude_code_enabled | bool
+
+- name: Install directory (root-owned)
+  ansible.builtin.file:
+    path: "{{ hive_claude_code_root }}/{{ hive_claude_code_version }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: hive_claude_code_enabled | bool
+
+- name: Install the pinned package with the pinned Node (once per version)
+  ansible.builtin.command:
+    cmd: >-
+      {{ hive_node_root }}/current/bin/npm install --prefix {{ hive_claude_code_root }}/{{ hive_claude_code_version }}
+      --no-audit --no-fund --loglevel=error @anthropic-ai/claude-code@{{ hive_claude_code_version }}
+    creates: "{{ hive_claude_code_root }}/{{ hive_claude_code_version }}/node_modules/.bin/claude"
+  environment:
+    PATH: "{{ hive_node_root }}/current/bin:/usr/local/bin:/usr/bin:/bin"
+  when: hive_claude_code_enabled | bool and not ansible_check_mode
+
+- name: Read the lockfile of the install
+  ansible.builtin.slurp:
+    src: "{{ hive_claude_code_root }}/{{ hive_claude_code_version }}/package-lock.json"
+  register: hcc_lock
+  when: hive_claude_code_enabled | bool and not ansible_check_mode
+
+- name: The installed package is exactly the pinned tarball (integrity hash)
+  ansible.builtin.assert:
+    that:
+      - (hcc_lock.content | b64decode | from_json).packages['node_modules/@anthropic-ai/claude-code'].integrity == hive_claude_code_integrity
+    fail_msg: >-
+      Installed @anthropic-ai/claude-code does not match the pinned integrity {{ hive_claude_code_integrity }}.
+      Remove {{ hive_claude_code_root }}/{{ hive_claude_code_version }} and investigate.
+    quiet: true
+  when: hive_claude_code_enabled | bool and not ansible_check_mode
+
+- name: The command on the PATH is the pinned version
+  ansible.builtin.file:
+    src: "{{ hive_claude_code_root }}/{{ hive_claude_code_version }}/node_modules/.bin/claude"
+    dest: /usr/local/bin/claude
+    state: link
+    force: true
+  when: hive_claude_code_enabled | bool and not ansible_check_mode
