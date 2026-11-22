@@ -67,8 +67,9 @@ recreated). The OLDEST claim holds the agent.
   claim from another host = do not run; the claim stays in the queue as a transfer request; the owner is asked whether to transfer.
 * The holder watches the directory; on seeing a newer claim from another host it steps up monitoring of its own claim. When its own claim is
   deleted, the agent is transferred: it stops its containers, and the next oldest claim holds the agent.
-* Holder whose claim vanishes while NO other claim exists: nobody asked for a transfer; it rewrites the claim (same timestamp) and logs it.
-  If another claim exists, the deletion is honoured. Never undo a transfer.
+* A holder never rewrites a claim: it is already claimed, and the information only changes on a transfer. If its claim is deleted and no other
+  claim exists, nothing is transferred and nothing special happens: its next start finds an empty queue and makes a fresh claim in the normal way
+  (new timestamp, settle wait). It stands down only when its claim is gone AND another claim exists.
 * Transfer = owner confirmation, then deletion of the holder's claim by the holder (normal) or by the new host (holder dead or unreachable,
   after the owner has seen its `.alive` evidence). The prompt shows the queue and asks which host gets the agent.
 * No per-agent heartbeat, no expiry: a crashed holder keeps its claim until the owner acts. Liveness is the per-host `.alive` file.
