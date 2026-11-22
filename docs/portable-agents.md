@@ -113,7 +113,8 @@ recreated). The OLDEST claim holds the agent.
 * No real timeout (operator): the agent is TOLD inbox files are short-lived so it does not procrastinate until the file drops out of its
   context; the host does not actually delete on that clock (the cold, size-capped audit store and the tenant quota bound the space). Proposed
   wording that stays true: "inbox files are meant to be collected within 20 minutes; collect them promptly". Late receives are served and
-  logged; the log records lateness.
+  logged; the log records lateness. A late receive carries a note to the agent (operator's wording): "File was scheduled for garbage collection
+  but has not yet been collected."
 * My defaults unless the operator objects: working directory `/var/tmp/work`; no age cleanup of `/var/tmp`; the quota above (tenant-wide, not per agent); a periodic size check that warns and refuses new sends if no hard cap is available.
 
 ## Items (in order)
