@@ -83,6 +83,28 @@ recreated). The OLDEST claim holds the agent.
 * Time: claims use UTC from NTP, always (operator); `verify` checks synchronisation per host; a claim stamped in the future is invalid.
 * Enforcement: a gate at every wake in the fork (not only container spawn: a warm container takes turns without spawning), own release.
 
+## Item 3/exchange design (operator discussion, 2026-11-21; open points marked)
+* Scratch: the container's `/tmp` is its own throwaway layer (size-capped tmpfs, `nosuid,nodev`), NEVER the host's `/tmp`. `/var/tmp` is a
+  per-agent host directory under the tenant's home (`~/nanoclaw/scratch/<agent>/var-tmp`, 0700, outside the vault): survives restarts, never
+  synced, never travels; caches and the working directory point there (open: quota, cwd, any age cleanup, default off). Agents of one tenant
+  share the Linux user, so only mounts separate them: no tenant-level shared scratch.
+* Moving files between agents is NOT a shared folder. Vault inbox `Exchange/<recipient>/in/<request-id>/` plus tools (host-side, like
+  `read_wiki_path`; TypeScript; container tool -> system message -> host handler):
+  - `send_file_to_agent(agent, ...paths)` -> receipt `{requestId, to, files:[{name, bytes, sha256}]}`. Allowed only where the sender may message
+    that agent; paths limited to the sender's own scratch and home; the host copies and writes a manifest LAST (names, sizes, hashes, sender,
+    request id). One call = one request = one manifest.
+  - receive (name pending): an agent can receive ONLY files explicitly sent to its OWN inbox, and only files listed in a validated manifest
+    (sender permitted, size and hash match, plain names, regular files, caps); destination inside its own `/var/tmp/in/`.
+  - Async: a file under its final name is complete (Syncthing renames when done). Results `arrived | not_yet(retry) | failed`; the
+    container-side tool does exponential backoff with a cap (default 1s doubling to 60s, about 10 attempts or 5 minutes); host handlers stay stateless.
+  - A2A: the request message carries the request id so the sender knows to send and the receiver knows where to look.
+  - Retention: host sweep deletes a request folder some days after the last receive. Works across hosts, since the vault is the transport.
+  - Trust: `Exchange/` is agent-written: outside the memory index (item 4), untrusted on every device (item 5), received files are data
+    (untrusted-text rule). Manifests are unauthenticated: a device with vault write access could forge an inbox entry; a per-owner signing
+    key is the later fix.
+* Open: whether a `list_inbox` tool exists or the agent only learns request ids from the A2A message; defaults for retention, caps and
+  backoff (declared per deployment); showing transfers in the management page.
+
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    SETTLED 2026-11-21 (see 'Item 1 decisions'): agent name = identity within a vault, so same name = same agent; `~` is the portable home
@@ -96,7 +118,7 @@ recreated). The OLDEST claim holds the agent.
    destinations and members?), shim grants (applied inside the new host's ceiling, rest reported), import authority (explicit operator step
    with a diff).
 2. One host at a time: the claim queue above. SETTLED 2026-11-21 (timestamped claim names, per-wake verification).
-3. Databases and caches must not sync: `.stignore` template, SQLite outside the synced path.
+3. Databases and caches must not sync: scratch via `/tmp` + per-agent `/var/tmp` (see exchange design); ignore list as backstop; sweep. IN DISCUSSION.
 4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
 5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
 6. Approval state (hashes for agent-maintained prompt files) lives on the host, never in the vault.
