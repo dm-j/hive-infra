@@ -57,6 +57,24 @@ whose NAME carries the fact. No server, no database, no network protocol between
   identity wants a host-independent home. Candidate: `~/x` = the agent's portable home `Agents/<agent>/home/x`; `~inst/x` = its instance-local
   space `Agents/<agent>/instances/<host>-<tenant>/x`; `~other/x` = another agent's home, read-only and only when the include entry declares it.
 
+## Item 2 design: the lease (operator, 2026-11-21; proposed names pending confirmation)
+A lease is a queue of write-once claim files, one per claim, in `Agents/<agent>/.lease/`. A claim holds the host-tenant and the ISO timestamp of
+the claim (proposed: also in the NAME, `<timestamp>.<host>-<tenant>`, so sorting by name is the queue and no file is ever modified or
+recreated). The OLDEST claim holds the agent.
+* A host writes only its own claims; any host may DELETE a claim (idempotent; deleting is the transfer). One-writer-per-file concerns
+  content, and a write-once file has no content conflicts, only deletes, which Syncthing handles.
+* Before running: no claim, or only its own = run (a first claim on an empty queue waits about 2 minutes for sync, then re-checks). An older
+  claim from another host = do not run; the claim stays in the queue as a transfer request; the owner is asked whether to transfer.
+* The holder watches the directory; on seeing a newer claim from another host it steps up monitoring of its own claim. When its own claim is
+  deleted, the agent is transferred: it stops its containers, and the next oldest claim holds the agent.
+* Holder whose claim vanishes while NO other claim exists: nobody asked for a transfer; it rewrites the claim (same timestamp) and logs it.
+  If another claim exists, the deletion is honoured. Never undo a transfer.
+* Transfer = owner confirmation, then deletion of the holder's claim by the holder (normal) or by the new host (holder dead or unreachable,
+  after the owner has seen its `.alive` evidence). The prompt shows the queue and asks which host gets the agent.
+* No per-agent heartbeat, no expiry: a crashed holder keeps its claim until the owner acts. Liveness is the per-host `.alive` file.
+* Clock skew: `verify` checks time synchronisation per host; a claim stamped in the future is invalid.
+* Enforcement: a gate in the spawn hook (fork change, own release) plus the directory watch.
+
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
    SETTLED 2026-11-21 (see 'Item 1 decisions'): agent name = identity within a vault, so same name = same agent; `~` is the portable home
@@ -69,7 +87,7 @@ whose NAME carries the fact. No server, no database, no network protocol between
    (Earlier text, kept for the record:) Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
    destinations and members?), shim grants (applied inside the new host's ceiling, rest reported), import authority (explicit operator step
    with a diff).
-2. One host at a time: home-host marker and lease.
+2. One host at a time: the claim queue above. DESIGN SETTLED except the claim file naming (confirm).
 3. Databases and caches must not sync: `.stignore` template, SQLite outside the synced path.
 4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
 5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
