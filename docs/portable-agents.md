@@ -102,8 +102,14 @@ recreated). The OLDEST claim holds the agent.
   - Trust: `Exchange/` is agent-written: outside the memory index (item 4), untrusted on every device (item 5), received files are data
     (untrusted-text rule). Manifests are unauthenticated: a device with vault write access could forge an inbox entry; a per-owner signing
     key is the later fix.
-* Open: whether a `list_inbox` tool exists or the agent only learns request ids from the A2A message; defaults for retention, caps and
-  backoff (declared per deployment); showing transfers in the management page.
+* Decided (operator, 2026-11-21): no `list_inbox` tool (an agent receives only what it was told about). As far as the agent knows, inbox
+  files last 20 minutes (an incentive to receive promptly); the host may keep them longer in a colder, size-capped audit store (nice to
+  have, not built first). Transfers are LOGGED, sends and receives: participants, file names, sizes, paths, request id, outcome (host log,
+  not the vault). `/var/tmp` has a per-agent QUOTA. Operator's stance: trusting of agents, ferociously untrusting of their inputs.
+* My defaults unless the operator objects: working directory `/var/tmp/work`; no age cleanup of `/var/tmp`; quota 2 GB per agent, declared
+  per deployment, hard cap if the filesystem supports project quotas or a per-agent loop image (check the host filesystem before choosing),
+  otherwise a periodic size check that warns and refuses new sends. The 20 minutes runs from the send; a receiver that is slow or on an
+  offline host gets `failed: expired` and the sender resends (any host may delete expired request folders: deletion is idempotent).
 
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
@@ -118,7 +124,7 @@ recreated). The OLDEST claim holds the agent.
    destinations and members?), shim grants (applied inside the new host's ceiling, rest reported), import authority (explicit operator step
    with a diff).
 2. One host at a time: the claim queue above. SETTLED 2026-11-21 (timestamped claim names, per-wake verification).
-3. Databases and caches must not sync: scratch via `/tmp` + per-agent `/var/tmp` (see exchange design); ignore list as backstop; sweep. IN DISCUSSION.
+3. Databases and caches must not sync: scratch via `/tmp` + per-agent `/var/tmp` (see exchange design); ignore list as backstop; sweep. SETTLED 2026-11-21 (see exchange design).
 4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
 5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
 6. Approval state (hashes for agent-maintained prompt files) lives on the host, never in the vault.
