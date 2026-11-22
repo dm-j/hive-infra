@@ -8,6 +8,5 @@
 # that works everywhere. Per-agent directories (`<mount>/<agent>/var-tmp`, mode 0700) are created by NanoClaw when it spawns the agent,
 # not here. The image is never deleted by Ansible; removing the declaration leaves the unit and image in place (an operator decision).
 hive_deployments: []
-hive_scratch_img_root: /var/lib/hive/scratch
-hive_scratch_dir_name: scratch
+# hive_scratch_img_root and hive_scratch_dir_name are in group_vars/all.yml because `verify` reads them too.
 hive_scratch_max_gb: 500

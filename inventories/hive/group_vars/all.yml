@@ -230,3 +230,10 @@ hive_console_other_ports: >-
 # Claude Code on the host (hive_claude_code role; enabled per host in host_vars). Pinned: exact npm version and the registry's integrity.
 hive_claude_code_version: "2.1.330"
 hive_claude_code_integrity: "sha512-KQMl6kixLMGHRCDUhkUPebuBhw13MpxlH3+17QzHQx40FNVd1z3uFKUSqQXB5zF9vLQGcpoC/8wWe5R35lsWvQ=="
+hive_claude_code_enabled: false   # per host: set true in host_vars/hive.yml to install it (dormant otherwise)
+hive_claude_code_root: /opt/hive/claude-code
+
+# Per-deployment scratch space (hive_scratch role; declared per deployment with `scratch: {quota_gb}`): where the images live and the mount
+# directory name under each home. In group_vars because `verify` reads them too.
+hive_scratch_img_root: /var/lib/hive/scratch
+hive_scratch_dir_name: scratch

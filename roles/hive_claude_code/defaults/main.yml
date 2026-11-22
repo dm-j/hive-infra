@@ -9,7 +9,4 @@
 #
 # DORMANT unless `hive_claude_code_enabled: true` (host_vars). An operator's own installer-managed copy in ~/.local/bin is untouched; it
 # normally comes first on that user's PATH.
-hive_claude_code_enabled: false
-hive_claude_code_root: /opt/hive/claude-code
-hive_claude_code_version: ""
-hive_claude_code_integrity: ""
+# The pins and the switch (hive_claude_code_enabled, _root, _version, _integrity) are in group_vars/all.yml because `verify` reads them too.
