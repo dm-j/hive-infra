@@ -1,7 +1,7 @@
 # Management page (design 2026-11-19; build step 1 prepared, not applied)
 
 Status: `hive-console` v0.1.0 (repo `~/hive-console-dev`, local only) and the dormant role `roles/hive_console` exist. Nothing is deployed:
-no deployment declares `console:` yet. Steps 2 to 5 below are not built, and an independent security review is due before the first real use.
+no deployment declares `console:` yet. Steps 2 to 5 below are not built, and an independent security review is due before the first real use (self-review done 2026-11-22: `docs/console-review-2026-11-22.md`, not independent).
 
 **Decided while building step 1:** it runs as a sandboxed host process (systemd user unit, loopback only) under the deployment's account, not in a
 container. NanoClaw recreates `data/ncl.sock` on every start, so a bind-mounted socket goes stale, and mounting `data/` would expose the

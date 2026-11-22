@@ -181,7 +181,7 @@ owner approved must live where no agent can write.
 * Persona: the persona file is read-only to the agent (today `instructions.prepend.md` is mounted read-write at `/workspace/agent`; fork change:
   mount it read-only or keep it out of the agent's mounts). If the agent wants it changed, it asks the owner; the only agent-writable prompt input
   is the approved self-direction file.
-* To verify in the hive-console security review: agent containers cannot reach the console.
+* Agent containers cannot reach the console (checked 2026-11-22, `docs/console-review-2026-11-22.md`, which also lists requirements for the code that will read agent files).
 
 ### Item 7: owners stay separate (SETTLED 2026-11-22)
 * An owner is identified by the ROOT, not by a person: the owner ID in `.hive/owner.json` is a random identifier created with the root, and every
