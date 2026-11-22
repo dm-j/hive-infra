@@ -136,6 +136,20 @@ documents are Hive Platform Architecture v0.5 (14 Nov 2026) and
 `lumen-syncthing-control-plane.md` (15 Nov 2026), which supersedes v0.5 where
 they differ on Syncthing layout.
 
+## Additions 2026-11-21
+
+* **Packages (applied):** `sqlite3` 3.46.1 (read NanoClaw's databases when managing a deployment) and `e2fsprogs` 1.47.2 (mkfs.ext4 and
+  resize2fs, for the scratch image), both from `hive_base_packages`.
+* **Docker store pruned (nanotest):** old agent and vault image tags and all unused build cache removed; the current and previous
+  releases kept for rollback (store 18 GB to 11 GB; `/` 48 GB to 42 GB used). See `docs/release-log.md`.
+* **Filesystem facts (checked):** `/` is a single ext4 volume (221 GB) created without the `project` or `quota` features and mounted
+  without `prjquota`, so per-tenant size caps use a loop-mounted image (role `hive_scratch`), not a filesystem quota.
+* **Roles written but dormant (not applied):** `hive_scratch` (per-deployment hard-capped scratch space) and `hive_claude_code` (pinned
+  Claude Code on the host). Both are described in `docs/procedures.md` section 6; no deployment declares scratch and the host does not
+  enable Claude Code yet. The operator's own Claude Code (installer-managed, `~/.local/bin`) is not part of the declared state.
+* **Re-creatable:** the server is to be wiped and rebuilt from this repository, so everything above is provisioned by roles and checked by
+  `scripts/hive verify`, never made by hand.
+
 ## Findings (observed, deliberately *not* changed)
 
 1. **Local users can reach nanotest's Syncthing GUI.** *(Addressed by

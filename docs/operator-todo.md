@@ -12,6 +12,18 @@ time of writing). Releases so far: NanoClaw `hive-v0.1.5`, vault tools `v0.4.0` 
 deliberately ignore raw transcripts and cite digests, and the sealing and daily-digest jobs do not exist. Building them is the
 next thing that makes her memory real (item B1).
 
+### Open decisions (2026-11-22)
+* **Claude Code on the host:** enable and apply `hive_claude_code` (one line in `host_vars/hive.yml`; `docs/procedures.md` 6b) so a rebuilt server
+  can run it. Declared state only: your own installer-managed copy is untouched.
+* **Scratch quota:** declare `scratch: {quota_gb: 10}` for nanotest (`docs/procedures.md` 6a) to dry-run the loop image. Nothing uses scratch until
+  the fork changes land, so there is no urgency.
+* **Portable agents discussion** (`docs/portable-agents.md`): items 1 to 3 settled; items 4 to 7 to discuss (agent-written files vs trusted memory,
+  Syncthing spreading agent writes, approval state on the host, owners stay separate). Then the build: fork releases (lease gate at every wake,
+  file exchange tools, persona from the instance directory, calendar feed), the management page editors, and the security review of hive-console.
+* **Management page next steps** (`docs/management-page.md`): one persona layer per agent with history and rollback, host-resolved includes, a
+  per-turn calendar feed (needs your calendar source: Google API with read-only OAuth, or the private iCal address).
+* **The 20-minute inbox norm** and the late-receive note are decided; the retention, caps and backoff defaults are declared per deployment when built.
+
 ### State at 02:00 on 2026-11-19 (read this first)
 * **Embedding is running overnight on the CPU** (shared worker capped at 600%, nice 10). qmd could store NOTHING before tonight
   (a missing sqlite-vec package, then a batch-size/timeout mismatch); both are fixed (vault tools v0.5.4). About 4,900 chunks at about

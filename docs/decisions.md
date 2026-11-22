@@ -75,3 +75,25 @@ document is newer and governs.
 
 **Control panel: before building.** (1) Check what OneCLI v1.45.0's API offers for creating agents and tokens; if it has no stable documented API, the alternatives (scraping the dashboard, writing to its database) are fragile across upgrades. (2) Do the dashboard steps by hand first and list which are painful; automate those. (3) Settle authentication and reachability together with the control-plane design (`lumen-syncthing-control-plane.md`).
 | 2026-11-18 | **The search role became `hive_vault_services`: search, seeker and manager are three opt-in services of one compose project per deployment.** `seeker: true` runs the read-only briefing API on a 0600 Unix socket; `manager: true` (needs `vault_manager: true`) runs the single vault writer and is **deployed paused** (`manager_paused`, a file in `~/vault-services/control`, mounted read-only so the manager cannot unpause itself and outside every Syncthing folder). Only the manager mounts the vault read-write. `verify` asserts health, pinned image, networks, read-only root, dropped capabilities, no published port, mount modes, that the manager's heartbeat state matches the declaration, and absence for services not opted in. The old `vault-search` unit, project and directory are migrated on the first apply | One writer per vault, and switching it on is an explicit act. Follows the deployment standard |
+
+## Portable agents and the vault as the integration point (decided in discussion 2026-11-21; nothing built yet)
+Full record, with open items, in `docs/portable-agents.md`. In short:
+* **Identity.** Instance name `<host>-<tenant>-<agent>` (already the vault's transcript key). Within one owner's vault the AGENT NAME is the
+  identity: the same name is the same agent, wherever it runs. One vault per OWNER (an owner may have several host-tenants); the privacy
+  boundary is between vaults, not between an owner's tenant accounts. Host names are unique per ecosystem (registration file with a
+  hashed machine ID in `.hive/hosts/`). A moved agent writes a new transcript under its new instance name; briefings read the whole vault.
+* **The vault is the point of integration for a fleet**, by Syncthing and files only (manifests, write-once marker files). One writer per
+  file; reports and markers are data, never commands. Partitioned setups are out of scope here (a later policy and a host-level agent).
+* **Manifest** (definition, members editable in the management page and reviewed on transfer, shim grants by name, a `needs` list naming the
+  OneCLI secrets to re-create; no secrets, no persona). **Persona** is separate, built from includes resolved by the host against the vault
+  (`~` is the agent's portable home; never symlinks in agent-writable places).
+* **Lease.** Write-once claim files `<UTC timestamp>.<instance>` in `Agents/<agent>/.lease/`; the oldest claim holds the agent; EVERY wake
+  checks that the first claim is its own (else do not run and send a throttled request for an owner decision; if there is none, claim and
+  run); a transfer is an owner-confirmed deletion of the holder's claim. No heartbeat and no expiry; liveness is a per-host `.alive` file.
+* **Scratch and file exchange.** Container `/tmp` is its own tmpfs; `/var/tmp` is a private per-agent host directory (never the host's
+  `/tmp`), outside the vault, never synced or transferred, under ONE per-tenant hard quota (a loop-mounted image). Agents exchange files
+  only through host-side tools (`send_file_to_agent(agent, ...paths)` and a receive counterpart) via an inbox in the vault with a validated
+  manifest; no list tool; the 20-minute lifetime is a stated norm, not a deletion clock; every transfer is logged.
+* **Pending discussion:** agent-written files vs trusted memory (item 4), Syncthing spreading agent writes (5), approval state on the host
+  (6), owners stay separate (7).
+

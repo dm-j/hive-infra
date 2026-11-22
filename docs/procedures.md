@@ -184,3 +184,34 @@ scripts/hive snapshot                 # print the protected-state fingerprint
 
 Use `inspect` after manual changes, and update `docs/as-built.md` or the
 inventory to match.
+
+## 6. Optional host features (dormant until declared)
+
+Each is a role that does nothing until the host or deployment declares it, and each has a `verify` section that asserts the declared state.
+Always dry-run first (`scripts/hive dryrun --tags <tag>`), then apply with the operator's go-ahead for that change.
+
+### 6a. Per-deployment scratch space (role `hive_scratch`, tag `scratch`)
+A loop-mounted ext4 image gives all of a deployment's agents ONE hard size cap for their scratch (design: `docs/portable-agents.md`).
+1. In `inventories/hive/host_vars/hive.yml`, under the deployment: `scratch: {quota_gb: 10}` (1 to 500).
+2. `scripts/hive dryrun --tags scratch`. It shows the image, the mount unit and the directory. Nothing is created in a dry run.
+3. `scripts/hive apply --tags scratch`. It creates `/var/lib/hive/scratch/<name>.img` (sparse, 0600 root), formats it (the tenant owns the
+   root of the filesystem), installs `/etc/systemd/system/<home-escaped>.mount` and mounts it at `~<name>/scratch` (nosuid, nodev, 0700).
+4. `scripts/hive verify`: image, size, mount options, ownership. It also prints a warning when the mount is 80% full.
+* Raising the cap: raise `quota_gb` and apply (the role grows the image, refreshes the loop device and runs resize2fs). Lowering is
+  refused on purpose (an operator decision: check usage first and resize by hand).
+* The role never deletes an image. Removing the declaration leaves the unit and image in place.
+* Per-agent directories (`<mount>/<agent>/var-tmp`) are created by NanoClaw when it spawns an agent (a later fork release), not here.
+
+### 6b. Claude Code on the host (role `hive_claude_code`, tag `claude-code`)
+So a freshly built server can run Claude Code for management. Pinned like everything else: an exact npm version AND the registry integrity
+of that package, both in `group_vars/all.yml`; the role checks the integrity against the install's lockfile.
+1. `hive_claude_code_enabled: true` in `host_vars/hive.yml`.
+2. `scripts/hive dryrun --tags claude-code`, then apply. It installs root-owned under `/opt/hive/claude-code/<version>` with the pinned Node
+   and links `/usr/local/bin/claude`. A user's own installer-managed copy in `~/.local/bin` is untouched.
+* Upgrading: `npm view @anthropic-ai/claude-code@<version> dist.integrity` (with the pinned Node on PATH), update both pins, dry-run, apply.
+  Old versions stay on disk until removed by hand.
+
+### 6c. sqlite3 on the host
+`sqlite3` (and `e2fsprogs`) are in `hive_base_packages` and so on every host. Read a database without changing it:
+`sudo sqlite3 -readonly /home/<name>/nanoclaw/data/v2.db '.tables'`. Do not write to NanoClaw's databases by hand.
+

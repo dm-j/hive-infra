@@ -154,3 +154,19 @@ untrusted data and escaped; one vault per tenant, so reports never cross tenants
 Accidentally partitioned setups (two groups of hosts that each believe they hold the whole vault, so Syncthing sees no conflict) cannot be
 detected by file conflicts and are not handled here. That is a policy question, likely for a host-level background agent that tries to
 reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) would be the evidence such an agent reads.
+
+## Build status (2026-11-22)
+| Piece | Where | State |
+|---|---|---|
+| `sqlite3`, `e2fsprogs` on the host | `hive_base_packages` | applied |
+| Scratch space with a per-tenant hard cap | role `hive_scratch` (dormant), verify section | written, lint and dry run clean, not declared or applied |
+| Claude Code on the host (pinned) | role `hive_claude_code` (dormant), verify section | written, install tested in a throwaway directory, not enabled or applied |
+| Per-agent `/var/tmp`, `/tmp` tmpfs, scratch mounts | fork (`container-runner`) | not started |
+| Lease gate at every wake, claim files | fork | not started |
+| `send_file_to_agent` and receive, inbox in the vault, transfer log | fork module `exchange`, Pi tools | not started |
+| Persona from the instance directory, host-resolved includes, `~` | fork | not started |
+| Manifest export and import, `needs` list | fork and `scripts/hive` | not started |
+| Host registration file, conflict sweep, Syncthing ignore list | infra roles and `verify` | not started |
+| Management page: persona editor, members, includes, feeds, transfers | hive-console | not started |
+Procedures for the two dormant roles: `docs/procedures.md` section 6.
+
