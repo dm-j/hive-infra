@@ -106,10 +106,15 @@ recreated). The OLDEST claim holds the agent.
   files last 20 minutes (an incentive to receive promptly); the host may keep them longer in a colder, size-capped audit store (nice to
   have, not built first). Transfers are LOGGED, sends and receives: participants, file names, sizes, paths, request id, outcome (host log,
   not the vault). `/var/tmp` has a per-agent QUOTA. Operator's stance: trusting of agents, ferociously untrusting of their inputs.
-* My defaults unless the operator objects: working directory `/var/tmp/work`; no age cleanup of `/var/tmp`; quota 2 GB per agent, declared
-  per deployment, hard cap if the filesystem supports project quotas or a per-agent loop image (check the host filesystem before choosing),
-  otherwise a periodic size check that warns and refuses new sends. The 20 minutes runs from the send; a receiver that is slow or on an
-  offline host gets `failed: expired` and the sender resends (any host may delete expired request folders: deletion is idempotent).
+* Quota is PER TENANT (operator): one cap shared by all of a tenant's agents' scratch, so ten agents cannot each store 2 GB of garbage; one
+  agent going wild up to the tenant cap is acceptable. Declared per deployment (`scratch_quota`, proposed default 10 GB, optional per-agent
+  ceiling), one quota object over the tenant's scratch parent directory, warning at 80%. Mechanism (filesystem project quota, loop image, or
+  a size check) waits for a look at the host filesystem, not yet done.
+* No real timeout (operator): the agent is TOLD inbox files are short-lived so it does not procrastinate until the file drops out of its
+  context; the host does not actually delete on that clock (the cold, size-capped audit store and the tenant quota bound the space). Proposed
+  wording that stays true: "inbox files are meant to be collected within 20 minutes; collect them promptly". Late receives are served and
+  logged; the log records lateness.
+* My defaults unless the operator objects: working directory `/var/tmp/work`; no age cleanup of `/var/tmp`; the quota above (tenant-wide, not per agent); a periodic size check that warns and refuses new sends if no hard cap is available.
 
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
