@@ -30,7 +30,7 @@ change endpoint sits behind the edit-mode gate, enforced on the server for all n
 | 1 | The login throttle is global, so anything that can reach loopback (any local process or user) can keep the owner locked out for up to an hour by failing logins. | low | accept; note in the page's help |
 | 2 | The audit chain is not anchored anywhere else; anything running as the tenant's uid can rewrite the whole file consistently. Containers cannot (not mounted). | low | later: copy the head hash to a second place (for example the host journal) at each event |
 | 3 | The `Host` allowlist is `127.0.0.1:8480` and `localhost:8480`; reaching the page through a tunnel or proxy on another port needs the same host:port or a config change. | info | document in procedures if a tunnel is used |
-| 4 | `sessions.stepUp` and `stepUpFresh` are unused since edit mode replaced step-up. | info | remove when next touched |
+| 4 | `sessions.stepUp` and `stepUpFresh` are unused since edit mode replaced step-up. | info | FIXED in hive-console-dev 5637837 (unreleased; ships with the next console tag) |
 | 5 | No mount-allowlist file is provisioned. Safe today (no extra mounts). When feeds or workspace mounts arrive, the allowlist must be provisioned by hive-infra, must not cover `~/console` or `~/nanoclaw/data`, and `verify` must assert its mode and roots. The fork's blocked-pattern list names `.config/nanoclaw` but not `console`. | medium (future) | build requirement below |
 
 No high-severity finding in what exists.
