@@ -71,8 +71,16 @@ prefab agent image, built once by hive-host ─▶ /opt/hive/images/hive-nanocla
   environment and source.
 * **Pi has no shell**: it gets the composed `CLAUDE.md` (persona first) from the provider, and `ncl` as a tool. Anything an
   instruction tells an agent to do with a shell does not exist for Pi.
-* **Test tooling** (not on PATH): node at `/opt/hive/node/current/bin`, pnpm via `corepack enable --install-directory <dir>`, bun
+* **Test tooling** (not on PATH): node at `/opt/hive/node/current/bin`, pnpm installed from npm at the fork's `packageManager` version (see the next trap), bun
   for container tests installed from npm at the `BUN_VERSION` in `container/Dockerfile`. A host-shim test needs `node` on PATH.
+* **Do not run the host tests with the corepack pnpm shim.** Some tests make a temporary project whose `node_modules` is a symlink to the fork's real
+  `node_modules` and run `pnpm exec` there. That project has no `packageManager` field, so corepack picks the newest pnpm (12.x, not the fork's 10.x),
+  and pnpm 12 prunes the shared `node_modules`: `.bin` is emptied about 12 s into the run and every later test that needs `tsx` or `tsc` fails
+  (about 20 spurious failures, found 2026-11-22). Install the pinned version instead (`npm install pnpm@10.34.9` in a scratch directory, put its
+  `node_modules/.bin` first on PATH). If a run did empty it: `CI=true pnpm install --frozen-lockfile --offline`.
+* **Host tests that are slow here, not wrong**: `scripts/update/transaction.e2e.test.ts` (4) and `setup/gateways/selection.test.ts` (1) exceed vitest's 5 s
+  default under a niced full run and pass alone (selection needs `--testTimeout=60000`). `src/group-skills.test.ts` has one failure that is a real,
+  unexplained assertion failure (open item in `docs/operator-todo.md`).
 * **Old versions accumulate** in `/opt/hive/nanoclaw/<c12>` and `/opt/hive/images/`; they are also the rollback. Prune
   deliberately, never the pinned one or the previous.
 

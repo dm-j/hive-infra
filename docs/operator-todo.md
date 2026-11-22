@@ -13,14 +13,15 @@ deliberately ignore raw transcripts and cite digests, and the sealing and daily-
 next thing that makes her memory real (item B1).
 
 ### Host test suite follow-ups (opened 2026-11-22, after hive-v0.1.8)
-The fork's host suite shows about 24 failures that are not caused by our changes. Clustered:
-1. **The suite empties `node_modules/.bin` in the dev checkout** about 12 s into a full run (parallel `pnpm exec tsx` calls are running at that moment),
-   so every later test that needs `tsx` or `tsc` fails (about 22 failures: `scripts/q`, `scripts/update/*`, `cli-entry-point`, `slack-auto`,
-   `setup/gateways/*`). Under investigation first. Restore with `CI=true pnpm install --frozen-lockfile --offline`.
-2. **`src/group-skills.test.ts`**: one logic failure, "legacy shape resolves to the same anchored result as the segments form"; fails every run, independent of 1.
-3. **Intermittent, environment-dependent**: `container/pull.test.ts` (launcher stub vs `#!/nonexistent/node/...` shebang; depends on how node is found)
-   and one 5 s timeout in `setup/channels/auto.auth.test.ts` under load.
-Until 1 to 3 are resolved, "host failures identical to baseline" is weak release evidence.
+The fork's host suite showed about 24 failures that are not caused by our changes. **Cluster 1 is solved** (cause found; see the pnpm trap in
+`docs/nanoclaw-release-process.md`): the corepack pnpm shim picked pnpm 12 in the tests' temporary projects and it pruned the fork's `node_modules/.bin`.
+With a pinned pnpm 10.34.9 the full run has 6 failures:
+1. **`src/group-skills.test.ts`**: one real failure every run, "legacy shape resolves to the same anchored result as the segments form"
+   (the listing lacks `file .agents/skills/widget/SKILL.md:...`). TO INVESTIGATE (upstream test or Hive-environment difference?).
+2. **Slow, not wrong**: `scripts/update/transaction.e2e.test.ts` (4) and `setup/gateways/selection.test.ts` (1) hit vitest's 5 s timeout under a full run; they
+   pass alone (selection with `--testTimeout=60000`). Possible fix: a larger `testTimeout` in the fork's vitest config (touches an upstream file) or run these with a flag.
+3. **`container/pull.test.ts`** (launcher shebang `#!/nonexistent/node/...` vs the expected `#!/bin/sh` stub) failed in 3 of 4 early runs and not in the pinned-pnpm run; watch it.
+4. **The release skill's baseline step** (`hive-sync-check baseline`) should use the pinned pnpm too (the tool needs pnpm on PATH): update `docs/`/skills when next syncing upstream.
 * **Re-run the boop test** on hive-v0.1.8 (tasks created in a chat now run in that conversation) and read the task row, the forwarded turn and the reply.
 * **Seeker briefing timeouts**: the last four briefing requests for Lumen timed out at 25 s (earlier ones took 3 to 10 s). Not yet investigated.
 * **Push the fork tag** `hive-v0.1.8` (and branch `hive`) to origin; local only so far. hive-console-dev commit 5637837 (step-up cleanup) is untagged and undeployed.

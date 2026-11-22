@@ -33,7 +33,7 @@ skill.
 ## Gates (all must hold before step 1)
 * `git -C ~/hive-nanoclaw-dev status --short` is empty except the change you are releasing; branch is `hive`.
 * `docs/hive-footprint.md` lists every upstream file the change touches (update it in the same commit if not).
-* Tooling exists: node at `/opt/hive/node/current/bin`; pnpm via `corepack enable --install-directory <scratch>/bin`; bun
+* Tooling exists: node at `/opt/hive/node/current/bin`; pnpm installed from npm at the version in the fork's `packageManager` field (`npm install pnpm@<version>` in a scratch directory, its `node_modules/.bin` first on PATH; NOT the corepack shim: see the pnpm trap in the process doc); bun
   matching `BUN_VERSION` in `container/Dockerfile` installed from npm into a scratch directory. Set
   `PATH=/opt/hive/node/current/bin:<scratch>/bin:$PATH`.
 
