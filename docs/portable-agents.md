@@ -65,16 +65,17 @@ recreated). The OLDEST claim holds the agent.
   content, and a write-once file has no content conflicts, only deletes, which Syncthing handles.
 * Before running: no claim, or only its own = run (a first claim on an empty queue waits about 2 minutes for sync, then re-checks). An older
   claim from another host = do not run; the claim stays in the queue as a transfer request; the owner is asked whether to transfer.
-* The holder watches the directory; on seeing a newer claim from another host it steps up monitoring of its own claim. When its own claim is
-  deleted, the agent is transferred: it stops its containers, and the next oldest claim holds the agent.
+* EVERY wake verifies the claim before executing (operator, 2026-11-21): the agent runs only if its own claim is the oldest in the queue.
+  That replaces any directory watch or 'step up monitoring': a holder whose claim has been deleted (with another claim present) finds out at its next
+  wake and stands down; the exposure is at most one turn. The check is a directory listing, so its cost is trivial.
 * A holder never rewrites a claim: it is already claimed, and the information only changes on a transfer. If its claim is deleted and no other
   claim exists, nothing is transferred and nothing special happens: its next start finds an empty queue and makes a fresh claim in the normal way
   (new timestamp, settle wait). It stands down only when its claim is gone AND another claim exists.
 * Transfer = owner confirmation, then deletion of the holder's claim by the holder (normal) or by the new host (holder dead or unreachable,
   after the owner has seen its `.alive` evidence). The prompt shows the queue and asks which host gets the agent.
 * No per-agent heartbeat, no expiry: a crashed holder keeps its claim until the owner acts. Liveness is the per-host `.alive` file.
-* Clock skew: `verify` checks time synchronisation per host; a claim stamped in the future is invalid.
-* Enforcement: a gate in the spawn hook (fork change, own release) plus the directory watch.
+* Time: claims use UTC from NTP, always (operator); `verify` checks synchronisation per host; a claim stamped in the future is invalid.
+* Enforcement: a gate at every wake in the fork (not only container spawn: a warm container takes turns without spawning), own release.
 
 ## Items (in order)
 1. Workspace files are not the whole agent: manifest (definition + portable wiring, no secrets; export, replayed through `ncl` on import).
@@ -88,7 +89,7 @@ recreated). The OLDEST claim holds the agent.
    (Earlier text, kept for the record:) Settled: identity needs no stable ID (see above). Still to settle: wiring (channel bindings stay out; agent-to-agent
    destinations and members?), shim grants (applied inside the new host's ceiling, rest reported), import authority (explicit operator step
    with a diff).
-2. One host at a time: the claim queue above. DESIGN SETTLED except the claim file naming (confirm).
+2. One host at a time: the claim queue above. SETTLED 2026-11-21 (timestamped claim names, per-wake verification).
 3. Databases and caches must not sync: `.stignore` template, SQLite outside the synced path.
 4. Agent-written files vs trusted memory: separate subtree, out of the memory index by default.
 5. Syncthing spreads agent writes to every device: untrusted subtree, no exec bits, desktop copy Receive Only.
