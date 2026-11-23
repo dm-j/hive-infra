@@ -259,4 +259,3 @@ reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) 
 | Management page: persona editor, members, includes, feeds, transfers, approvals (pending diff, history of 8, scope, auto-accept) | hive-console | not started |
 | Persona mounted read-only to the agent | fork (`container-runner`) | **built, hive-v0.1.9, pinned, NOT APPLIED** |
 Procedures for the two dormant roles: `docs/procedures.md` section 6.
-

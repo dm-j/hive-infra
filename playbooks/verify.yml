@@ -791,6 +791,7 @@
         export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
         d=$HOME/$NC_DIR
         echo "unit_file=$([ -e $HOME/.config/systemd/user/$NC_UNIT ] && echo present || echo absent)"
+        echo "unit.tz=$(grep -m1 '^Environment=TZ=' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | cut -d= -f3)"
         echo "unit_enabled=$(systemctl --user is-enabled $NC_UNIT 2>&1 | head -1)"
         echo "unit_active=$(systemctl --user is-active $NC_UNIT 2>&1 | head -1)"
         echo "env=$(stat -c '%U %a' $d/.env 2>/dev/null || echo missing)"
@@ -888,6 +889,7 @@
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"
+          - "('unit.tz=' ~ (item.item.home_timezone | default(''))) in o"
           - "('mountallow.dir=' ~ item.item.name ~ ' 700') in o"
           - "('mountallow.file=' ~ item.item.name ~ ' 600') in o"
           - "('mountallow.sha=' ~ (mount_want | hash('sha256'))) in o"

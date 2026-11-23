@@ -73,6 +73,9 @@ hive_deployments:
       CLI: DMJ
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
+    # The HOME time zone (docs/time-zones.md): where this deployment's owner lives and the zone the host-side scheduling and the agents' clocks follow until the
+    # owner's current zone is set (an agent sets it on the owner's word: `ncl timezone set`). Declared, not inherited from the server's clock.
+    home_timezone: America/Chicago
     # Management console (docs/management-page.md): loopback only, login + TOTP, reached over an SSH tunnel. Installed on apply; started
     # only once the login exists (scripts/hive console-login nanotest). Declared 2026-11-19 with the operator's go-ahead.
     console:

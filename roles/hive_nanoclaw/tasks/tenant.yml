@@ -17,6 +17,12 @@
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       CI: "1"
 
+- name: "{{ dep.name }} | the home time zone is a plain IANA id"
+  ansible.builtin.assert:
+    that: dep.home_timezone is not defined or dep.home_timezone is match('^(UTC|[A-Za-z]+(/[A-Za-z0-9_+-]+)+)$')
+    fail_msg: "{{ dep.name }}: home_timezone {{ dep.home_timezone | default('') }} must be an IANA zone id such as America/Chicago."
+    quiet: true
+
 - name: "{{ dep.name }} | git trusts the root-owned pinned source (read-only to this account)"
   ansible.builtin.shell: |
     set -e

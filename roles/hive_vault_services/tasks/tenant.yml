@@ -220,7 +220,7 @@
       stateDir: /state
       transcriptsDir: "{{ hs_tr_dir }}"
       idPrefix: "{{ inventory_hostname }}-{{ dep.name }}"
-      timezone: "{{ dep.transcript_timezone | default(hs_tr_tz.stdout) }}"
+      timezone: "{{ dep.transcript_timezone | default(dep.home_timezone | default(hs_tr_tz.stdout)) }}"
       pollMs: "{{ hive_vault_transcript_poll_ms | int }}"
       names: "{{ dep.transcript_names | default({}) }}"
       conversations: "{{ hs_tr_conversations | default([]) }}"

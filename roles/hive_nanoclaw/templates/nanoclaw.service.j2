@@ -11,6 +11,10 @@ Environment=PATH={{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin
 Environment=DOCKER_HOST=unix://%t/docker.sock
 # A fixed install id, so image and container names do not depend on the checkout path.
 Environment=NANOCLAW_INSTALL_ID={{ dep.name }}
+{% if dep.home_timezone is defined %}
+# The HOME zone (docs/time-zones.md): the zone this deployment's host-side scheduling and the agents' clocks follow until the owner's current zone is set.
+Environment=TZ={{ dep.home_timezone }}
+{% endif %}
 # Rootless Docker: the account is container uid 0; any other uid cannot reach the account's own mounts.
 Environment=NANOCLAW_CONTAINER_USER=0:0
 # Gateway: the OneCLI of this deployment's inference stack (loopback-published dashboard/API port).
