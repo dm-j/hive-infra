@@ -17,6 +17,41 @@
       <syncthing_root>/vault (got root {{ deployment.syncthing_root | default('undefined') }}, vault {{ deployment.vault_path }}).
     quiet: true
 
+# Safety net for the migration (docs/procedures.md 6d): while the deployment still names its old vault location, refuse to create an empty
+# <syncthing_root>/vault next to a populated old one. Without this, the next apply would point the vault containers at an empty directory
+# (search would then drop every indexed document). Remove syncthing_legacy_vault_path from the declaration once the vault has been moved.
+- name: "{{ deployment.name }} | old vault location (only declared while a migration is pending)"
+  ansible.builtin.find:
+    paths: "{{ deployment.syncthing_legacy_vault_path }}"
+    file_type: any
+    hidden: true
+    recurse: false
+  register: hive_st_legacy
+  failed_when: false
+  check_mode: false
+  when: deployment.syncthing_legacy_vault_path is defined
+
+- name: "{{ deployment.name }} | the new vault location"
+  ansible.builtin.find:
+    paths: "{{ deployment.vault_path }}"
+    file_type: any
+    hidden: true
+    recurse: false
+  register: hive_st_new
+  failed_when: false
+  check_mode: false
+  when: deployment.syncthing_legacy_vault_path is defined
+
+- name: "{{ deployment.name }} | the old vault must be moved into place before this role runs (it is still populated and the new one is empty)"
+  ansible.builtin.assert:
+    that: >-
+      (hive_st_legacy.matched | default(0) | int) == 0 or (hive_st_new.matched | default(0) | int) > 0
+    fail_msg: >-
+      {{ deployment.syncthing_legacy_vault_path }} still holds the vault and {{ deployment.vault_path }} is empty or missing. Move it first
+      (docs/procedures.md 6d, steps 1 to 3); applying now would point the vault containers at an empty directory.
+    quiet: true
+  when: deployment.syncthing_legacy_vault_path is defined
+
 - name: "{{ deployment.name }} | vault directory names are plain, unique top-level names"
   vars:
     dirs: "{{ deployment.syncthing_vault_dirs | default(hive_syncthing_vault_dirs) }}"

@@ -19,6 +19,20 @@
       XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
       DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
 
+- name: "{{ dep.name }} | the vault directory exists (Docker must never create it as an empty bind-mount source)"
+  ansible.builtin.stat:
+    path: "{{ dep.vault_path }}"
+  register: hs_vault_dir
+  check_mode: false
+
+- name: "{{ dep.name }} | the vault directory is there"
+  ansible.builtin.assert:
+    that: hs_vault_dir.stat.exists and hs_vault_dir.stat.isdir
+    fail_msg: >-
+      {{ dep.vault_path }} does not exist. Run the Syncthing role first (tag syncthing) after moving the vault into place
+      (docs/procedures.md 6d); the services must never start on an empty directory that Docker created.
+    quiet: true
+
 # --- one-time move from the search-only layout (vault-search.service, project vaultsearch, ~/vault-search) -------------------
 - name: "{{ dep.name }} | is the old search-only unit still installed?"
   ansible.builtin.stat:

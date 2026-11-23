@@ -231,13 +231,15 @@ search, seeker and manager containers mount exactly `vault_path` at `/vault`.
 2. Stop the vault stack (the sidecar catches up from the sessions when it restarts): as the tenant, `systemctl --user stop vault-services`.
 3. As the tenant: `mkdir -m 0775 ~/Hive && mv ~/vault ~/Hive/vault`, then move the owner's patterns and drop the old markers so they do not sync as notes:
    `mv ~/Hive/vault/.stignore-user ~/Hive/.stignore-user; rm -f ~/Hive/vault/.stignore; rmdir ~/Hive/vault/.stfolder`.
-4. Edit the declaration (`syncthing_root`, `vault_path`, `persistent_paths`), `scripts/hive dryrun`, then `HIVE_YES=1 scripts/hive apply`: it creates `agents/` and
+4. The declaration (`syncthing_root`, `vault_path`, `persistent_paths`) is already in the inventory together with `syncthing_legacy_vault_path`, a guard: while the old location is populated
+   and the new `vault/` is empty, the Syncthing role refuses to run, and the vault-services role refuses to start on a missing vault directory (so no apply, full or tagged, can point the
+   containers at an empty directory). `scripts/hive verify` is red until the move is done. After step 3, `scripts/hive dryrun`, then `HIVE_YES=1 scripts/hive apply`: it creates `agents/` and
    `.hive/`, writes the root `.stignore`, adds the new folder to Syncthing, and starts the vault stack on the new mount.
 5. Remove the OLD folder entry from the server's Syncthing (GUI over the tunnel; this removes the entry only, never files), then pair the desktop with the new
    folder: `scripts/hive vault-peer <tenant> add <device-id> windows-dev`.
 6. On the desktop: move the existing vault directory to `<Hive>/vault` (so Obsidian opens that), create `<Hive>/.stignore` containing `/agents` and `/.hive` BEFORE
    accepting the folder (the file is per device and not synced), accept `hive-<tenant>` at `<Hive>`, keep Receive Only if that is how it ran, and remove the old
    folder entry without deleting files. Syncthing matches the identical blocks, so almost nothing is transferred.
-7. `scripts/hive verify`; ask Lumen something that needs a briefing; check the search logs show a cycle with 0 new, changed and removed documents.
+7. Delete `syncthing_legacy_vault_path` from the declaration (commit). `scripts/hive verify`; ask Lumen something that needs a briefing; check the search logs show a cycle with 0 new, changed and removed documents.
 
 Rollback (before step 5): stop the stack, `mv ~/Hive/vault ~/vault`, restore the old declaration and apply.
