@@ -184,6 +184,15 @@ hive_nanoclaw_root: /opt/hive/nanoclaw
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)
      | map(attribute='name') | list }}
+# Mount allowlist (docs/console-review-2026-11-22.md, finding 5; written to ~/.config/nanoclaw/mount-allowlist.json, outside the project root).
+# NanoClaw refuses every additional mount that is not under an allowed root, and refuses a root whose real path contains a blocked pattern.
+# allowedRoots is EMPTY on purpose: nothing is mountable until a feature (feeds, the file exchange, agent homes) declares its own root here and
+# `verify` asserts it. The blocked entries are the tenant's control surfaces, never to be handed to a container: the console store, the NanoClaw
+# checkout and its data, templates and shims, the gateway, the vault services, and the fleet-control directory. Patterns are substrings of the
+# resolved path, so the tenant's own directories are given with their full path.
+hive_nanoclaw_mount_allowed_roots: []
+hive_nanoclaw_mount_blocked_dirs: [console, nanoclaw, nanoclaw-templates, nanoclaw-shims, agent-gateway, vault-services, onecli, .local, .config]
+hive_nanoclaw_mount_blocked_extra: [/.hive/, /.hive]
 hive_nanoclaw_unit: nanoclaw.service
 hive_nanoclaw_dir_name: nanoclaw
 hive_nanoclaw_stamp_name: .hive-built

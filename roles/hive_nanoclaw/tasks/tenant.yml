@@ -308,6 +308,30 @@
   changed_when: "'disconnected' in nc_unlink.stdout"
   when: not ansible_check_mode
 
+# The mount allowlist lives outside the checkout so a container agent cannot edit the rules that govern it. Written, never merged: the declaration is
+# the whole content. Read by NanoClaw whenever a mount is requested (cached by modification time), so no restart is needed.
+- name: "{{ dep.name }} | mount allowlist directory (private to the account)"
+  ansible.builtin.file:
+    path: "{{ dep.home }}/.config/nanoclaw"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+
+- name: "{{ dep.name }} | mount allowlist (empty roots until a feature declares one; control surfaces blocked)"
+  ansible.builtin.copy:
+    content: "{{ nc_mount_allowlist | to_nice_json }}\n"
+    dest: "{{ dep.home }}/.config/nanoclaw/mount-allowlist.json"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+  vars:
+    nc_mount_allowlist:
+      allowedRoots: "{{ dep.mount_allowed_roots | default(hive_nanoclaw_mount_allowed_roots) }}"
+      blockedPatterns: >-
+        {{ (hive_nanoclaw_mount_blocked_dirs | map('regex_replace', '^', dep.home ~ '/') | list)
+           + hive_nanoclaw_mount_blocked_extra }}
+
 - name: "{{ dep.name }} | optional operator-written secrets file (contents never read here)"
   ansible.builtin.stat:
     path: "{{ nc_dir }}/.env"

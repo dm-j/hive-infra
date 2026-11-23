@@ -770,6 +770,9 @@
         echo "unit_enabled=$(systemctl --user is-enabled $NC_UNIT 2>&1 | head -1)"
         echo "unit_active=$(systemctl --user is-active $NC_UNIT 2>&1 | head -1)"
         echo "env=$(stat -c '%U %a' $d/.env 2>/dev/null || echo missing)"
+        echo "mountallow.dir=$(stat -c '%U %a' $HOME/.config/nanoclaw 2>/dev/null || echo missing)"
+        echo "mountallow.file=$(stat -c '%U %a' $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null || echo missing)"
+        echo "mountallow.sha=$(sha256sum $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null | cut -d' ' -f1)"
         echo "head=$(git -c safe.directory=$d -C $d rev-parse HEAD 2>/dev/null || echo none)"
         echo "dirty=$(git -c safe.directory=$d -C $d status --porcelain --untracked-files=no 2>/dev/null | wc -l)"
         echo "stamp=$(cat $d/$NC_STAMP 2>/dev/null || echo none)"
@@ -844,6 +847,10 @@
       vars:
         o: "{{ item.stdout_lines }}"
         have_env: "{{ 'env=' ~ item.item.name ~ ' 600' in o }}"
+        mount_want: >-
+          {{ {'allowedRoots': item.item.mount_allowed_roots | default(hive_nanoclaw_mount_allowed_roots),
+              'blockedPatterns': (hive_nanoclaw_mount_blocked_dirs | map('regex_replace', '^', item.item.home ~ '/') | list)
+                                 + hive_nanoclaw_mount_blocked_extra} | to_nice_json ~ '\n' }}
       ansible.builtin.assert:
         that:
           - "'head=' ~ hive_nanoclaw_commit in o"
@@ -857,6 +864,9 @@
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"
+          - "('mountallow.dir=' ~ item.item.name ~ ' 700') in o"
+          - "('mountallow.file=' ~ item.item.name ~ ' 600') in o"
+          - "('mountallow.sha=' ~ (mount_want | hash('sha256'))) in o"
           - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_agents) in o"
           - "'agentsnet.internal=true' in o"
           - "'agentsnet.members=agent-gateway' in o"
