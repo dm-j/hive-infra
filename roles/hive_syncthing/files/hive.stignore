@@ -1,0 +1,33 @@
+// Managed by hive-infra (hive_syncthing); overwritten on every apply.
+// Your own patterns go in .stignore-user (created once, never overwritten, not synced).
+// Syncthing uses the first matching pattern, so yours take precedence.
+#include .stignore-user
+
+// Device-local files: the include target and device scratch are never synced.
+.stignore-user
+**/tmp
+
+// Rebuildable worker state (indexes, caches) is local to each replica.
+.hive-local
+
+// Agent working files must never spread (docs/portable-agents.md, "Layout and trust"): databases and their journals,
+// installed or compiled dependencies, caches and temporary files. No exec bits travel either (the folder is ignorePerms).
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+node_modules
+.venv
+__pycache__
+.cache
+*.pyc
+*.tmp
+
+// Editor and OS metadata (Obsidian on Windows/Android, macOS, Windows). Obsidian opens vault/, so these live under it.
+vault/.obsidian/workspace.json
+vault/.obsidian/workspace-mobile.json
+vault/.obsidian/cache
+(?d).DS_Store
+(?d)Thumbs.db
+(?d)desktop.ini
+~$*

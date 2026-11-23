@@ -67,15 +67,18 @@ hive_backup_dir: /var/backups/hive
 hive_backup_keep: 14
 hive_backup_recipients_file: /etc/hive/backup-recipients
 
-# The deployment's vault as a Syncthing folder (deployments with vault_path).
-# Syncthing folder settings are not synced between peers, so these are per host;
-# the folder ID must match on every replica of one logical vault. Override per
-# deployment with syncthing_vault_folder_id / _label / _type (sendreceive,
-# receiveonly for an inspection-only mirror). Only storage and the folder are
-# managed: devices (peers) are paired by the operator, never by this role.
-# Defaults (not variables): folder ID `vault-<deployment>` and label `Vault (<deployment>)`, so
-# two deployments' vaults can never collide when paired with the same machine.
-hive_syncthing_vault_type: sendreceive
+# The deployment's Hive root as ONE Syncthing folder (deployments with syncthing_root; docs/portable-agents.md, "Layout and trust"):
+#   <syncthing_root>/vault/    trusted memory (the vault; vault_path must be exactly this)
+#   <syncthing_root>/agents/   agent territory, never indexed
+#   <syncthing_root>/.hive/    fleet control written by hosts
+# Syncthing folder settings are not synced between peers, so these are per host; the folder ID must match on every replica of one
+# root. Override per deployment with syncthing_folder_id / _label / _type (sendreceive, receiveonly for an inspection-only mirror).
+# Only storage and the folder are managed: devices (peers) are paired by the operator, never by this role.
+# Defaults (not variables): folder ID `hive-<deployment>` and label `Hive (<deployment>)`, so two deployments' roots can never
+# collide when paired with the same machine.
+hive_syncthing_folder_type: sendreceive
+# The sibling directories of the root (created if missing, never removed).
+hive_syncthing_root_dirs: [vault, agents, .hive]
 # Top-level vault directories, created if missing and never removed or renamed. This default is the
 # architecture v0.5 layout; a deployment whose vault follows another convention (for example the
 # numbered 00-Inbox, 05-Entities, 07-Daily ... layout of an existing Lumen vault) overrides it with

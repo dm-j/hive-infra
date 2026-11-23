@@ -215,3 +215,29 @@ of that package, both in `group_vars/all.yml`; the role checks the integrity aga
 `sqlite3` (and `e2fsprogs`) are in `hive_base_packages` and so on every host. Read a database without changing it:
 `sudo sqlite3 -readonly /home/<name>/nanoclaw/data/v2.db '.tables'`. Do not write to NanoClaw's databases by hand.
 
+
+### 6d. The Hive root: one Syncthing folder (`syncthing_root`), and migrating an existing vault into it
+
+Declared per deployment: `syncthing_root: /home/<tenant>/Hive` and `vault_path: <syncthing_root>/vault` (asserted). The root is ONE Syncthing folder (id
+`hive-<tenant>`, label `Hive (<tenant>)`) with three siblings: `vault/` (trusted memory; the only part the vault containers mount), `agents/` (never
+indexed) and `.hive/` (fleet control). The managed `.stignore` is at the root (`roles/hive_syncthing/files/hive.stignore`: database, dependency, cache and
+temporary files never sync; Obsidian workspace files under `vault/.obsidian`); your own patterns go in `<root>/.stignore-user`. The folder is `ignorePerms`
+(no exec bits travel). `verify` asserts the folder, the three directories, the ignore file, that `vault/` holds no `.stignore*` or `.stfolder`, and that the
+search, seeker and manager containers mount exactly `vault_path` at `/vault`.
+
+**Migrating a live vault (done once per deployment, in a window you choose; the manager must stay paused).** qmd needs no re-embedding: its collection is
+`/vault` inside the container and the relative paths and contents do not change; afterwards `qmd update` must report nothing new, changed or removed.
+1. `scripts/hive verify` passes. On the desktop, pause the old `Vault (<tenant>)` folder in Syncthing.
+2. Stop the vault stack (the sidecar catches up from the sessions when it restarts): as the tenant, `systemctl --user stop vault-services`.
+3. As the tenant: `mkdir -m 0775 ~/Hive && mv ~/vault ~/Hive/vault`, then move the owner's patterns and drop the old markers so they do not sync as notes:
+   `mv ~/Hive/vault/.stignore-user ~/Hive/.stignore-user; rm -f ~/Hive/vault/.stignore; rmdir ~/Hive/vault/.stfolder`.
+4. Edit the declaration (`syncthing_root`, `vault_path`, `persistent_paths`), `scripts/hive dryrun`, then `HIVE_YES=1 scripts/hive apply`: it creates `agents/` and
+   `.hive/`, writes the root `.stignore`, adds the new folder to Syncthing, and starts the vault stack on the new mount.
+5. Remove the OLD folder entry from the server's Syncthing (GUI over the tunnel; this removes the entry only, never files), then pair the desktop with the new
+   folder: `scripts/hive vault-peer <tenant> add <device-id> windows-dev`.
+6. On the desktop: move the existing vault directory to `<Hive>/vault` (so Obsidian opens that), create `<Hive>/.stignore` containing `/agents` and `/.hive` BEFORE
+   accepting the folder (the file is per device and not synced), accept `hive-<tenant>` at `<Hive>`, keep Receive Only if that is how it ran, and remove the old
+   folder entry without deleting files. Syncthing matches the identical blocks, so almost nothing is transferred.
+7. `scripts/hive verify`; ask Lumen something that needs a briefing; check the search logs show a cycle with 0 new, changed and removed documents.
+
+Rollback (before step 5): stop the stack, `mv ~/Hive/vault ~/vault`, restore the old declaration and apply.

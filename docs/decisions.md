@@ -96,4 +96,4 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   manifest; no list tool; the 20-minute lifetime is a stated norm, not a deletion clock; every transfer is logged.
 * **Pending discussion:** agent-written files vs trusted memory (item 4), Syncthing spreading agent writes (5), approval state on the host
   (6), owners stay separate (7).
-
+* **2026-11-23: the Syncthing folder is the Hive root, named `Hive`** (`syncthing_root`), holding `vault/`, `agents/` and `.hive/`; `vault_path` is `<syncthing_root>/vault`. Folder id `hive-<deployment>`, label `Hive (<deployment>)` (variables `syncthing_folder_id/_label/_type` replace the `syncthing_vault_*` folder keys; `vault-<deployment>` is no longer the default). Operator: the synced folder represents the entire set and state of the agents. qmd needs no re-embedding (its collection is `/vault` in the container). See docs/procedures.md 6d.

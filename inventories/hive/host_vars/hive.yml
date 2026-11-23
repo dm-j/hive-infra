@@ -40,7 +40,7 @@ hive_deployments:
     # Persistent, deployment-specific paths. Created if missing and kept at
     # this owner/mode. Ownership is never applied recursively.
     persistent_paths:
-      - path: /home/nanotest/vault
+      - path: /home/nanotest/Hive
         mode: "0775"
     # Hive is the designated Vault Manager for this deployment's vault
     # (architecture doc v0.5 section 8.2). The sentinel lives outside the
@@ -80,7 +80,10 @@ hive_deployments:
     # DEBUG: capture full inference requests and replies (conversation content) to disk, at the Seeker and at NanoClaw.
     # Off in production. Both ends follow this one declaration; verify asserts it.
     debug_inference: true
-    vault_path: /home/nanotest/vault
+    # The Hive root: ONE Syncthing folder holding vault/ (trusted memory, the only part the vault containers mount), agents/ and .hive/.
+    # vault_path must be exactly <syncthing_root>/vault (asserted).
+    syncthing_root: /home/nanotest/Hive
+    vault_path: /home/nanotest/Hive/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.
     # The roles map (decided 2026-11-19): every folder here must sit under one of the syncthing_vault_dirs (asserted). Roles not named

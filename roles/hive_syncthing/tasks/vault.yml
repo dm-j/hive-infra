@@ -1,14 +1,20 @@
-# The deployment's vault as a Syncthing folder (loop variable: deployment).
-# Directory layout per architecture v0.5 section 8.1. Provisions storage only:
-# peers/devices are NOT managed here (pairing is a separate, operator-approved step).
-# The vault directory itself comes from persistent_paths (hive_account).
-- name: "{{ deployment.name }} | vault paths are inside the home, absolute and clean"
+# The deployment's Hive root as ONE Syncthing folder (loop variable: deployment), with three sibling directories
+# (docs/portable-agents.md, "Layout and trust"):
+#   <syncthing_root>/vault/   trusted memory: the only part the vault containers mount (vault_path)
+#   <syncthing_root>/agents/  agent territory, never indexed
+#   <syncthing_root>/.hive/   fleet control written by hosts
+# Provisions storage only: peers/devices are NOT managed here (pairing is a separate, operator-approved step).
+# The root directory itself comes from persistent_paths (hive_account).
+- name: "{{ deployment.name }} | the Hive root is clean, absolute, directly below the home, and vault_path is its vault/"
   ansible.builtin.assert:
     that:
-      - deployment.vault_path is match('^' ~ (deployment.home | regex_escape) ~ '/[^/]+')
-      - "'/../' not in deployment.vault_path"
-      - not deployment.vault_path.endswith('/')
-    fail_msg: "vault_path {{ deployment.vault_path }} must be a clean absolute path below {{ deployment.home }}."
+      - deployment.syncthing_root is defined
+      - deployment.syncthing_root is match('^' ~ (deployment.home | regex_escape) ~ '/[^/]+$')
+      - "'/../' not in deployment.syncthing_root"
+      - deployment.vault_path == deployment.syncthing_root ~ '/vault'
+    fail_msg: >-
+      syncthing_root must be a clean absolute path directly below {{ deployment.home }}, and vault_path must be exactly
+      <syncthing_root>/vault (got root {{ deployment.syncthing_root | default('undefined') }}, vault {{ deployment.vault_path }}).
     quiet: true
 
 - name: "{{ deployment.name }} | vault directory names are plain, unique top-level names"
@@ -25,7 +31,16 @@
       or hyphen. No slashes or hidden names: {{ dirs }}
     quiet: true
 
-# Created if missing, never removed or renamed: a directory that is no longer listed is left alone.
+# Created if missing, never removed or renamed.
+- name: "{{ deployment.name }} | the three sibling directories of the Hive root"
+  ansible.builtin.file:
+    path: "{{ deployment.syncthing_root }}/{{ item }}"
+    state: directory
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0775"
+  loop: "{{ hive_syncthing_root_dirs }}"
+
 - name: "{{ deployment.name }} | vault top-level directories"
   ansible.builtin.file:
     path: "{{ deployment.vault_path }}/{{ item }}"
@@ -35,10 +50,10 @@
     mode: "0775"
   loop: "{{ deployment.syncthing_vault_dirs | default(hive_syncthing_vault_dirs) }}"
 
-- name: "{{ deployment.name }} | vault ignore patterns (managed)"
+- name: "{{ deployment.name }} | ignore patterns at the root (managed)"
   ansible.builtin.copy:
-    src: vault.stignore
-    dest: "{{ deployment.vault_path }}/.stignore"
+    src: hive.stignore
+    dest: "{{ deployment.syncthing_root }}/.stignore"
     owner: "{{ deployment.name }}"
     group: "{{ deployment.name }}"
     mode: "0644"
@@ -46,9 +61,9 @@
 - name: "{{ deployment.name }} | your own ignore patterns (created once, never overwritten)"
   ansible.builtin.copy:
     content: |
-      // Your own Syncthing ignore patterns for the vault (device-local, not synced).
+      // Your own Syncthing ignore patterns for the Hive root (device-local, not synced).
       // Managed patterns are in .stignore, which includes this file first.
-    dest: "{{ deployment.vault_path }}/.stignore-user"
+    dest: "{{ deployment.syncthing_root }}/.stignore-user"
     owner: "{{ deployment.name }}"
     group: "{{ deployment.name }}"
     mode: "0644"
@@ -56,26 +71,26 @@
 
 # The ignore files must exist before the folder does, or its first scan would
 # index everything the patterns exclude.
-- name: "{{ deployment.name }} | vault is a Syncthing folder (peers are not managed here)"
+- name: "{{ deployment.name }} | the Hive root is a Syncthing folder (peers are not managed here)"
   ansible.builtin.command:
     argv: [python3, "-c", "{{ lookup('ansible.builtin.file', 'syncthing_gui.py') }}"]
     stdin: >-
       {{ {'mode': 'folder', 'check': ansible_check_mode, 'home': deployment.home,
-          'folder': {'id': deployment.syncthing_vault_folder_id | default('vault-' ~ deployment.name),
-                     'label': deployment.syncthing_vault_label | default('Vault (' ~ deployment.name ~ ')'),
-                     'path': deployment.vault_path,
-                     'type': deployment.syncthing_vault_type | default(hive_syncthing_vault_type)}} | to_json }}
+          'folder': {'id': deployment.syncthing_folder_id | default('hive-' ~ deployment.name),
+                     'label': deployment.syncthing_folder_label | default('Hive (' ~ deployment.name ~ ')'),
+                     'path': deployment.syncthing_root,
+                     'type': deployment.syncthing_folder_type | default(hive_syncthing_folder_type)}} | to_json }}
   register: hive_syncthing_vault_result
   changed_when: (hive_syncthing_vault_result.stdout | from_json).changed | default(false)
   failed_when: false
   check_mode: false
 
-- name: "{{ deployment.name }} | vault folder result"
+- name: "{{ deployment.name }} | Hive folder result"
   vars:
     r: "{{ hive_syncthing_vault_result.stdout | from_json }}"
   ansible.builtin.assert:
     that: r.ok
-    fail_msg: "Syncthing vault folder: {{ r.error | default('unknown error') }}"
+    fail_msg: "Syncthing Hive folder: {{ r.error | default('unknown error') }}"
     success_msg: >-
       {{ ('would change' if ansible_check_mode else 'changed') ~ ' ' ~ (r['keys'] | join(', '))
          if r.get('changed') else 'already as declared' }} (state {{ r.get('state', 'n/a') }})

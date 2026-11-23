@@ -490,6 +490,7 @@
           echo "$c.ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' $c 2>/dev/null || echo none)"
           echo "$c.readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' $c 2>/dev/null || echo none)"
           echo "$c.vaultrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultsrc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.Source}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
           echo "$c.map=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/map"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
           echo "$c.mapenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $c 2>/dev/null | grep -c '^VAULT_MAP=/map/vault-map.json$')"
           echo "$c.image=$(docker inspect -f '{{.Config.Image}}' $c 2>/dev/null || echo none)"
@@ -613,12 +614,15 @@
         that:
           - not s or 'search.networks=search_net' in o
           - not s or 'search.vaultrw=false' in o
+          - not s or ('search.vaultsrc=' ~ item.item.vault_path) in o
           - not s or 'netinternal=true' in o
           - not k or ('seeker.networks=' ~ seeker_nets) in o
           - not k or 'seeker.vaultrw=false' in o
+          - not k or ('seeker.vaultsrc=' ~ item.item.vault_path) in o
           - not k or ('seeker.debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o
           - not m or ('manager.networks=' ~ hive_inference_network_down) in o
           - not m or 'manager.vaultrw=true' in o
+          - not m or ('manager.vaultsrc=' ~ item.item.vault_path) in o
           - not m or 'manager.controlrw=false' in o
           - "('map.sha=' ~ map_sha) in o"
           - not s or ('search.map=false' in o and 'search.mapenv=1' in o)

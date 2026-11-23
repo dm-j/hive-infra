@@ -255,7 +255,7 @@ reconcile, designed later. Hosts' own heartbeat files (see the cross-host note) 
 | Persona from the instance directory, host-resolved includes, `~` | fork | not started |
 | Manifest export and import, `needs` list | fork and `scripts/hive` | not started |
 | Host registration file (`.hive/hosts/<host>-<tenant>.json`, owner-salted machine hash), `owner.json`, declared owner ID check, conflict sweep, Syncthing ignore list, `ignorePerms`, size warnings | infra roles and `verify` | not started |
-| Re-layout to `<owner root>/{vault,agents,.hive}` (Syncthing root moves up one level; vault mount source, Obsidian path change) | `hive_syncthing`, vault role, tenant script | not started; read how Syncthing is configured today first |
+| Re-layout to `<owner root>/{vault,agents,.hive}` (Syncthing root moves up one level; vault mount source, Obsidian path change) | `hive_syncthing`, vault role, tenant script | **declared and dry-run 2026-11-23, NOT applied** (root `Hive`, folder `hive-<tenant>`, managed root `.stignore`, `verify` assertions; migration procedure in `docs/procedures.md` 6d) |
 | Management page: persona editor, members, includes, feeds, transfers, approvals (pending diff, history of 8, scope, auto-accept) | hive-console | not started |
 | Persona mounted read-only to the agent | fork (`container-runner`) | not started |
 Procedures for the two dormant roles: `docs/procedures.md` section 6.
