@@ -19,7 +19,8 @@ the tests' temporary projects and pruned `node_modules/.bin` (about 20 failures)
 Left: `container/pull.test.ts` failed in 3 of 4 early runs (before the pnpm fix) and in none since; watch it. `hive-sync-check baseline` should run with the same
 settings: update when next syncing upstream.
 * **Re-run the boop test** on hive-v0.1.8 (tasks created in a chat now run in that conversation) and read the task row, the forwarded turn and the reply.
-* **Seeker briefing timeouts**: the last four briefing requests for Lumen timed out at 25 s (earlier ones took 3 to 10 s). Not yet investigated.
+* **Seeker briefing timeouts: RESOLVED 2026-11-23 by setting.** Briefings take 36 to 58 s (91% model inference over 13 to 26 steps; CPU query embedding is about 100 ms per search and is not the cause). Lumen's `briefDeadlineMs` is now 120000 (was 25000), as in the old fork, which waits up to 300 s: a turn waits for its briefing. A per-agent database setting (`ncl projected enable --group <id> --briefDeadlineMs N`, max 120000), not declared in Ansible. Later options: a step cap for the briefer; catch a late result for the next turn.
+* **Debug capture (`debug_inference`) stays ON by operator decision (2026-11-23)**, to study what makes up a request (the briefer's files are in the seeker container's `/debug`, 12 to 111 KB per step). Re-check at the end of any task that it is still wanted; it writes conversation content to disk.
 * **Push the fork tag** `hive-v0.1.8` (and branch `hive`) to origin; local only so far. hive-console-dev commit 5637837 (step-up cleanup) is untagged and undeployed.
 
 ### Open decisions (2026-11-22)
