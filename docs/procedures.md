@@ -242,4 +242,8 @@ search, seeker and manager containers mount exactly `vault_path` at `/vault`.
    folder entry without deleting files. Syncthing matches the identical blocks, so almost nothing is transferred.
 7. Delete `syncthing_legacy_vault_path` from the declaration (commit). `scripts/hive verify`; ask Lumen something that needs a briefing; check the search logs show a cycle with 0 new, changed and removed documents.
 
+**When the desktop copy is disposable** (the case for nanotest: it is a replaceable copy of a part of Lumen's data), the server side (steps 2 to 5 and 7) can be done without the desktop, and the desktop can be
+re-seeded afterwards instead of moved: delete the old vault folder on the desktop, accept `hive-<tenant>` at a new `<Hive>` directory (with the `/agents` and `/.hive` ignore lines in `<Hive>/.stignore` first), and let it download
+the vault (about 57 MB for nanotest).
+
 Rollback (before step 5): stop the stack, `mv ~/Hive/vault ~/vault`, restore the old declaration and apply.
