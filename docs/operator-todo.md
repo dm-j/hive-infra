@@ -23,6 +23,15 @@ settings: update when next syncing upstream.
 * **Debug capture (`debug_inference`) stays ON by operator decision (2026-11-23)**, to study what makes up a request (the briefer's files are in the seeker container's `/debug`, 12 to 111 KB per step). Re-check at the end of any task that it is still wanted; it writes conversation content to disk.
 * **Push the fork tag** `hive-v0.1.8` (and branch `hive`) to origin; local only so far. hive-console-dev commit 5637837 (step-up cleanup) is untagged and undeployed.
 
+### Time zone follows the owner, not the host (raised 2026-11-23; design, not built)
+Requirement (operator): when the owner travels, the assistant operates on the owner's time, not the home server's. Today: a per-group `timezone` exists (NULL = the host's clock,
+America/Chicago); scheduling (including re-arming recurring tasks) follows it at once; the container's TZ and message times follow it after a restart; changing it is `ncl groups config update`
+(approval-gated, not in the console, not available to the agent on the owner's word). Gaps: the NULL default is the host's clock (a moved or rebuilt agent would take the new host's zone); a
+running container keeps the old zone; the vault transcript sidecar has a static per-deployment zone (day folders and digests would stay on home time). Proposed: (1) declare the home zone per
+deployment in Ansible instead of falling back to the host; (2) a narrow `set timezone` for the agent's OWN group, no approval, validated IANA id, announced in chat, applied live; (3) a field in
+the console; (4) the transcript sidecar reads the group's current zone; (5) later: owner-level (travels with the root), and a proactive "your calendar says Lisbon from Tuesday, switch?".
+Recurring "9am" tasks follow the owner; one-shot reminders are fixed instants.
+
 ### Open decisions (2026-11-22)
 * **Claude Code on the host:** enable and apply `hive_claude_code` (one line in `host_vars/hive.yml`; `docs/procedures.md` 6b) so a rebuilt server
   can run it. Declared state only: your own installer-managed copy is untouched.
