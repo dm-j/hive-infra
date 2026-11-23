@@ -62,10 +62,11 @@
 
     - name: The system clock is NTP-synchronised and uses the declared servers
       vars:
+        nl: "\n"
         want_text: >-
           {{ ['# Managed by hive-infra (hive_base).', '[Time]', 'NTP=', 'NTP=' ~ (hive_ntp_servers | join(' ')),
-              'FallbackNTP=' ~ (hive_ntp_fallback_servers | join(' ')), ''] | join('\n') }}
-        want: "{{ want_text | hash('sha256') }}"
+              'FallbackNTP=' ~ (hive_ntp_fallback_servers | join(' '))] | join(nl) }}
+        want: "{{ (want_text ~ nl) | hash('sha256') }}"
       ansible.builtin.assert:
         that:
           - "'synced=yes' in verify_clock.stdout_lines"

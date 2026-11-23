@@ -94,9 +94,6 @@ hive_deployments:
       display_name: DMJ
       create: true
     vault_path: /home/nanotest/Hive/vault
-    # Migration guard: the old vault location. While it is populated and the new vault is empty, the Syncthing role refuses to run (docs/procedures.md 6d).
-    # Delete this line once the vault has been moved.
-    syncthing_legacy_vault_path: /home/nanotest/vault
     # Top-level vault folders (names are data; see docs/decisions.md).
     # 0x inbox, 1x entities, 2x periodic notes, 99 archive.
     # The roles map (decided 2026-11-19): every folder here must sit under one of the syncthing_vault_dirs (asserted). Roles not named

@@ -1,6 +1,6 @@
 # Time zones: the assistant keeps the owner's clock
 
-Status: **design settled 2026-11-23 (operator); first release built (hive-v0.1.10, pinned, NOT APPLIED): home zone declared and asserted, `ncl timezone show|set` with the impact review, zone line in projected prompts. Still to build: task anchors (`--zone`), quiet-hours default per agent, the sidecar day folder from the current zone, the console field, the calendar-driven prompt.** Raised by the operator: when the owner travels, the assistant must operate
+Status: **design settled 2026-11-23 (operator); first release built (hive-v0.1.10, applied 2026-11-23): home zone declared and asserted, `ncl timezone show|set` with the impact review, zone line in projected prompts. Still to build: task anchors (`--zone`), quiet-hours default per agent, the sidecar day folder from the current zone, the console field, the calendar-driven prompt.** Raised by the operator: when the owner travels, the assistant must operate
 on the owner's time, not the home server's. The model is a good human assistant's, not a settings switch.
 
 ## How a good human assistant handles it (the model)
