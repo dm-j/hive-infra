@@ -59,6 +59,37 @@
     masked: true
   loop: "{{ hive_base_masked_units }}"
 
+# Claims, transcripts and logs use UTC and compare clocks between hosts (docs/portable-agents.md, "Time"). timesyncd must be synchronised. A DHCP client
+# (dhcpcd) may drop its own NTP= into /run/systemd/timesyncd.conf.d; when that server does not answer, timesyncd never reaches the fallback pool.
+# This drop-in sorts after it (zz-), resets the list (empty NTP=) and names the servers. Declared in group_vars (hive_ntp_servers).
+- name: Timesyncd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/timesyncd.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Timesyncd servers (reset any DHCP-provided list, then ours)
+  ansible.builtin.copy:
+    content: |
+      # Managed by hive-infra (hive_base).
+      [Time]
+      NTP=
+      NTP={{ hive_ntp_servers | join(' ') }}
+      FallbackNTP={{ hive_ntp_fallback_servers | join(' ') }}
+    dest: /etc/systemd/timesyncd.conf.d/zz-hive.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_timesyncd_conf
+
+- name: Timesyncd is enabled and (re)started when its servers changed
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd.service
+    enabled: true
+    state: "{{ 'restarted' if hive_timesyncd_conf.changed else 'started' }}"
+
 - name: Operator command to attach to a deployment's tmux session
   ansible.builtin.copy:
     src: manage

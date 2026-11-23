@@ -83,6 +83,13 @@ hive_deployments:
     # The Hive root: ONE Syncthing folder holding vault/ (trusted memory, the only part the vault containers mount), agents/ and .hive/.
     # vault_path must be exactly <syncthing_root>/vault (asserted).
     syncthing_root: /home/nanotest/Hive
+    # The owner of this Hive root (docs/portable-agents.md, item 7): a random id created ONCE with the root, never changed. Every tenant attached to the
+    # root declares the same id (the wrong-root guard). create: true on exactly one host-tenant (this one) writes .hive/owner.json; joiners leave it
+    # out and wait for Syncthing to deliver the file. host_reregister: true for ONE apply after this machine was rebuilt.
+    owner:
+      id: own-f36fa0744a1bfc6abc064e4bd5fb48d8
+      display_name: DMJ
+      create: true
     vault_path: /home/nanotest/Hive/vault
     # Migration guard: the old vault location. While it is populated and the new vault is empty, the Syncthing role refuses to run (docs/procedures.md 6d).
     # Delete this line once the vault has been moved.

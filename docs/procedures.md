@@ -240,7 +240,9 @@ search, seeker and manager containers mount exactly `vault_path` at `/vault`.
 6. On the desktop: move the existing vault directory to `<Hive>/vault` (so Obsidian opens that), create `<Hive>/.stignore` containing `/agents` and `/.hive` BEFORE
    accepting the folder (the file is per device and not synced), accept `hive-<tenant>` at `<Hive>`, keep Receive Only if that is how it ran, and remove the old
    folder entry without deleting files. Syncthing matches the identical blocks, so almost nothing is transferred.
-7. Delete `syncthing_legacy_vault_path` from the declaration (commit). `scripts/hive verify`; ask Lumen something that needs a briefing; check the search logs show a cycle with 0 new, changed and removed documents.
+7. The same apply writes `<root>/.hive/owner.json` once (the deployment declaring `owner.create: true`; its random `owner.id` is the wrong-root guard) and this host-tenant's `<root>/.hive/hosts/<host>-<tenant>.json`
+   (an owner-salted hash of the machine id). A rebuilt machine has a new id: declare `owner.host_reregister: true` for one apply. A joining deployment declares the same `owner.id`, leaves out `create`, and waits for Syncthing to deliver `owner.json`.
+   Delete `syncthing_legacy_vault_path` from the declaration (commit). `scripts/hive verify`; ask Lumen something that needs a briefing; check the search logs show a cycle with 0 new, changed and removed documents.
 
 **When the desktop copy is disposable** (the case for nanotest: it is a replaceable copy of a part of Lumen's data), the server side (steps 2 to 5 and 7) can be done without the desktop, and the desktop can be
 re-seeded afterwards instead of moved: delete the old vault folder on the desktop, accept `hive-<tenant>` at a new `<Hive>` directory (with the `/agents` and `/.hive` ignore lines in `<Hive>/.stignore` first), and let it download

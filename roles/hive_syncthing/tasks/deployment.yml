@@ -36,3 +36,9 @@
   when:
     - deployment.vault_path is defined
     - not ansible_check_mode or hive_syncthing_config_stat.stat.exists
+
+- name: "{{ deployment.name }} | the Hive root's owner file and this host's registration"
+  ansible.builtin.include_tasks: hive_root.yml
+  when:
+    - deployment.vault_path is defined
+    - deployment.syncthing_root is defined

@@ -27,6 +27,11 @@ settings: update when next syncing upstream.
 A good human assistant's model: two zones (declared home, changeable current), tasks anchored floating or fixed, and at every zone change a grouped review that ASKS how to handle
 standing events (recurring tasks) and upcoming events, once per trip, and remembers the answers (medication is always asked the first time). Build list and open items (calendar source, quiet hours) are in the doc.
 
+### Found 2026-11-23: the host clock is not NTP-synchronised
+`timedatectl` says "System clock synchronized: no": timesyncd uses only the server a DHCP client (dhcpcd, wlan) dropped into `/run/systemd/timesyncd.conf.d` (139.78.100.163, which never answers),
+so the fallback pool is never tried. The clock itself is right (within 0.3 s of the public servers and an HTTP Date header). Declared in `hive_base` (a `zz-hive.conf` drop-in that resets the list and names
+time.cloudflare.com, time.google.com and the Debian pool) with a `verify` assertion; NOT applied (tag `base`). Leases and cross-host timestamps need it.
+
 ### Open decisions (2026-11-22)
 * **Claude Code on the host:** enable and apply `hive_claude_code` (one line in `host_vars/hive.yml`; `docs/procedures.md` 6b) so a rebuilt server
   can run it. Declared state only: your own installer-managed copy is untouched.

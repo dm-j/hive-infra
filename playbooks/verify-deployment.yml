@@ -292,6 +292,64 @@
     label: "{{ item.item }}"
   when: deployment.syncthing | default(false) and deployment.vault_path is defined
 
+- name: "{{ deployment.name }} | probe the Hive root's owner file, this host's registration, conflicts and sizes (read-only)"
+  ansible.builtin.shell: |
+    r={{ deployment.syncthing_root }}
+    me={{ inventory_hostname }}-{{ deployment.name }}
+    py='import json,os,sys;p=sys.argv[1];d=json.load(open(p)) if os.path.exists(p) else {};print(d.get(sys.argv[2],""))'
+    echo "owner.format=$(python3 -c "$py" $r/.hive/owner.json format)"
+    echo "owner.id=$(python3 -c "$py" $r/.hive/owner.json owner_id)"
+    echo "reg.host=$(python3 -c "$py" $r/.hive/hosts/$me.json host)"
+    echo "reg.tenant=$(python3 -c "$py" $r/.hive/hosts/$me.json tenant)"
+    echo "reg.machine=$(python3 -c "$py" $r/.hive/hosts/$me.json machine)"
+    want=$(printf 'hive-host-id:v1:%s:%s' "{{ deployment.owner.id }}" "$(cat /etc/machine-id)" | sha256sum | cut -d' ' -f1)
+    echo "reg.want=$want"
+    clones=""
+    for f in $r/.hive/hosts/*.json; do
+      [ -e "$f" ] || continue
+      n=$(basename "$f" .json)
+      [ "$n" = "$me" ] && continue
+      [ "$(python3 -c "$py" "$f" machine)" = "$want" ] && clones="$clones $n"
+    done
+    echo "clones=$clones"
+    echo "conflicts=$(find $r -name '*.sync-conflict-*' 2>/dev/null | wc -l)"
+    echo "agents.bytes=$(du -sb $r/agents 2>/dev/null | cut -f1)"
+    echo "homes.maxbytes=$(du -sb $r/agents/*/home 2>/dev/null | cut -f1 | sort -n | tail -1)"
+  args:
+    executable: /bin/bash
+  register: verify_hive_root
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: deployment.syncthing | default(false) and deployment.syncthing_root is defined
+
+- name: "{{ deployment.name }} | the root belongs to the declared owner, and this host-tenant is registered under its own machine hash"
+  vars:
+    o: "{{ verify_hive_root.stdout_lines }}"
+  ansible.builtin.assert:
+    that:
+      - "'owner.format=1' in o"
+      - "('owner.id=' ~ deployment.owner.id) in o"
+      - "('reg.host=' ~ inventory_hostname) in o"
+      - "('reg.tenant=' ~ deployment.name) in o"
+      - "(o | select('match', '^reg.machine=') | first) == ('reg.machine=' ~ (o | select('match', '^reg.want=') | first | regex_replace('^reg.want=', '')))"
+    fail_msg: "{{ deployment.syncthing_root }}/.hive: owner.json or this host's registration is missing or wrong (wrong root, a duplicate host name, or a rebuilt machine: see roles/hive_syncthing/tasks/hive_root.yml): {{ o }}"
+    success_msg: "{{ deployment.name }}: owner id matches the declaration; registered as {{ inventory_hostname }}-{{ deployment.name }}."
+  when: deployment.syncthing | default(false) and deployment.syncthing_root is defined
+
+- name: "{{ deployment.name }} | warnings (not failures): a cloned machine, sync conflicts, and size thresholds"
+  vars:
+    o: "{{ verify_hive_root.stdout_lines }}"
+    kv: "{{ dict(o | select('search', '=') | map('split', '=', 1) | list) }}"
+  ansible.builtin.debug:
+    msg: >-
+      {{ (['WARNING: the same machine is registered under another name in this root (a cloned machine?): ' ~ kv.clones] if (kv.clones | trim) != '' else [])
+         + (['WARNING: ' ~ kv.conflicts ~ ' Syncthing conflict file(s) under ' ~ deployment.syncthing_root ~ ' (find -name "*.sync-conflict-*")'] if (kv.conflicts | int) > 0 else [])
+         + (['WARNING: agents/ is over 10 GB'] if (kv['agents.bytes'] | default(0) | int) > 10737418240 else [])
+         + (['WARNING: an agent home is over 2 GB'] if (kv['homes.maxbytes'] | default(0) | int) > 2147483648 else [])
+         or ['no clones, no conflicts, sizes within the thresholds'] }}
+  when: deployment.syncthing | default(false) and deployment.syncthing_root is defined
+
 - name: "{{ deployment.name }} | admin GUI configured as declared (config.xml, non-secret fields)"
   vars:
     c: "{{ verify_st_cfg.stdout | from_json }}"

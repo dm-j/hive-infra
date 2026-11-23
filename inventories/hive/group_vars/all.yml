@@ -184,6 +184,10 @@ hive_nanoclaw_root: /opt/hive/nanoclaw
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)
      | map(attribute='name') | list }}
+# Time: servers for systemd-timesyncd (role hive_base). The clock must be synchronised: leases, transcripts and logs compare UTC between hosts.
+hive_ntp_servers: [time.cloudflare.com, time.google.com, 0.debian.pool.ntp.org]
+hive_ntp_fallback_servers: [1.debian.pool.ntp.org, 2.debian.pool.ntp.org]
+
 # Mount allowlist (docs/console-review-2026-11-22.md, finding 5; written to ~/.config/nanoclaw/mount-allowlist.json, outside the project root).
 # NanoClaw refuses every additional mount that is not under an allowed root, and refuses a root whose real path contains a blocked pattern.
 # allowedRoots is EMPTY on purpose: nothing is mountable until a feature (feeds, the file exchange, agent homes) declares its own root here and

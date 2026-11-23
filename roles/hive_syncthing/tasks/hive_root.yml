@@ -1,0 +1,121 @@
+# The Hive root's control files (docs/portable-agents.md, "Item 7: owners stay separate"); loop variable: deployment.
+#   .hive/owner.json                       written ONCE at root creation by the deployment that declares owner.create: true; carries no host list
+#   .hive/hosts/<host>-<tenant>.json       this host-tenant's own registration (one writer per file): host, tenant, owner-salted machine hash
+# The declared owner id is the wrong-root guard: a root whose owner.json shows another id is refused, and so is a registration name that
+# already exists with a different machine hash (a duplicate host name, or a rebuilt machine: set owner.host_reregister: true for one apply).
+- name: "{{ deployment.name }} | the owner is declared and well-formed"
+  ansible.builtin.assert:
+    that:
+      - deployment.owner is defined
+      - deployment.owner.id is match('^own-[0-9a-f]{32}$')
+      - deployment.owner.display_name is match('^[^\\n\\r"\\\\]{1,80}$')
+    fail_msg: "{{ deployment.name }}: declare owner: {id: own-<32 hex>, display_name: <text>} (the id is created once with the root and never changes)."
+    quiet: true
+
+- name: "{{ deployment.name }} | .hive/hosts"
+  ansible.builtin.file:
+    path: "{{ deployment.syncthing_root }}/.hive/hosts"
+    state: directory
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0775"
+
+- name: "{{ deployment.name }} | owner.json present?"
+  ansible.builtin.stat:
+    path: "{{ deployment.syncthing_root }}/.hive/owner.json"
+  register: hive_owner_stat
+
+- name: "{{ deployment.name }} | owner.json is written once, by the deployment that creates the root"
+  ansible.builtin.copy:
+    content: "{{ hive_owner_doc | to_nice_json }}\n"
+    dest: "{{ deployment.syncthing_root }}/.hive/owner.json"
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0644"
+    force: false
+  vars:
+    hive_owner_doc:
+      format: 1
+      owner_id: "{{ deployment.owner.id }}"
+      display_name: "{{ deployment.owner.display_name }}"
+      created: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+  when: not hive_owner_stat.stat.exists and (deployment.owner.create | default(false) | bool)
+
+- name: "{{ deployment.name }} | a joining deployment waits for owner.json to arrive by sync (it never creates a second one)"
+  ansible.builtin.assert:
+    that: hive_owner_stat.stat.exists or (deployment.owner.create | default(false) | bool)
+    fail_msg: >-
+      {{ deployment.syncthing_root }}/.hive/owner.json is missing and this deployment does not declare owner.create: true. Pair the Hive folder
+      and let Syncthing deliver it; creating it here would produce two owner files in one root.
+    quiet: true
+
+- name: "{{ deployment.name }} | read owner.json"
+  ansible.builtin.slurp:
+    src: "{{ deployment.syncthing_root }}/.hive/owner.json"
+  register: hive_owner_raw
+  when: hive_owner_stat.stat.exists or not ansible_check_mode
+
+- name: "{{ deployment.name }} | wrong-root guard: the root's owner id is the declared one"
+  vars:
+    o: "{{ hive_owner_raw.content | b64decode | from_json }}"
+  ansible.builtin.assert:
+    that:
+      - o.format == 1
+      - o.owner_id == deployment.owner.id
+    fail_msg: >-
+      {{ deployment.syncthing_root }}/.hive/owner.json shows owner {{ o.owner_id | default('?') }}
+      (format {{ o.format | default('?') }}), but {{ deployment.name }} declares {{ deployment.owner.id }}.
+      This tenant is pointed at another owner's root: refusing.
+    success_msg: "{{ deployment.name }}: the root belongs to the declared owner."
+  when: hive_owner_raw is not skipped
+
+- name: "{{ deployment.name }} | the machine id (root-readable; only its salted hash leaves this host)"
+  ansible.builtin.slurp:
+    src: /etc/machine-id
+  register: hive_machine_raw
+
+- name: "{{ deployment.name }} | registration file name and content"
+  ansible.builtin.set_fact:
+    hive_reg_path: "{{ deployment.syncthing_root }}/.hive/hosts/{{ inventory_hostname }}-{{ deployment.name }}.json"
+    hive_reg_machine: "{{ ('hive-host-id:v1:' ~ deployment.owner.id ~ ':' ~ (hive_machine_raw.content | b64decode | trim)) | hash('sha256') }}"
+
+- name: "{{ deployment.name }} | registration present?"
+  ansible.builtin.stat:
+    path: "{{ hive_reg_path }}"
+  register: hive_reg_stat
+
+- name: "{{ deployment.name }} | this host-tenant registers itself (created once; rewritten only with owner.host_reregister)"
+  ansible.builtin.copy:
+    content: "{{ hive_reg_doc | to_nice_json }}\n"
+    dest: "{{ hive_reg_path }}"
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0644"
+    force: "{{ deployment.owner.host_reregister | default(false) | bool }}"
+  vars:
+    hive_reg_doc:
+      format: 1
+      host: "{{ inventory_hostname }}"
+      tenant: "{{ deployment.name }}"
+      machine: "{{ hive_reg_machine }}"
+      registered: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+- name: "{{ deployment.name }} | read the registration back"
+  ansible.builtin.slurp:
+    src: "{{ hive_reg_path }}"
+  register: hive_reg_raw
+  when: hive_reg_stat.stat.exists or not ansible_check_mode
+
+- name: "{{ deployment.name }} | the registration under this name is this machine's (same name, different machine = duplicate host name or a rebuilt machine)"
+  vars:
+    r: "{{ hive_reg_raw.content | b64decode | from_json }}"
+  ansible.builtin.assert:
+    that:
+      - r.host == inventory_hostname
+      - r.tenant == deployment.name
+      - r.machine == hive_reg_machine
+    fail_msg: >-
+      {{ hive_reg_path }} was written by a different machine. Either another host uses the name {{ inventory_hostname }}
+      in this root (rename one), or this machine was rebuilt: declare owner.host_reregister: true for one apply, then remove it.
+    success_msg: "{{ deployment.name }}: registered as {{ inventory_hostname }}-{{ deployment.name }}."
+  when: hive_reg_raw is not skipped
