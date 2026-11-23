@@ -12,16 +12,12 @@ time of writing). Releases so far: NanoClaw `hive-v0.1.5`, vault tools `v0.4.0` 
 deliberately ignore raw transcripts and cite digests, and the sealing and daily-digest jobs do not exist. Building them is the
 next thing that makes her memory real (item B1).
 
-### Host test suite follow-ups (opened 2026-11-22, after hive-v0.1.8)
-The fork's host suite showed about 24 failures that are not caused by our changes. **Cluster 1 is solved** (cause found; see the pnpm trap in
-`docs/nanoclaw-release-process.md`): the corepack pnpm shim picked pnpm 12 in the tests' temporary projects and it pruned the fork's `node_modules/.bin`.
-With a pinned pnpm 10.34.9 the full run has 6 failures:
-1. **`src/group-skills.test.ts`**: one real failure every run, "legacy shape resolves to the same anchored result as the segments form"
-   (the listing lacks `file .agents/skills/widget/SKILL.md:...`). TO INVESTIGATE (upstream test or Hive-environment difference?).
-2. **Slow, not wrong**: `scripts/update/transaction.e2e.test.ts` (4) and `setup/gateways/selection.test.ts` (1) hit vitest's 5 s timeout under a full run; they
-   pass alone (selection with `--testTimeout=60000`). Possible fix: a larger `testTimeout` in the fork's vitest config (touches an upstream file) or run these with a flag.
-3. **`container/pull.test.ts`** (launcher shebang `#!/nonexistent/node/...` vs the expected `#!/bin/sh` stub) failed in 3 of 4 early runs and not in the pinned-pnpm run; watch it.
-4. **The release skill's baseline step** (`hive-sync-check baseline`) should use the pinned pnpm too (the tool needs pnpm on PATH): update `docs/`/skills when next syncing upstream.
+### Host test suite: SOLVED 2026-11-22 (kept for the record)
+The fork's host suite showed about 24 failures that were not caused by our changes. Three environment causes, none in the code: the corepack pnpm shim picked pnpm 12 in
+the tests' temporary projects and pruned `node_modules/.bin` (about 20 failures); this host's umask 0002 vs a test expecting mode 644 (1); three slow tests over vitest's
+5 s timeout (6 tests). With a pinned pnpm 10.34.9, `umask 022` and `--testTimeout=60000` the full run is 5364 pass, 0 fail (recipe in `docs/nanoclaw-release-process.md`).
+Left: `container/pull.test.ts` failed in 3 of 4 early runs (before the pnpm fix) and in none since; watch it. `hive-sync-check baseline` should run with the same
+settings: update when next syncing upstream.
 * **Re-run the boop test** on hive-v0.1.8 (tasks created in a chat now run in that conversation) and read the task row, the forwarded turn and the reply.
 * **Seeker briefing timeouts**: the last four briefing requests for Lumen timed out at 25 s (earlier ones took 3 to 10 s). Not yet investigated.
 * **Push the fork tag** `hive-v0.1.8` (and branch `hive`) to origin; local only so far. hive-console-dev commit 5637837 (step-up cleanup) is untagged and undeployed.

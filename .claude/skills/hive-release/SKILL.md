@@ -39,7 +39,7 @@ skill.
 
 ## Procedure (state the evidence for each step before moving on)
 
-1. **Host tests.** `cd ~/hive-nanoclaw-dev && node node_modules/vitest/vitest.mjs run`. Evidence: file and test counts, zero
+1. **Host tests.** `cd ~/hive-nanoclaw-dev && (umask 022; node node_modules/vitest/vitest.mjs run --testTimeout=60000)` (the pinned pnpm on PATH; see the process doc: umask, timeout and pnpm are why this host's suite is otherwise noisy). Evidence: file and test counts, zero
    failures. (A host-shim "node" test fails only when node is not on PATH.) For a small change, a focused run is allowed
    during development but the release run is the full suite.
 2. **Container tests.** `cd container/agent-runner && <bun> test --isolate`. Evidence: pass/skip/fail counts (baseline was 743

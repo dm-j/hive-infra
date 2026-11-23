@@ -78,9 +78,10 @@ prefab agent image, built once by hive-host ─▶ /opt/hive/images/hive-nanocla
   and pnpm 12 prunes the shared `node_modules`: `.bin` is emptied about 12 s into the run and every later test that needs `tsx` or `tsc` fails
   (about 20 spurious failures, found 2026-11-22). Install the pinned version instead (`npm install pnpm@10.34.9` in a scratch directory, put its
   `node_modules/.bin` first on PATH). If a run did empty it: `CI=true pnpm install --frozen-lockfile --offline`.
-* **Host tests that are slow here, not wrong**: `scripts/update/transaction.e2e.test.ts` (4) and `setup/gateways/selection.test.ts` (1) exceed vitest's 5 s
-  default under a niced full run and pass alone (selection needs `--testTimeout=60000`). `src/group-skills.test.ts` has one failure that is a real,
-  unexplained assertion failure (open item in `docs/operator-todo.md`).
+* **The host suite is green here with three settings** (found 2026-11-22: 5364 pass, 0 fail): the pinned pnpm above; `umask 022` (this host's default is 0002, and
+  `src/group-skills.test.ts` expects a skill file to be mode 644); and `--testTimeout=60000` (`scripts/update/transaction.e2e.test.ts`, `scripts/update/service.test.ts`
+  and `setup/gateways/selection.test.ts` take more than vitest's 5 s default on this host and pass alone). Run it as
+  `(umask 022; nice -n 10 node node_modules/vitest/vitest.mjs run --testTimeout=60000)`. Any failure under these settings is a real failure.
 * **Old versions accumulate** in `/opt/hive/nanoclaw/<c12>` and `/opt/hive/images/`; they are also the rollback. Prune
   deliberately, never the pinned one or the previous.
 
