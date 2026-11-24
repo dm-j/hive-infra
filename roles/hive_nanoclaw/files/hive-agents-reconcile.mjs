@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+// Managed by hive-infra (hive_nanoclaw). Reconciles the DECLARED agent groups and wirings of one deployment with what NanoClaw
+// holds, through the tenant's own `ncl` socket. Run as the tenant. Additive only: it creates what is declared and missing, reports
+// everything else, and never updates or deletes. Agents are keyed by folder; NanoClaw's ids are host-local and never stored.
+//
+//   hive-agents-reconcile.mjs --mode check|apply --decl <file.json> --dir <nanoclaw checkout>
+//
+// check : read-only; exit 0 when every declared thing exists as declared, 1 when something is missing or differs.
+// apply : creates the missing groups, messaging groups and wirings; then re-checks; exit as for check.
+// Differences on something that already exists ("drift") are reported, never changed here (that is a deliberate `ncl ... update`).
+// Undeclared groups are listed as "undeclared" (informational; they never fail the run).
+//
+// Test hook: HIVE_NCL names an executable that takes the ncl arguments (the tests use a fake). Default: the checkout's own client.
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+const WIRING_FIELDS = ['engage_mode', 'engage_pattern', 'sender_scope', 'ignored_message_policy', 'session_mode', 'threads', 'priority'];
+const MG_FIELDS = ['unknown_sender_policy'];
+const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export function validateDecl(decl) {
+  const errors = [];
+  if (!Array.isArray(decl)) return ['the declaration must be a list of agents'];
+  const seen = new Set();
+  for (const [i, a] of decl.entries()) {
+    const at = `agents[${i}]`;
+    if (!a || typeof a !== 'object') { errors.push(`${at}: not an object`); continue; }
+    if (!FOLDER_RE.test(a.folder || '')) errors.push(`${at}: folder must be a lowercase slug`);
+    if (seen.has(a.folder)) errors.push(`${at}: folder ${a.folder} declared twice`);
+    seen.add(a.folder);
+    if (typeof a.name !== 'string' || !a.name.trim()) errors.push(`${at}: name is required`);
+    if (a.timezone !== undefined && !/^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/.test(a.timezone)) errors.push(`${at}: timezone is not an IANA id`);
+    if (a.template !== undefined && !/^[A-Za-z0-9._-]+$/.test(a.template)) errors.push(`${at}: template is a plain reference`);
+    for (const [j, w] of (a.wirings || []).entries()) {
+      const wt = `${at}.wirings[${j}]`;
+      if (!w.channel_type || !w.platform_id) errors.push(`${wt}: channel_type and platform_id are required`);
+      for (const k of Object.keys(w)) {
+        if (!['channel_type', 'platform_id', 'instance', 'name', 'is_group', ...MG_FIELDS, ...WIRING_FIELDS].includes(k)) errors.push(`${wt}: unknown key ${k}`);
+      }
+    }
+  }
+  return errors;
+}
+
+function makeNcl(dir) {
+  const hook = process.env.HIVE_NCL;
+  return (args) => {
+    const r = hook
+      ? spawnSync(hook, [...args, '--json'], { encoding: 'utf8' })
+      : spawnSync('corepack', ['pnpm', 'exec', 'tsx', 'src/cli/client.ts', ...args, '--json'], { cwd: dir, encoding: 'utf8' });
+    let out;
+    try { out = JSON.parse(r.stdout); } catch { throw new Error(`ncl ${args.slice(0, 2).join(' ')}: no JSON reply (exit ${r.status}) ${String(r.stderr).slice(0, 200)}`); }
+    if (!out.ok) throw new Error(`ncl ${args.slice(0, 2).join(' ')}: ${out.error?.code || 'error'} ${out.error?.message || ''}`.trim());
+    return out.data;
+  };
+}
+
+const same = (have, want) => String(have ?? '') === String(want);
+
+// Computes the findings from declared and actual state. Pure: no ncl calls.
+export function diff(decl, state) {
+  const findings = [];
+  const groupBy = new Map(state.groups.map((g) => [g.folder, g]));
+  for (const a of decl) {
+    const g = groupBy.get(a.folder);
+    if (!g) findings.push({ kind: 'missing-group', folder: a.folder });
+    else if (g.name !== a.name) findings.push({ kind: 'drift', folder: a.folder, what: `name is "${g.name}", declared "${a.name}"` });
+    if (g && a.timezone !== undefined) {
+      const tz = state.timezones?.[g.id];
+      if (tz !== undefined && tz !== a.timezone) findings.push({ kind: 'drift', folder: a.folder, what: `timezone is ${tz ?? 'unset'}, declared ${a.timezone}` });
+    }
+    for (const w of a.wirings || []) {
+      const mg = state.messagingGroups.find((m) => m.channel_type === w.channel_type && m.platform_id === w.platform_id
+        && (w.instance === undefined || m.instance === w.instance));
+      if (!mg) { findings.push({ kind: 'missing-messaging-group', folder: a.folder, channel_type: w.channel_type, platform_id: w.platform_id }); continue; }
+      for (const k of MG_FIELDS) {
+        if (w[k] !== undefined && !same(mg[k], w[k])) findings.push({ kind: 'drift', folder: a.folder, what: `messaging group ${w.channel_type}/${w.platform_id} ${k} is ${mg[k]}, declared ${w[k]}` });
+      }
+      const wiring = g && state.wirings.find((x) => x.messaging_group_id === mg.id && x.agent_group_id === g.id);
+      if (!wiring) { findings.push({ kind: 'missing-wiring', folder: a.folder, channel_type: w.channel_type, platform_id: w.platform_id }); continue; }
+      for (const k of WIRING_FIELDS) {
+        if (w[k] !== undefined && !same(wiring[k], w[k])) findings.push({ kind: 'drift', folder: a.folder, what: `wiring ${w.channel_type}/${w.platform_id} ${k} is ${wiring[k]}, declared ${w[k]}` });
+      }
+    }
+  }
+  const declared = new Set(decl.map((a) => a.folder));
+  for (const g of state.groups) if (!declared.has(g.folder)) findings.push({ kind: 'undeclared', folder: g.folder, name: g.name });
+  return findings;
+}
+
+function readState(ncl, decl) {
+  const groups = ncl(['groups', 'list']);
+  const timezones = {};
+  const declaredFolders = new Set(decl.map((a) => a.folder));
+  for (const g of groups) {
+    if (!declaredFolders.has(g.folder)) continue;
+    timezones[g.id] = ncl(['groups', 'config', 'get', '--id', g.id]).timezone ?? null;
+  }
+  return { groups, timezones, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
+}
+
+const flag = (k) => `--${k.replaceAll('_', '-')}`;
+
+function applyOne(ncl, decl, findings, log) {
+  const by = (kind) => findings.filter((f) => f.kind === kind);
+  for (const f of by('missing-group')) {
+    const a = decl.find((x) => x.folder === f.folder);
+    const args = a.template
+      ? ['groups', 'create', '--template', a.template, '--name', a.name]
+      : ['groups', 'create', '--folder', a.folder, '--name', a.name];
+    if (a.timezone) args.push('--timezone', a.timezone);
+    ncl(args);
+    log(`created group ${a.folder}`);
+  }
+  for (const f of by('missing-messaging-group')) {
+    const w = decl.find((x) => x.folder === f.folder).wirings.find((x) => x.channel_type === f.channel_type && x.platform_id === f.platform_id);
+    const args = ['messaging-groups', 'create', '--channel-type', w.channel_type, '--platform-id', w.platform_id];
+    for (const k of ['instance', 'name', 'is_group', ...MG_FIELDS]) if (w[k] !== undefined) args.push(flag(k), String(w[k]));
+    ncl(args);
+    log(`created messaging group ${w.channel_type}/${w.platform_id}`);
+  }
+  // Wirings last. With a template, NanoClaw derives the folder from the name: declare that folder, or check mode keeps reporting it missing.
+  for (const f of [...by('missing-wiring'), ...by('missing-messaging-group')]) {
+    const w = decl.find((x) => x.folder === f.folder).wirings.find((x) => x.channel_type === f.channel_type && x.platform_id === f.platform_id);
+    const args = ['wirings', 'create', '--channel-type', w.channel_type, '--platform-id', w.platform_id, '--agent-group', f.folder];
+    if (w.instance !== undefined) args.push('--instance', w.instance);
+    for (const k of WIRING_FIELDS) if (w[k] !== undefined) args.push(flag(k), String(w[k]));
+    ncl(args);
+    log(`wired ${w.channel_type}/${w.platform_id} to ${f.folder}`);
+  }
+}
+
+export function run({ mode, decl, dir }, log = console.log) {
+  const errors = validateDecl(decl);
+  if (errors.length) { for (const e of errors) log(`invalid: ${e}`); return 2; }
+  const ncl = makeNcl(dir);
+  let findings = diff(decl, readState(ncl, decl));
+  if (mode === 'apply') {
+    applyOne(ncl, decl, findings, log);
+    findings = diff(decl, readState(ncl, decl));
+  }
+  for (const f of findings) log(`${f.kind}: ${f.folder}${f.what ? ' ' + f.what : ''}${f.channel_type ? ` ${f.channel_type}/${f.platform_id}` : ''}`);
+  const bad = findings.filter((f) => f.kind !== 'undeclared');
+  log(`agents: declared=${decl.length} problems=${bad.length} undeclared=${findings.length - bad.length}`);
+  return bad.length ? 1 : 0;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
+  const mode = arg('mode');
+  if (!['check', 'apply'].includes(mode) || !arg('decl') || !arg('dir')) {
+    console.error('usage: hive-agents-reconcile.mjs --mode check|apply --decl <file.json> --dir <checkout>');
+    process.exit(2);
+  }
+  try {
+    process.exit(run({ mode, decl: JSON.parse(readFileSync(arg('decl'), 'utf8')), dir: arg('dir') }));
+  } catch (e) {
+    console.error(`reconcile failed: ${e.message}`);
+    process.exit(3);
+  }
+}

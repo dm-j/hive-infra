@@ -217,6 +217,9 @@ hive_nanoclaw_unit: nanoclaw.service
 hive_nanoclaw_dir_name: nanoclaw
 hive_nanoclaw_stamp_name: .hive-built
 hive_nanoclaw_node_bin: /opt/hive/node/current/bin
+# Declared agents (per deployment `agents:` list): the reconcile script is root-owned; each declaration is a root-owned, non-secret file.
+hive_nanoclaw_reconcile_bin: /opt/hive/bin/hive-agents-reconcile.mjs
+hive_nanoclaw_agents_dir: /etc/hive/agents
 # Agents' own internal network (created by the forwarder's compose project) and the forwarder project's names.
 hive_inference_network_agents: agents_net
 hive_nanoclaw_gateway_project: agentgateway

@@ -1,0 +1,105 @@
+// Tests for roles/hive_nanoclaw/files/hive-agents-reconcile.mjs against a fake ncl that keeps its state in a JSON file.
+// Run: PATH=/opt/hive/node/current/bin:$PATH node --test tests/*.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const mod = await import(join(here, '../roles/hive_nanoclaw/files/hive-agents-reconcile.mjs'));
+
+function fake(initial) {
+  const dir = mkdtempSync(join(tmpdir(), 'hive-recon-'));
+  const state = join(dir, 'state.json');
+  const calls = join(dir, 'calls.log');
+  writeFileSync(state, JSON.stringify(initial));
+  writeFileSync(calls, '');
+  const bin = join(dir, 'ncl');
+  writeFileSync(bin, `#!/usr/bin/env node
+const fs = require('fs');
+const a = process.argv.slice(2).filter((x) => x !== '--json');
+const s = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8'));
+const get = (k) => { const i = a.indexOf('--' + k); return i >= 0 ? a[i + 1] : undefined; };
+const out = (data) => { console.log(JSON.stringify({ ok: true, data })); };
+const fail = (m) => { console.log(JSON.stringify({ ok: false, error: { code: 'handler-error', message: m } })); };
+const cmd = a.slice(0, 2).join(' ');
+const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s));
+if (['groups create', 'messaging-groups create', 'wirings create'].includes(cmd)) fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
+if (cmd === 'groups list') out(s.groups);
+else if (a.slice(0, 3).join(' ') === 'groups config get') out({ timezone: (s.tz || {})[get('id')] ?? null });
+else if (cmd === 'messaging-groups list') out(s.messagingGroups);
+else if (cmd === 'wirings list') out(s.wirings);
+else if (cmd === 'groups create') { const id = 'ag-' + (s.groups.length + 1); s.groups.push({ id, name: get('name'), folder: get('folder') || get('name').toLowerCase() }); save(); out({}); }
+else if (cmd === 'messaging-groups create') { s.messagingGroups.push({ id: 'mg-' + (s.messagingGroups.length + 1), channel_type: get('channel-type'), platform_id: get('platform-id'), instance: get('instance') || get('channel-type'), unknown_sender_policy: get('unknown-sender-policy') || 'strict' }); save(); out({}); }
+else if (cmd === 'wirings create') {
+  const mg = s.messagingGroups.find((m) => m.channel_type === get('channel-type') && m.platform_id === get('platform-id'));
+  const g = s.groups.find((x) => x.folder === get('agent-group'));
+  if (!mg || !g) { fail('not found'); process.exit(0); }
+  s.wirings.push({ id: 'w' + s.wirings.length, messaging_group_id: mg.id, agent_group_id: g.id, engage_mode: get('engage-mode') || 'pattern', engage_pattern: get('engage-pattern') ?? null, sender_scope: get('sender-scope') || 'all', ignored_message_policy: get('ignored-message-policy') || 'drop', session_mode: get('session-mode') || 'shared', threads: null, priority: Number(get('priority') || 0) });
+  save(); out({});
+} else fail('unknown ' + cmd);
+`);
+  chmodSync(bin, 0o755);
+  process.env.HIVE_NCL = bin;
+  return { state: () => JSON.parse(readFileSync(state, 'utf8')), calls: () => readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean) };
+}
+
+const concierge = { folder: 'concierge', name: 'Concierge', wirings: [{ channel_type: 'cli', platform_id: 'local', engage_mode: 'pattern', engage_pattern: '.', sender_scope: 'all', session_mode: 'shared' }] };
+const blank = () => ({ groups: [], messagingGroups: [], wirings: [] });
+const logs = () => { const l = []; return [l, (m) => l.push(m)]; };
+
+test('check on a blank host reports what is missing and changes nothing', () => {
+  const f = fake(blank());
+  const [l, log] = logs();
+  assert.equal(mod.run({ mode: 'check', decl: [concierge], dir: '.' }, log), 1);
+  assert.ok(l.some((x) => x.startsWith('missing-group: concierge')));
+  assert.deepEqual(f.calls(), []);
+});
+
+test('apply creates group, messaging group and wiring, then passes; a second apply creates nothing', () => {
+  const f = fake(blank());
+  const [, log] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl: [concierge], dir: '.' }, log), 0);
+  assert.equal(f.calls().length, 3);
+  assert.equal(mod.run({ mode: 'apply', decl: [concierge], dir: '.' }, log), 0);
+  assert.equal(f.calls().length, 3);
+});
+
+test('undeclared groups are informational and never fail or get deleted', () => {
+  const f = fake({ groups: [{ id: 'ag-9', name: 'Old', folder: 'old' }], messagingGroups: [], wirings: [] });
+  const [l, log] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl: [concierge], dir: '.' }, log), 0);
+  assert.ok(l.some((x) => x === 'undeclared: old'));
+  assert.ok(f.state().groups.some((g) => g.folder === 'old'));
+});
+
+test('drift on an existing wiring is reported, never changed', () => {
+  const f = fake({
+    groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }],
+    messagingGroups: [{ id: 'mg-1', channel_type: 'cli', platform_id: 'local', instance: 'cli', unknown_sender_policy: 'public' }],
+    wirings: [{ id: 'w0', messaging_group_id: 'mg-1', agent_group_id: 'ag-1', engage_mode: 'pattern', engage_pattern: '.', sender_scope: 'known', ignored_message_policy: 'drop', session_mode: 'shared', threads: null, priority: 0 }],
+  });
+  const [l, log] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl: [concierge], dir: '.' }, log), 1);
+  assert.ok(l.some((x) => x.includes('drift') && x.includes('sender_scope is known')));
+  assert.deepEqual(f.calls(), []);
+});
+
+test('timezone drift is reported only when declared', () => {
+  fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], tz: { 'ag-1': 'UTC' } });
+  const [l, log] = logs();
+  assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'concierge', name: 'Concierge', timezone: 'America/Chicago' }], dir: '.' }, log), 1);
+  assert.ok(l.some((x) => x.includes('timezone is UTC, declared America/Chicago')));
+  const [l2, log2] = logs();
+  assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'concierge', name: 'Concierge' }], dir: '.' }, log2), 0, l2.join());
+});
+
+test('a bad declaration is refused before any ncl call', () => {
+  const f = fake(blank());
+  const [l, log] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl: [{ folder: 'Bad Folder', name: '' }, { folder: 'x', name: 'X', wirings: [{ channel_type: 'cli' }] }], dir: '.' }, log), 2);
+  assert.ok(l.length >= 3);
+  assert.deepEqual(f.calls(), []);
+});

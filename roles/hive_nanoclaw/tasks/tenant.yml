@@ -370,3 +370,56 @@
   when:
     - not ansible_check_mode
     - nc_unit is changed or nc_build or nc_checkout is changed or nc_retag is changed or hive_nanoclaw_commit not in (nc_marker.stdout | default(''))
+
+- name: "{{ dep.name }} | declared agents file (root-owned, not secret; keyed by folder, never by NanoClaw id)"
+  ansible.builtin.copy:
+    content: "{{ dep.agents | default([]) | to_nice_json }}\n"
+    dest: "{{ hive_nanoclaw_agents_dir }}/{{ dep.name }}.json"
+    owner: root
+    group: root
+    mode: "0644"
+  when: dep.agents is defined
+
+- name: "{{ dep.name }} | wait for the NanoClaw CLI socket (the service was just started; skipped without a secrets file, which means it is not running)"
+  ansible.builtin.wait_for:
+    path: "{{ nc_dir }}/data/cli.sock"
+    timeout: 60
+  when:
+    - dep.agents is defined
+    - nc_envfile.stat.exists
+    - not ansible_check_mode
+
+- name: "{{ dep.name }} | is the CLI socket there?"
+  ansible.builtin.stat:
+    path: "{{ nc_dir }}/data/cli.sock"
+  register: nc_cli_sock
+  when: dep.agents is defined
+
+- name: "{{ dep.name }} | reconcile declared agents (additive only: creates what is declared and missing; a dry run only reports)"
+  ansible.builtin.command:
+    argv:
+      - "{{ hive_nanoclaw_node_bin }}/node"
+      - "{{ hive_nanoclaw_reconcile_bin }}"
+      - --mode
+      - "{{ 'check' if ansible_check_mode else 'apply' }}"
+      - --decl
+      - "{{ hive_nanoclaw_agents_dir }}/{{ dep.name }}.json"
+      - --dir
+      - "{{ nc_dir }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  check_mode: false
+  register: nc_agents
+  changed_when: "nc_agents.stdout is search('^(created|wired|missing-)', multiline=True)"
+  # rc 1 means drift or pending creation (reported, not a failure); a crashed script also exits 1, so the summary line must be there.
+  # A dry run before the first apply has no script on the host yet, so it cannot demand the line.
+  failed_when: >-
+    nc_agents.rc in [2, 3] or (not ansible_check_mode and 'agents: declared=' not in nc_agents.stdout)
+  when:
+    - dep.agents is defined
+    - nc_cli_sock.stat.exists
+
+- name: "{{ dep.name }} | the reconcile output (drift is reported here and by verify; apply never changes it)"
+  ansible.builtin.debug:
+    msg: "{{ nc_agents.stdout_lines }}"
+  when: nc_agents.stdout_lines is defined

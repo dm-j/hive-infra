@@ -953,6 +953,45 @@
       loop_control:
         label: "{{ item.item.name }}"
 
+    # Declared agents: every declared group, messaging group and wiring exists as declared (read-only check as the tenant). Names and
+    # settings only; undeclared groups are informational.
+    - name: Declared agents exist as declared
+      ansible.builtin.command:
+        argv:
+          - "{{ hive_nanoclaw_node_bin }}/node"
+          - "{{ hive_nanoclaw_reconcile_bin }}"
+          - --mode
+          - check
+          - --decl
+          - "{{ hive_nanoclaw_agents_dir }}/{{ item.name }}.json"
+          - --dir
+          - "/home/{{ item.name }}/{{ hive_nanoclaw_dir_name }}"
+      environment:
+        PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      become_user: "{{ item.name }}"
+      register: verify_agents
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: item.name in hive_nanoclaw_tenants and item.agents is defined
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared agents match, and the report is shown
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - "'agents: declared=' in item.stdout"
+        fail_msg: "{{ item.item.name }}: declared agents deviate: {{ item.stdout_lines | default([]) }} {{ item.stderr | default('') }}"
+        success_msg: "{{ item.item.name }}: declared agents exist as declared ({{ item.stdout_lines | last }})."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_agents.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
 - name: Verify the management console (dormant unless a deployment declares it)
   hosts: hive_hosts
   become: true

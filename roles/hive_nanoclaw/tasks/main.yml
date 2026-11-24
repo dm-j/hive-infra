@@ -19,6 +19,25 @@
   ansible.builtin.include_tasks: image.yml
   when: hive_nanoclaw_tenants | length > 0
 
+- name: Root-owned directories for the agents reconcile script and the declarations
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ hive_nanoclaw_reconcile_bin | dirname }}", "{{ hive_nanoclaw_agents_dir }}"]
+  when: hive_nanoclaw_tenants | length > 0
+
+- name: Agents reconcile script (root-owned; run by each tenant, never editable by one)
+  ansible.builtin.copy:
+    src: hive-agents-reconcile.mjs
+    dest: "{{ hive_nanoclaw_reconcile_bin }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: hive_nanoclaw_tenants | length > 0
+
 - name: NanoClaw for each deployment that opted in
   ansible.builtin.include_tasks: tenant.yml
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"

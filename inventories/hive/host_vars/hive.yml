@@ -73,6 +73,24 @@ hive_deployments:
       CLI: DMJ
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
+    # Declared agents (docs/decisions.md, 2026-11-24): created on every apply when missing, never updated or deleted here, keyed by folder.
+    # Wiring fields are the ones NanoClaw reports (`ncl wirings list`); anything omitted is not compared. Groups not listed (for example
+    # `trial-computation`) are left alone and shown by verify as informational.
+    agents:
+      - folder: lumen
+        name: Lumen
+        wirings:
+          - channel_type: cli
+            platform_id: local
+            instance: cli
+            name: CLI
+            unknown_sender_policy: public
+            engage_mode: pattern
+            engage_pattern: "."
+            sender_scope: all
+            ignored_message_policy: drop
+            session_mode: shared
+            priority: 0
     # The HOME time zone (docs/time-zones.md): where this deployment's owner lives and the zone the host-side scheduling and the agents' clocks follow until the
     # owner's current zone is set (an agent sets it on the owner's word: `ncl timezone set`). Declared, not inherited from the server's clock.
     home_timezone: America/Chicago
