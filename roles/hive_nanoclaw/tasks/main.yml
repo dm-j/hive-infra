@@ -41,6 +41,8 @@
 - name: NanoClaw for each deployment that opted in
   ansible.builtin.include_tasks: tenant.yml
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"
+  # A dry run before the account exists (a new deployment) has nobody to become: skip, the real run does everything.
+  when: not ansible_check_mode or (ansible_facts['getent_passwd'][dep.name] | default(none)) is not none
   loop_control:
     loop_var: dep
     label: "{{ dep.name }}"

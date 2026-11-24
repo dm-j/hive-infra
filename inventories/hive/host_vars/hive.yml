@@ -151,6 +151,44 @@ hive_deployments:
     source_checkouts:
       - /home/nanotest/hive-nanoclaw
 
+  # STAGING tenant for nanotest (docs/decisions.md, 2026-11-24): where candidate releases, agent declarations and the concierge are tried
+  # before they touch the live tenant. Its own account, rootless Docker, inference stack (its own provider key and spend limit, entered by
+  # the operator) and NanoClaw; CLI channel only; no Syncthing and no vault, so it can never see or change real memory. Promotion means
+  # applying the same declaration to the live tenant, with approval; state is never copied. Subordinate id range: the next free one after hive-host's (never change it once applied).
+  - name: nanostage
+    staging_of: nanotest
+    uid: 1002
+    gid: 1002
+    home: /home/nanostage
+    shell: /bin/bash
+    groups: [users]
+    subid_start: 296608
+    subid_count: 65536
+    linger: true
+    rootless_docker: true
+    nanoclaw: true
+    home_timezone: America/Chicago
+    # The concierge (system template hive/concierge): requests only; no CLI scope inside its container. It owns the CLI channel here, so
+    # `ssh` chat with a `chat` key (when one is declared) reaches it.
+    agents:
+      - folder: concierge
+        name: Concierge
+        template: hive/concierge
+        config:
+          cli_scope: disabled
+        wirings:
+          - channel_type: cli
+            platform_id: local
+            instance: cli
+            name: CLI
+            unknown_sender_policy: public
+            engage_mode: pattern
+            engage_pattern: "."
+            sender_scope: all
+            ignored_message_policy: drop
+            session_mode: shared
+            priority: 0
+
 # Unprivileged accounts for host-level platform services (not tenants):
 # PrefixRouter and the host OneCLI run here. No Syncthing, no vault.
 hive_host_users:

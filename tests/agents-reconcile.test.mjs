@@ -26,9 +26,10 @@ const out = (data) => { console.log(JSON.stringify({ ok: true, data })); };
 const fail = (m) => { console.log(JSON.stringify({ ok: false, error: { code: 'handler-error', message: m } })); };
 const cmd = a.slice(0, 2).join(' ');
 const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s));
-if (['groups create', 'messaging-groups create', 'wirings create'].includes(cmd)) fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
-if (cmd === 'groups list') out(s.groups);
-else if (a.slice(0, 3).join(' ') === 'groups config get') out({ timezone: (s.tz || {})[get('id')] ?? null });
+if (['groups create', 'messaging-groups create', 'wirings create'].includes(cmd) || a.slice(0, 3).join(' ') === 'groups config update') fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
+if (cmd === 'groups list') out(get('folder') ? s.groups.filter((g) => g.folder === get('folder')) : s.groups);
+else if (a.slice(0, 3).join(' ') === 'groups config get') out({ timezone: (s.tz || {})[get('id')] ?? null, ...((s.cfg || {})[get('id')] || {}) });
+else if (a.slice(0, 3).join(' ') === 'groups config update') { s.cfg = s.cfg || {}; const c = (s.cfg[get('id')] = s.cfg[get('id')] || {}); if (get('cli-scope') !== undefined) c.cli_scope = get('cli-scope'); save(); out({}); }
 else if (cmd === 'messaging-groups list') out(s.messagingGroups);
 else if (cmd === 'wirings list') out(s.wirings);
 else if (cmd === 'groups create') { const id = 'ag-' + (s.groups.length + 1); s.groups.push({ id, name: get('name'), folder: get('folder') || get('name').toLowerCase() }); save(); out({}); }
@@ -102,4 +103,28 @@ test('a bad declaration is refused before any ncl call', () => {
   assert.equal(mod.run({ mode: 'apply', decl: [{ folder: 'Bad Folder', name: '' }, { folder: 'x', name: 'X', wirings: [{ channel_type: 'cli' }] }], dir: '.' }, log), 2);
   assert.ok(l.length >= 3);
   assert.deepEqual(f.calls(), []);
+});
+
+test('declared config is set at creation, checked afterwards, and drift on an existing group is only reported', () => {
+  const decl = [{ ...concierge, config: { cli_scope: 'disabled' } }];
+  const f = fake(blank());
+  const [, log] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, log), 0);
+  assert.ok(f.calls().some((c) => c.startsWith('groups config update') && c.includes('--cli-scope disabled')));
+  const n = f.calls().length;
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, log), 0);
+  assert.equal(f.calls().length, n);
+  // an existing group with another scope: reported, never changed
+  const g = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], cfg: { 'ag-1': { cli_scope: 'group' } } });
+  const [l, log2] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl: [{ folder: 'concierge', name: 'Concierge', config: { cli_scope: 'disabled' } }], dir: '.' }, log2), 1);
+  assert.ok(l.some((x) => x.includes('config cli_scope is group, declared disabled')));
+  assert.deepEqual(g.calls(), []);
+});
+
+test('config values are validated', () => {
+  const [l, log] = logs();
+  fake(blank());
+  assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', config: { cli_scope: 'root', provider: 'x' } }], dir: '.' }, log), 2);
+  assert.ok(l.some((x) => x.includes('cli_scope')) && l.some((x) => x.includes('unknown key provider')));
 });

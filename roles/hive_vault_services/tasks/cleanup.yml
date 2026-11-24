@@ -13,7 +13,10 @@
   loop:
     - "{{ hive_vault_services_unit }}"
     - "{{ hive_vault_services_legacy_unit }}"
-  when: dep.rootless_docker | default(false)
+  # A dry run before the account exists (a new deployment) has nobody to become: skip, the real run does it.
+  when: >-
+    dep.rootless_docker | default(false) and
+    (not ansible_check_mode or (ansible_facts['getent_passwd'][dep.name] | default(none)) is not none)
 
 - name: "{{ dep.name }} | remove leftover vault service containers (absent is fine)"
   ansible.builtin.command: docker rm -f search seeker manager transcript

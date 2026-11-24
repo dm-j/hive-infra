@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 
 const WIRING_FIELDS = ['engage_mode', 'engage_pattern', 'sender_scope', 'ignored_message_policy', 'session_mode', 'threads', 'priority'];
 const MG_FIELDS = ['unknown_sender_policy'];
+const CONFIG_FIELDS = { cli_scope: ['disabled', 'group', 'global'], model: /^[A-Za-z0-9._/-]{1,80}$/ };
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export function validateDecl(decl) {
@@ -30,6 +31,14 @@ export function validateDecl(decl) {
     seen.add(a.folder);
     if (typeof a.name !== 'string' || !a.name.trim()) errors.push(`${at}: name is required`);
     if (a.timezone !== undefined && !/^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/.test(a.timezone)) errors.push(`${at}: timezone is not an IANA id`);
+    if (a.config !== undefined) {
+      if (!a.config || typeof a.config !== 'object') errors.push(`${at}: config must be an object`);
+      else for (const [k, v] of Object.entries(a.config)) {
+        const rule = CONFIG_FIELDS[k];
+        if (!rule) errors.push(`${at}.config: unknown key ${k}`);
+        else if (Array.isArray(rule) ? !rule.includes(v) : !(typeof v === 'string' && rule.test(v))) errors.push(`${at}.config.${k}: not an allowed value`);
+      }
+    }
     if (a.template !== undefined && !/^[A-Za-z0-9._-]+$/.test(a.template)) errors.push(`${at}: template is a plain reference`);
     for (const [j, w] of (a.wirings || []).entries()) {
       const wt = `${at}.wirings[${j}]`;
@@ -65,9 +74,10 @@ export function diff(decl, state) {
     const g = groupBy.get(a.folder);
     if (!g) findings.push({ kind: 'missing-group', folder: a.folder });
     else if (g.name !== a.name) findings.push({ kind: 'drift', folder: a.folder, what: `name is "${g.name}", declared "${a.name}"` });
-    if (g && a.timezone !== undefined) {
-      const tz = state.timezones?.[g.id];
-      if (tz !== undefined && tz !== a.timezone) findings.push({ kind: 'drift', folder: a.folder, what: `timezone is ${tz ?? 'unset'}, declared ${a.timezone}` });
+    const cfg = g && state.configs?.[g.id];
+    if (cfg && a.timezone !== undefined && !same(cfg.timezone, a.timezone)) findings.push({ kind: 'drift', folder: a.folder, what: `timezone is ${cfg.timezone ?? 'unset'}, declared ${a.timezone}` });
+    if (cfg) for (const [k, v] of Object.entries(a.config || {})) {
+      if (!same(cfg[k], v)) findings.push({ kind: 'drift', folder: a.folder, what: `config ${k} is ${cfg[k] ?? 'unset'}, declared ${v}`, config: k });
     }
     for (const w of a.wirings || []) {
       const mg = state.messagingGroups.find((m) => m.channel_type === w.channel_type && m.platform_id === w.platform_id
@@ -90,13 +100,13 @@ export function diff(decl, state) {
 
 function readState(ncl, decl) {
   const groups = ncl(['groups', 'list']);
-  const timezones = {};
+  const configs = {};
   const declaredFolders = new Set(decl.map((a) => a.folder));
   for (const g of groups) {
     if (!declaredFolders.has(g.folder)) continue;
-    timezones[g.id] = ncl(['groups', 'config', 'get', '--id', g.id]).timezone ?? null;
+    configs[g.id] = ncl(['groups', 'config', 'get', '--id', g.id]);
   }
-  return { groups, timezones, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
+  return { groups, configs, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
 }
 
 const flag = (k) => `--${k.replaceAll('_', '-')}`;
@@ -111,6 +121,13 @@ function applyOne(ncl, decl, findings, log) {
     if (a.timezone) args.push('--timezone', a.timezone);
     ncl(args);
     log(`created group ${a.folder}`);
+    // Declared config goes on at creation (a security setting such as cli_scope must not wait for a later run). An existing group that
+    // differs is only reported.
+    const made = ncl(['groups', 'list', '--folder', a.folder])[0];
+    for (const [k, v] of Object.entries(a.config || {})) {
+      ncl(['groups', 'config', 'update', '--id', made.id, flag(k), v]);
+      log(`configured ${a.folder}: ${k}=${v}`);
+    }
   }
   for (const f of by('missing-messaging-group')) {
     const w = decl.find((x) => x.folder === f.folder).wirings.find((x) => x.channel_type === f.channel_type && x.platform_id === f.platform_id);
