@@ -223,6 +223,9 @@ hive_nanoclaw_agents_dir: /etc/hive/agents
 # SSH entry (role hive_ssh_entry): root-owned key files and the chat command, shared with verification.
 hive_ssh_entry_keys_dir: /etc/ssh/authorized_keys
 hive_ssh_entry_chat_bin: /opt/hive/bin/hive-chat
+# The 2026-11-14 hand-made SFTP-only rule for nanotest: its account-wide ForceCommand would override every key's own command. Removed by
+# the role; verify asserts it stays gone.
+hive_ssh_entry_superseded: [/etc/ssh/sshd_config.d/90-nanotest-sftp.conf]
 # Agents' own internal network (created by the forwarder's compose project) and the forwarder project's names.
 hive_inference_network_agents: agents_net
 hive_nanoclaw_gateway_project: agentgateway
