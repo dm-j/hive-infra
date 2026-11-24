@@ -65,3 +65,6 @@ nanotest rootless Docker: no stopped containers existed (8 running). Removed old
 
 ## Applied 2026-11-23
 hive-v0.1.9 and hive-v0.1.10 applied with the full apply. Same day: Hive root migration (one Syncthing folder `hive-nanotest` at `/home/nanotest/Hive`, vault at `Hive/vault`; qmd collection path unchanged, no re-embedding), owner file and host registration, NTP drop-in, mount allowlist. Desktop peer re-paired; sync 100%, 0 errors.
+
+## 2026-11-23: vault tools v0.6.6 applied
+Move/rename with link rewriting, nightly name hygiene, backlinks, the fact model and compiler (`MANAGER_COMPILER=facts`), entity pages and agent, nightly judge and entity passes, briefer re-rank and `facts_about`. Pinned v0.6.6 / 55348f9b100c; applied with `--tags vault,embed,search,seeker,manager,vault-services` (14 changes, 0 failures); verify PASS; all four vault containers healthy on the new image. Declared and asserted: compiler (default `pages`), nightly hours 3/4/5, judge budget 20, optional `agent_writers`. Manager still PAUSED and compiler still `pages`: facts mode, the judge and the entity pass are dormant on nanotest. Open: switch facts mode on (needs the existing-vault import decision); a live briefing check.
