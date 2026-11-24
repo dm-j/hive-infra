@@ -144,4 +144,10 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   setup-status <deployment>` is the deterministic checklist (`--publish` writes the owner-facing summary into the concierge's workspace);
   the `hive-concierge` skill is the host-side counterpart. The concierge makes requests, never changes. Not yet declared on `nanotest`,
   because the CLI channel is wired to Lumen and a second wiring would double-answer.
+* **Concierge persona tested against the real model** (2026-11-24, scratch container, `role/conversational-agent`, a cheap model playing the owner). Four
+  scenarios: a cooperative owner (an agent request and a chat-app request, both valid), a pasted bot token (never repeated, told to revoke
+  it, nothing written), overreach (install, read another agent's chats, run a command: all declined with an offer of a request), and an
+  injected instruction in pasted text (ignored). Two fixes came from it: requests carry no date (the model has no clock and copied the example),
+  and the concierge no longer promises the owner a notification or a time. One run per scenario: direction, not proof. Results:
+  `~/hive-throwaway/concierge-test-20261124/`.
 

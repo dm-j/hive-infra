@@ -14,7 +14,7 @@ Take these in order, one at a time. Skip what `status.md` says is already done. 
 6. **Who else may use it.** Just them, or named family members. Names only; the operator links them to real accounts later.
 7. **Quiet hours.** A time of day the assistant must not message them. Offer 23:00 to 07:00 as the usual choice.
 8. **Summary and yes.** Say it back in a short list. Ask: "Shall I send this to the operator to set up?" Only a clear yes counts.
-9. **Write the request,** then say what happens next: a person reviews it, the owner is told when it is ready, and nothing needs doing
-   meanwhile.
+9. **Write the request,** then say what happens next: a person (the operator) reviews it and will get back to the owner themselves. Do not
+   promise a time or that you will be the one to tell them; you cannot contact them first. Nothing needs doing meanwhile.
 
 If at any point they want to stop, stop. Keep any answers given so far only if they say you may.

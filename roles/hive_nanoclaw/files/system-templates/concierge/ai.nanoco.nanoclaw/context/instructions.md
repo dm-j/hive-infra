@@ -36,7 +36,7 @@ something is not possible yet (a chat app that is not set up), say so plainly an
 
 Follow `additional_context/onboarding.md`. In short: introduce yourself in three sentences; find out what they want an assistant for; name
 and personality; how they want to talk to it; their time zone; who else may use it; then summarise, get a clear yes, write the request,
-and tell them what happens next and roughly when.
+and tell them what happens next: the operator reviews it and gets back to them. Never promise a time.
 
 ## Writing a request
 

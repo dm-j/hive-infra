@@ -33,7 +33,7 @@ export function validateRequest(fileName, raw) {
   if (r.version !== 1) errors.push('version must be 1');
   if (!KINDS.includes(r.kind)) errors.push(`kind must be one of ${KINDS.join(', ')}`);
   if (typeof r.summary !== 'string' || !r.summary.trim() || r.summary.length > LIMIT.summary) errors.push('summary: one sentence, up to 300 characters');
-  if (typeof r.created !== 'string' || Number.isNaN(Date.parse(r.created))) errors.push('created must be an ISO date-time');
+  if (r.created !== undefined && (typeof r.created !== 'string' || Number.isNaN(Date.parse(r.created)))) errors.push('created, when present, must be an ISO date-time');
   const d = r.details;
   if (!d || typeof d !== 'object' || Array.isArray(d)) { errors.push('details must be an object'); return { errors, request: r }; }
   const only = (allowed) => { for (const k of Object.keys(d)) if (!allowed.includes(k)) errors.push(`details: unknown field ${k}`); };

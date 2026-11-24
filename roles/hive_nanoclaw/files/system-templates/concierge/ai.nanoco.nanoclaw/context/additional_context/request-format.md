@@ -1,6 +1,6 @@
 # Request format (version 1)
 
-One JSON file per request in `requests/`, named `YYYYMMDD-short-slug.json` (lowercase letters, digits and dashes in the slug). No secrets
+One JSON file per request in `requests/`, named `YYYYMMDD-short-slug.json` (lowercase letters, digits and dashes in the slug). Do not write a date or time: you have no clock, and the file's own timestamp is used. No secrets
 in any field, ever. Plain text only; no links to follow.
 
 ```json
@@ -8,7 +8,6 @@ in any field, ever. Plain text only; no links to follow.
   "version": 1,
   "kind": "agent",
   "summary": "One plain sentence for the operator.",
-  "created": "2026-11-24T21:30:00Z",
   "details": { }
 }
 ```

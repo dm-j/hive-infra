@@ -9,6 +9,7 @@ const base = { version: 1, kind: 'agent', summary: 'A personal assistant for Sam
   details: { folder: 'sam', name: 'Juniper', timezone: 'America/Chicago', about: 'Warm and brisk. Reminders and family planning.', quiet_hours: { from: '23:00', to: '07:00' }, others_may_use: ['Alex'] } };
 const check = (o, name = '20261124-sam-agent.json') => validateRequest(name, JSON.stringify(o));
 
+test('created is optional', () => { const { created, ...rest } = base; assert.deepEqual(check(rest).errors, []); assert.ok(check({ ...base, created: 'yesterday' }).errors.some((e) => e.includes('created'))); });
 test('a good agent request passes', () => assert.deepEqual(check(base).errors, []));
 test('file name, version, kind and unknown fields are enforced', () => {
   assert.ok(check(base, 'sam.json').errors.some((e) => e.includes('file name')));
