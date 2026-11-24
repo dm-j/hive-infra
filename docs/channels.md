@@ -15,6 +15,10 @@ Never copy from the tip of the `channels` branch at install time; never apply a 
 | `scripts/hive channel-secret <deployment> <KEY>` (silent prompt, writes the tenant's `.env` at 0600) | **not built**: same |
 | Transcript export to the vault (covers every channel: it reads the session databases) | **built** 2026-11-19 (vault tools v0.4.0). Capture only: recall needs the sealing and digest jobs (see `docs/operator-todo.md` B1) |
 
+## Allowlist (decided 2026-11-24, not yet enforced by code)
+The registry below IS the allowlist: a channel row (recorded SHA, reviewer, date) means it may be added by the pipeline without a new decision. Anything not here needs the operator to add the row first.
+A deployment may set an explicit acknowledgement to use an unreviewed channel at its own risk; verify reports it, and pins, the review report and CLI approval still apply (`docs/decisions.md`, 2026-11-24).
+
 ## Registry (one row per channel in the fork)
 
 | Channel | Upstream `channels` SHA | npm package@version | Token keys (in the tenant's `.env`) | Hostnames it needs | Pairing / human steps | Reviewed | Released in |
