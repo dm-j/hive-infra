@@ -23,5 +23,5 @@ Do not reinvent these procedures, and do not use upstream's `add-<channel>` / `u
 
 ## Where things are
 
-`docs/as-built.md` (the host), `docs/decisions.md`, `docs/procedures.md`, `docs/secrets-and-data.md`, `docs/operator-todo.md`
+`docs/status.md` (where we are: what is live, dormant, designed, not started; start here), `docs/as-built.md` (the host), `docs/decisions.md`, `docs/procedures.md`, `docs/secrets-and-data.md`, `docs/operator-todo.md`
 (open items for the operator), `docs/container-broker.md` (design: tenants without a Docker socket), `docs/management-page.md` (design: per-instance management page), `docs/portable-agents.md` (design: agents that can move between hosts, scratch and file exchange; build status), `docs/time-zones.md` (design: the assistant keeps the owner's clock when travelling; not built).
