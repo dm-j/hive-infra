@@ -98,8 +98,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.6.6
-hive_vault_tools_commit: 55348f9b100c53ea752c6777465b7a62f332e7a1
+hive_vault_tools_version: v0.6.7
+hive_vault_tools_commit: e7d04ac26a43af7b5cd5fcccab392fa2b3736c9d
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -181,6 +181,12 @@ hive_vault_manager_names_hour: 3
 hive_vault_manager_judge_hour: 4
 hive_vault_manager_judge_budget: 20
 hive_vault_manager_entities_hour: 5
+# Daily digests of the deployment's OWN agents' transcripts (`digest: true` on a deployment, DORMANT by default; needs `transcript: true` and
+# `manager: true`). The writers are the deployment's `transcript_groups` (one source of truth: a host never digests another host's writers, so
+# hosts cannot collide and a partition rejoins cleanly). Runs once per local day (the transcript zone) this many minutes after midnight, plus
+# 0 to 5 random minutes, or at start-up if missed. The prompt variant is part of the pinned build (prompts/digest/); `memory` adopted 2026-11-24.
+hive_vault_manager_digest_variant: memory
+hive_vault_manager_digest_after_min: 7
 # Health: the heartbeat must be newer than this (a pass can include a model call).
 hive_vault_manager_health_stale_s: 1200
 

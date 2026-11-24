@@ -15,6 +15,7 @@
       - (not (item.seeker | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
       - (not (item.transcript | default(false))) or (item.nanoclaw | default(false))
       - (not (item.transcript | default(false))) or (item.transcript_groups | default([]) | length > 0)
+      - (not (item.digest | default(false))) or ((item.transcript | default(false)) and (item.manager | default(false)))
       - (not (item.transcript | default(false))) or (tr_writers | unique | length) == (tr_writers | length)
       - (not (item.transcript | default(false))) or (tr_writers | reject('match', tr_pattern) | list | length) == 0
       - (item.vault_map | default({})) | dict2items | map(attribute='key') | difference(hive_vault_map_roles) | length == 0

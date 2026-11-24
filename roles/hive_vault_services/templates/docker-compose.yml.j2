@@ -139,6 +139,12 @@ services:
       MANAGER_JUDGE_HOUR: "{{ hive_vault_manager_judge_hour }}"
       MANAGER_JUDGE_BUDGET: "{{ hive_vault_manager_judge_budget }}"
       MANAGER_ENTITIES_HOUR: "{{ hive_vault_manager_entities_hour }}"
+      MANAGER_DIGEST_VARIANT: {{ hive_vault_manager_digest_variant }}
+      MANAGER_DIGEST_AFTER_MIN: "{{ hive_vault_manager_digest_after_min }}"
+{% if dep.digest | default(false) %}
+      MANAGER_DIGEST_WRITERS: "{{ dep.transcript_groups | map(attribute='writer') | join(',') }}"
+      MANAGER_DIGEST_ZONE: "{{ dep.transcript_timezone | default(dep.home_timezone | default(hs_tr_tz.stdout | default('UTC'))) }}"
+{% endif %}
 {% if dep.agent_writers is defined %}
       AGENT_WRITERS: "{{ dep.agent_writers | join(',') }}"
 {% endif %}

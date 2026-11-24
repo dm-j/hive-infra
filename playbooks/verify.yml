@@ -461,6 +461,13 @@
         r={{ hive_vault_tools_root }}/{{ hive_vault_tools_commit[:12] }}/repo
         echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
         echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        # Worker prompts and templates are part of the system (they ship in the pinned build), never of an agent instance or its vault.
+        miss=""
+        for f in prompts/briefer.md prompts/asker.md prompts/judge.md prompts/entity.md prompts/compiler-facts.md \
+                 prompts/digest/_common.md prompts/digest/memory.md templates/SCHEMA-facts.md; do
+          [ -s "$r/$f" ] || miss="$miss $f"
+        done
+        echo "prompts=${miss:-ok}"
       args:
         executable: /bin/bash
       register: verify_vt_src
@@ -474,7 +481,10 @@
         that:
           - "'head=' ~ hive_vault_tools_commit in verify_vt_src.stdout"
           - "'tag=' ~ hive_vault_tools_version in verify_vt_src.stdout"
-        fail_msg: "Vault tooling checkout does not match {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}"
+          - "'prompts=ok' in verify_vt_src.stdout"
+        fail_msg: >-
+          Vault tooling checkout (or its prompts and templates) does not match
+          {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}
         success_msg: "Vault tooling checkout is {{ hive_vault_tools_version }} at {{ hive_vault_tools_commit[:12] }}."
       when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
 
@@ -548,12 +558,13 @@
         else
           echo "transcript.hb_age_s=none"; echo "transcript.hb_errors=none"
         fi
-        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|AGENT_WRITERS)='
+        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|MANAGER_DIGEST_WRITERS|MANAGER_DIGEST_ZONE|MANAGER_DIGEST_VARIANT|MANAGER_DIGEST_AFTER_MIN|AGENT_WRITERS)='
         mcfg=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' manager 2>/dev/null | grep -E "$cfg_re" | LC_ALL=C sort | paste -sd, -)
         echo "manager.cfg=$mcfg"
         tcfg=$SVC_DIR/transcript/config.json
         tpy="import json,sys;d=json.load(open(sys.argv[1]));print(','.join(sorted(g['writer'] for g in d['groups'])))"
         echo "transcript.writers=$(python3 -c "$tpy" $tcfg 2>/dev/null || echo none)"
+        echo "transcript.tz=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['timezone'])" $tcfg 2>/dev/null || echo none)"
         echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
         echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
         hb=$SVC_DIR/manager/heartbeat.json
@@ -749,12 +760,17 @@
       vars:
         o: "{{ item.stdout_lines }}"
         dep: "{{ item.item }}"
+        digest_zone: "{{ (o | select('match', '^transcript.tz=') | list | first | default('transcript.tz=none')) | regex_replace('^transcript.tz=', '') }}"
         want_list: >-
           {{ (['MANAGER_COMPILER=' ~ (dep.manager_compiler | default(hive_vault_manager_compiler)),
                'MANAGER_NAMES_HOUR=' ~ hive_vault_manager_names_hour,
                'MANAGER_JUDGE_HOUR=' ~ hive_vault_manager_judge_hour,
                'MANAGER_JUDGE_BUDGET=' ~ hive_vault_manager_judge_budget,
-               'MANAGER_ENTITIES_HOUR=' ~ hive_vault_manager_entities_hour]
+               'MANAGER_ENTITIES_HOUR=' ~ hive_vault_manager_entities_hour,
+               'MANAGER_DIGEST_VARIANT=' ~ hive_vault_manager_digest_variant,
+               'MANAGER_DIGEST_AFTER_MIN=' ~ hive_vault_manager_digest_after_min]
+              + (['MANAGER_DIGEST_WRITERS=' ~ (dep.transcript_groups | map(attribute='writer') | join(',')),
+                  'MANAGER_DIGEST_ZONE=' ~ digest_zone] if (dep.digest | default(false)) else [])
               + (['AGENT_WRITERS=' ~ (dep.agent_writers | join(','))] if dep.agent_writers is defined else [])) | sort | join(',') }}
       ansible.builtin.assert:
         that:
