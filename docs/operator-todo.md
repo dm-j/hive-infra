@@ -102,6 +102,9 @@ Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) 
 * **B4. Slim Lumen's system prompt** (about 29 KB, mostly the generic Claude-oriented runtime contract) once you have read a few real
   requests in the debug capture.
 * **B5. Container broker prototype** (`docs/container-broker.md`): tenants without a Docker socket. Not urgent while only you use it.
+* **Next after the concierge: staging tenant, then the nightly update runner** (decisions 2026-11-24). `scripts/hive nightly` (dry-run
+  first), standing permission file in the repo, snapshot, automatic rollback, kill switch, `STATUS.md` and `reports/`, optional
+  `escalation_channel`. Staging is the gate for unattended live updates but is not urgent on its own.
 * **Future: inbound credential-verifying and stripping proxy** (raised by the operator 2026-11-24; not designed, not built). OneCLI
   applies credentials to OUTBOUND requests. Webhooks need the mirror image: a proxy in front of the channel adapter that verifies the
   inbound credential (signature, secret-token header, shared secret) and STRIPS it, so the adapter and the agent never hold or see

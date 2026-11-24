@@ -115,3 +115,22 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   keyed by folder, never by id); undeclared groups are reported by verify, never deleted.
 * **`.env.template`** (operator suggestion, 2026-11-24): a tracked template of key names (no values or dummy placeholders) replaces any
   inventory of the real `.env`; verify compares key names only.
+* **Nightly updates with automatic rollback, run by a deterministic runner; the concierge reports and explains** (operator, 2026-11-24;
+  not built). Goal: idiot-proof. The standing rule (no host change without go-ahead for that change) is satisfied by a **standing, scoped
+  permission written in this repo**: it names the update classes that may apply unattended (start with OS patches only; widen after a few
+  good weeks); everything else waits for CLI approval. Sequence: look for new versions, build a candidate on a scratch branch, gates
+  (tests, lint, dry run), apply to staging when it exists, verify and smoke chat, apply to live in the quiet window, verify and smoke again,
+  and on any failure roll back (pin back, apply, verify) and report. Snapshot (OneCLI backup plus the tenant's NanoClaw data) before every live
+  apply; fork migrations are additive and not reverted, and the report says so. One declared setting is the kill switch. The model never
+  decides to skip a gate. Order: concierge, then staging tenant, then the nightly runner (dry-run first).
+* **Reports and escalation** (operator, 2026-11-24). Every run writes `STATUS.md` (GREEN or RED, time, one sentence) at the Hive root and a
+  dated report under `reports/`: plain language, no secrets, beside `vault/` and never inside it. Delivery is configurable: a deployment may
+  declare an **escalation channel** (any configured channel); with none the file is the whole mechanism. The file is always written, even
+  when a channel is set (the file is the record, the channel is the nudge); a channel carries only status and one sentence, never content;
+  a channel failure falls back to the file and is noted in the report. No email. A red status always says: nothing you must fix tonight,
+  run `scripts/hive verify` and tell Claude. Host reports must never land in a friend's tenant folder (give them an operator folder).
+* **Staging tenant and blue-green** (operator, 2026-11-24). A staging tenant (`staging_of: <tenant>`, CLI channel only, synthetic vault,
+  its own small inference budget; promotion means applying the same declaration to live, with approval) is on the roadmap and is the gate for
+  unattended updates. True blue-green on live state (two instances sharing a database, a channel poller and a single vault writer) waits
+  for the lease gate in the fork; until then rollback is the pin.
+
