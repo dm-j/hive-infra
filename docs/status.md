@@ -42,7 +42,9 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 | Tasks and reminders run in the conversation they were made in | Live (v0.1.8) | |
 | Home time zone declared and asserted, `ncl timezone`, zone line in prompts | Live (v0.1.10) | |
 | Time-zone work for travelling: task anchors, quiet hours, console field, calendar-driven prompt | Designed | `docs/time-zones.md`. Needs your calendar source decision. |
-| Chat channels (Telegram first) | Not started | The release also builds the channel declaration and `hive channel-secret`. Biggest single gap for usefulness. |
+| Chat channels (Telegram first) | Not started | The release also builds the channel declaration, `.env.template` and `hive channel-secret` (a OneCLI wrapper). Biggest single gap for usefulness. |
+| Concierge over SSH (restricted key, `hive-chat` wrapper, declared agents reconcile, `setup-status`) | Designed (2026-11-24) | Terminal first for the MVP; channels later. See `decisions.md`. |
+| Inbound credential-verifying and stripping proxy (for webhooks) | Roadmap, not designed | `operator-todo.md`. Until then channels use outbound-only transports. |
 | Agent groups and wirings | Manual | Created with NanoClaw's `ncl`; I found no Ansible declaration for them. A rebuilt host would need them recreated by hand. |
 | Persona, includes from the instance directory, lease gate, file exchange | Designed | `docs/portable-agents.md`. Items 4 to 7 await discussion. |
 | The agent calling `ask` as a tool | Not started | `ask` exists on the seeker socket; the fork has no tool for it yet. |
@@ -90,7 +92,7 @@ In order, and honestly:
 1. **Prerequisites.** Debian 13, `ansible-core`, this repo, and the source repos at the paths in `group_vars` (see the gap above), plus temporary sudo.
 2. **Describe it.** Host and deployment entries in `host_vars` (account, ports, vault map, `transcript_groups`, home zone).
 3. **Dry run, apply, verify.** This builds the host, the inference stack, the fork and the vault services. The Syncthing admin password is generated and only its hash is stored.
-4. **Secrets, by hand.** Provider keys into OneCLI, PrefixRouter tokens, the NanoClaw `.env`, the age backup key (kept off the machine). No secrets live in the repo.
+4. **Secrets, by hand.** Provider and channel keys into OneCLI (never a `.env`; channel tokens use OneCLI's URL-template injection), PrefixRouter tokens, the NanoClaw `.env` for connection settings and dummy placeholders only (a `.env.template` is planned), the age backup key (kept off the machine). No secrets live in the repo.
 5. **Persona and agent group.** Persona from `~/hive-private/`, group and wiring through `ncl`. This is the part least automated today.
 6. **Vault.** Pair a Syncthing peer, or let it start empty.
 7. **Switch things on, one decision each.** Un-pause the manager, set `manager_compiler: facts`, set `digest: true`, add a channel. Each is a single declared setting plus verify.

@@ -24,7 +24,8 @@ prefab agent image, built once by hive-host ─▶ /opt/hive/images/hive-nanocla
   tenants load it. `verify` asserts the tenant's image id equals the prefab one.
 * **Dormant until declared.** Anything optional (a channel, templates, debug capture) is declared per deployment in host_vars
   and asserted by `scripts/hive verify`. Undeclared-but-present is a verify failure.
-* **Secrets never enter the repos.** Tenant secrets are in the tenant's `~/nanoclaw/.env` (0600, operator-written); personal
+* **Secrets never enter the repos.** Channel and provider secrets are OneCLI secrets, not `.env` entries (the `.env` holds connection
+  settings and dummy placeholders; see `docs/channels.md`); personal
   content (personas) is in `~/hive-private/` and only its path is declared.
 * **No host change without the operator's go-ahead**: apply, anything that restarts a service, anything outward-facing.
 

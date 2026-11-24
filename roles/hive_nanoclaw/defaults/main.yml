@@ -9,6 +9,7 @@
 #     A stamp file records which commit was built, so nothing is rebuilt until the pin moves.
 #   * Runs as a systemd user unit of the account. Agent containers sit ONLY on the internal inference network (egress
 #     lockdown): they reach PrefixRouter and the OneCLI gateway and nothing else.
-#   * Secrets are never here. An optional ~/nanoclaw/.env (mode 0600, written by the operator: channel tokens, ONECLI_API_KEY for a
-#     gateway that needs one) is checked to be private but never read or written by this role.
+#   * Secrets are never here. An optional ~/nanoclaw/.env (mode 0600, written by the operator: connection settings such as
+#     ONECLI_API_KEY for a gateway that needs one, and dummy channel placeholders) is checked to be private but never read or written by
+#     this role. Real channel and provider secrets are OneCLI secrets (docs/channels.md).
 # Names shared with verification (hive_nanoclaw_unit, _dir_name, _stamp_name, _node_bin) are in group_vars/all.yml.

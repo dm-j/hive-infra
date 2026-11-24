@@ -104,3 +104,14 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   * Agent definitions (what an agent is) live as manifests in the synced vault's `agents/`; a deterministic reconciler makes groups from them. Capabilities, ports and tokens (what a tenant may do) stay in Ansible.
   * **Channels and code (tiers).** 1: enable a channel already in the release (config plus a token the owner enters). 2: add an **allowlisted** channel: the concierge asks a host-side executor to run the `hive-add-channel` and `hive-release` pipeline (recorded SHA, review report, tests, pin diff, dry run), which STOPS for the operator's approval before apply. 3: anything off the list or an upstream sync: the operator adds the entry or moves the SHA first. The executor runs on the host (shared pinned build, root apply), never in a tenant container; the model only writes the review summary.
   * **The allowlist is data in source control** (`docs/channels.md` registry rows: channel, upstream SHA, package@version, reviewer, date). Git history is the audit. A deployment that wants to skip it sets an explicit per-deployment acknowledgement (to be built: `allow_unreviewed_channels`); verify then reports it loudly (informational, never failing). The floor does not move: a pinned tag AND commit, no secrets in the repo, the review report still produced, and the apply approval still given at the CLI. "Past a certain point people may make the unwise choice and learn from it" (operator).
+* **Channel and provider secrets go through OneCLI, never the tenant `.env`** (operator, 2026-11-24). OneCLI injects them into outbound
+  requests by URL template or regex (the feature was built for Telegram). The `.env` may hold a **dummy placeholder** token (not a
+  secret, so harmless if the concierge can read it) so the adapter starts. Inbound webhooks are a separate problem: an inbound
+  credential-verifying and stripping proxy is on the roadmap (`docs/operator-todo.md`, Next builds). Until then, outbound-only transports.
+* **Concierge entry is SSH, MVP** (operator, 2026-11-24). A tenant gets a restricted key (`restrict,command="hive-chat"`: no shell, no
+  forwarding) that opens the concierge. The tenant's rootless Docker socket is the tenant's own sandbox (it grants nothing beyond that
+  account); the forced command is an interface and a second layer, not the host boundary. Public keys are declared in `host_vars`.
+* **Declared agents reconcile on every apply** (operator, 2026-11-24): additive only (`ncl groups create`, `ncl wirings create`,
+  keyed by folder, never by id); undeclared groups are reported by verify, never deleted.
+* **`.env.template`** (operator suggestion, 2026-11-24): a tracked template of key names (no values or dummy placeholders) replaces any
+  inventory of the real `.env`; verify compares key names only.

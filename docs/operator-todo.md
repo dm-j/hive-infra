@@ -102,6 +102,12 @@ Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) 
 * **B4. Slim Lumen's system prompt** (about 29 KB, mostly the generic Claude-oriented runtime contract) once you have read a few real
   requests in the debug capture.
 * **B5. Container broker prototype** (`docs/container-broker.md`): tenants without a Docker socket. Not urgent while only you use it.
+* **Future: inbound credential-verifying and stripping proxy** (raised by the operator 2026-11-24; not designed, not built). OneCLI
+  applies credentials to OUTBOUND requests. Webhooks need the mirror image: a proxy in front of the channel adapter that verifies the
+  inbound credential (signature, secret-token header, shared secret) and STRIPS it, so the adapter and the agent never hold or see
+  it. Open questions for the design: per-provider verification schemes (Telegram secret-token header, HMAC signatures such as
+  Slack's and GitHub's), replay protection, where the verification secret lives (OneCLI, beside the outbound ones), and how it
+  fits the loopback guard and the one-account-per-tenant model. Until then channels use outbound-only transports (long polling).
 * Later: per-group router tokens; the OneCLI path for shims that touch secrets; the host toolchain pinned in Ansible; a management page
   over `ncl shims`; attractor and curation overrides; off-box embedder; `hive_*_repo` pins switched from local paths to GitHub remotes.
 
