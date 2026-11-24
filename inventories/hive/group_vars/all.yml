@@ -98,8 +98,8 @@ hive_embed_tenants: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: /home/david/hive-vault-dev
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.6.5
-hive_vault_tools_commit: f9b01196742af550911b606380897a639c93c77d
+hive_vault_tools_version: v0.6.6
+hive_vault_tools_commit: 55348f9b100c53ea752c6777465b7a62f332e7a1
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -171,6 +171,16 @@ hive_vault_manager_poll_s: 10
 hive_vault_manager_maint_s: 300
 # full | identical | off: how far the manager goes resolving Syncthing conflict files (everything it does is logged and reversible).
 hive_vault_manager_reconcile: full
+# Knowledge compiler: `pages` (the original page compiler, the default and DORMANT choice) or `facts` (one fact per file, entity pages, nightly
+# judge; hive-vault-dev/docs/fact-model.md). A deployment opts in with `manager_compiler: facts`. The nightly jobs run only while the manager is
+# not paused: names (dashes, case) at 03, the conflict judge at 04 (facts only), entities at 05 (facts only), local container time.
+# `agent_writers: [..]` on a deployment lists the writer folders under the inbox that belong to agents; anything else there is the owner's drop.
+# Leave it undeclared to treat every top-level inbox folder as an agent's (the legacy rule).
+hive_vault_manager_compiler: pages
+hive_vault_manager_names_hour: 3
+hive_vault_manager_judge_hour: 4
+hive_vault_manager_judge_budget: 20
+hive_vault_manager_entities_hour: 5
 # Health: the heartbeat must be newer than this (a pass can include a model call).
 hive_vault_manager_health_stale_s: 1200
 

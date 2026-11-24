@@ -134,6 +134,14 @@ services:
       MANAGER_MAINT_S: "{{ hive_vault_manager_maint_s }}"
       MANAGER_RECONCILE: {{ hive_vault_manager_reconcile }}
       CAPTURED_WRITERS: "{{ dep.captured_writers | default([]) | join(',') }}"
+      MANAGER_COMPILER: {{ dep.manager_compiler | default(hive_vault_manager_compiler) }}
+      MANAGER_NAMES_HOUR: "{{ hive_vault_manager_names_hour }}"
+      MANAGER_JUDGE_HOUR: "{{ hive_vault_manager_judge_hour }}"
+      MANAGER_JUDGE_BUDGET: "{{ hive_vault_manager_judge_budget }}"
+      MANAGER_ENTITIES_HOUR: "{{ hive_vault_manager_entities_hour }}"
+{% if dep.agent_writers is defined %}
+      AGENT_WRITERS: "{{ dep.agent_writers | join(',') }}"
+{% endif %}
     volumes:
       - {{ dep.vault_path }}:/vault
       - {{ hs_dir }}/map:/map:ro
