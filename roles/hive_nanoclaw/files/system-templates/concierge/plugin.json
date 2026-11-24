@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "concierge",
+  "version": "0.1.0",
+  "description": "Hive concierge: helps an owner set up their installation by conversation, and proposes changes for the operator to approve. It changes nothing itself.",
+  "extensions": { "ai.nanoco.nanoclaw": { "agentName": "Concierge" } }
+}

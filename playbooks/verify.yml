@@ -992,6 +992,44 @@
       loop_control:
         label: "{{ item.item.name }}"
 
+    # System templates (hive/...) named by a declared agent are present in the tenant's templates directory, identical to the repo's copy.
+    - name: Probe the system templates a declared agent uses
+      ansible.builtin.shell:
+        cmd: |
+          cd "{{ item.home }}/{{ hive_nanoclaw_templates_dir_name }}/hive" 2>/dev/null || { echo "missing"; exit 0; }
+          find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become_user: "{{ item.name }}"
+      when: >-
+        item.name in hive_nanoclaw_tenants and
+        (item.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length) > 0
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Fingerprint the repository's copy of the system templates
+      ansible.builtin.shell:
+        cmd: cd "{{ playbook_dir }}/../roles/hive_nanoclaw/files/system-templates" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl_want
+      changed_when: false
+      check_mode: false
+      become: false
+      run_once: true
+
+    - name: The system templates match the repository's copy
+      ansible.builtin.assert:
+        that: item.stdout | trim == verify_systpl_want.stdout | trim
+        fail_msg: "{{ item.item.name }}: the hive/ agent templates differ from the repository (apply, or something edited them)."
+        success_msg: "{{ item.item.name }}: system agent templates are the repository's."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_systpl.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
 - name: Verify the management console (dormant unless a deployment declares it)
   hosts: hive_hosts
   become: true

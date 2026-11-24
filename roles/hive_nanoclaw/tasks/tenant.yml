@@ -167,6 +167,26 @@
     directory_mode: "0700"
   when: hive_nanoclaw_templates_src | length > 0
 
+# System templates (part of the Hive system, not of any instance; e.g. hive/concierge) are deployed only when a declared agent names one.
+- name: "{{ dep.name }} | templates directory exists and is private (system templates go in it)"
+  ansible.builtin.file:
+    path: "{{ dep.home }}/{{ hive_nanoclaw_templates_dir_name }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  when: dep.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length > 0
+
+- name: "{{ dep.name }} | system agent templates (only when a declared agent uses a hive/ template)"
+  ansible.builtin.copy:
+    src: system-templates/
+    dest: "{{ dep.home }}/{{ hive_nanoclaw_templates_dir_name }}/hive/"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "u=rwX,g=,o="
+    directory_mode: "0700"
+  when: dep.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length > 0
+
 # --- shims: pool (private source) and the operator's ceiling, only for a deployment that declares `nanoclaw_shims` -------------
 - name: "{{ dep.name }} | shims declared for this deployment?"
   ansible.builtin.set_fact:

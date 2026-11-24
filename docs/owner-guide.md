@@ -48,12 +48,17 @@ Either route needs the Tailscale app switched on, on the device you are using.
 3. **Lost or sold a device?** Remove it from the Machines page the same day. That cuts it off.
 4. Switch on device approval (Settings) if you ever share the tailnet with family, so a new device cannot join without you.
 
-## 6. Backups (YOU, then CLAUDE)
+## 6. Backups (YOU)
 
+* *Checked:* the encrypted backup of the inference stack's state (OneCLI: your provider keys) is **switched on**; a backup recipient key is
+  configured in this repo. A restore was proved once, on 2026-11-16.
 * The vault is copied by Syncthing, but **Syncthing is not a backup**: a deleted or damaged file is deleted or damaged everywhere.
-* **YOU:** generate the backup key (CLAUDE will give you the exact one-line command), keep the private half **off the server** (password manager and a printed copy in a drawer), and give me only the public half.
-* **YOU:** decide where the encrypted copy goes (a second PC, an external disk, or a cloud drive). The files are encrypted, so a cloud drive is acceptable.
-* **CLAUDE:** turns the backups on and proves a restore once a quarter.
+* **YOU:** the backups are encrypted to a public key; only the matching **private** key can open them. I cannot see where yours is. Confirm it
+  is **off this server** (password manager, plus a printed copy in a drawer). A private key kept only on the machine it protects is no use if
+  the machine dies.
+* **YOU:** decide where an encrypted copy goes **off this machine** (a second PC, an external disk, or a cloud drive). The files are
+  encrypted, so a cloud drive is acceptable. Today the backups sit on the server itself.
+* **CLAUDE:** proves a restore each quarter and reports it.
 
 ## 7. Money and accounts (YOU)
 
@@ -81,6 +86,6 @@ Either route needs the Tailscale app switched on, on the device you are using.
 | Choose login route A or B (section 3) | YOU | A is easier |
 | Password login off, temp sudo removed, Cockpit decision (section 4) | CLAUDE | needs your go-ahead and a working login route |
 | Tailscale settings (section 5) | YOU | |
-| Backup key and the off-machine destination (section 6) | YOU | then CLAUDE |
+| Confirm the backup private key is off the server, and choose an off-machine copy (section 6) | YOU | then CLAUDE |
 | Disk-health monitoring (`smartmontools`), clock (NTP) fix, push repos to GitHub | CLAUDE | needs your go-ahead |
 | A small UPS (power cut protection) | YOU | cheap, prevents most home-server data loss |

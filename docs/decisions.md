@@ -133,4 +133,15 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   its own small inference budget; promotion means applying the same declaration to live, with approval) is on the roadmap and is the gate for
   unattended updates. True blue-green on live state (two instances sharing a database, a channel poller and a single vault writer) waits
   for the lease gate in the fork; until then rollback is the pin.
+* **Operator login: Tailscale SSH first, ordinary SSH keys kept on the roadmap** (operator, 2026-11-24). Tailscale SSH needs no keys on
+  Windows or Android. The operator is wary of committing to one more third party (Syncthing already is one), so the ordinary-key route
+  stays supported and tested: the tenant `ssh_keys` mechanism stays, and the operator's own keys are added later as a fallback that works
+  with no Tailscale at all (on the LAN). Escape hatches to keep in view: a self-hosted Tailscale control server (Headscale) or plain
+  WireGuard. Enabling Tailscale SSH is a host change needing its own go-ahead and must be declared and asserted (`RunSSH`) like everything else.
+* **Concierge, first slice built** (2026-11-24, not applied): the `hive/concierge` system template (persona, onboarding script, request
+  format; no skills, no MCP, no secrets) deploys to a tenant's `templates/hive/` only when a declared agent names it; requests are
+  validated JSON files in the agent's workspace, read by the operator with `scripts/hive requests <deployment>`; `scripts/hive
+  setup-status <deployment>` is the deterministic checklist (`--publish` writes the owner-facing summary into the concierge's workspace);
+  the `hive-concierge` skill is the host-side counterpart. The concierge makes requests, never changes. Not yet declared on `nanotest`,
+  because the CLI channel is wired to Lumen and a second wiring would double-answer.
 

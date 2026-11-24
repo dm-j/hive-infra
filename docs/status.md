@@ -43,7 +43,10 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 | Home time zone declared and asserted, `ncl timezone`, zone line in prompts | Live (v0.1.10) | |
 | Time-zone work for travelling: task anchors, quiet hours, console field, calendar-driven prompt | Designed | `docs/time-zones.md`. Needs your calendar source decision. |
 | Chat channels (Telegram first) | Not started | The release also builds the channel declaration, `.env.template` and `hive channel-secret` (a OneCLI wrapper). Biggest single gap for usefulness. |
-| Concierge over SSH (restricted key, `hive-chat` wrapper, declared agents reconcile, `setup-status`) | Designed (2026-11-24) | Terminal first for the MVP; channels later. See `decisions.md`. |
+| Declared agents (additive reconcile on every apply, asserted by verify) | Live (2026-11-24) | `hive-agents-reconcile.mjs`; keyed by folder; undeclared groups reported, never deleted. |
+| SSH entry (per-key restricted keys in a root-owned file; `hive-chat` for a terminal chat) | Live (2026-11-24) | `files` key live on `nanotest`; no `chat` key declared yet. Operator login moves to Tailscale SSH (not yet enabled). |
+| Concierge (`hive/concierge` template, requests, `scripts/hive requests`, `setup-status`, `hive-concierge` skill) | Built, not applied | Not declared on `nanotest`. Needs an agent and a CLI wiring of its own (a fresh tenant, or the staging tenant). |
+| Nightly updates with rollback; reports and escalation channel; staging tenant | Designed (2026-11-24) | `decisions.md`; build order: concierge, staging, nightly runner. |
 | Inbound credential-verifying and stripping proxy (for webhooks) | Roadmap, not designed | `operator-todo.md`. Until then channels use outbound-only transports. |
 | Agent groups and wirings | Manual | Created with NanoClaw's `ncl`; I found no Ansible declaration for them. A rebuilt host would need them recreated by hand. |
 | Persona, includes from the instance directory, lease gate, file exchange | Designed | `docs/portable-agents.md`. Items 4 to 7 await discussion. |

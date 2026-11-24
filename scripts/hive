@@ -29,6 +29,11 @@
 #                          test a 6-digit code from your authenticator against the stored secret (stores nothing)
 #   scripts/hive console-audit <deployment> [n]
 #                          verify the console's audit chain and show its last n entries
+#   scripts/hive requests <deployment>
+#                          validate and show the concierge's waiting requests (read-only; secrets are never echoed)
+#   scripts/hive setup-status <deployment> [--publish]
+#                          the setup checklist (read-only); --publish also writes the owner-facing summary
+#                          into the concierge's workspace (status.md; it asks first)
 #
 # Extra arguments after the command are passed to ansible-playbook
 # (e.g. `scripts/hive dryrun --tags docker`).
@@ -370,6 +375,74 @@ PY
     unset p1 p2
     echo "Stored bcrypt hash for $dep in $PRIVATE (mode 0600)."
     echo "Apply it with: scripts/hive dryrun --tags syncthing && scripts/hive apply --tags syncthing"
+    ;;
+
+  requests)
+    dep=${1:?usage: scripts/hive requests <deployment>}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    need_sudo
+    rdir="/home/$dep/nanoclaw/groups/concierge/requests"
+    files=$(as_root bash -c 'ls -1 "$1"/*.json 2>/dev/null || true' _ "$rdir")
+    if [[ -z $files ]]; then echo "No requests from the concierge for $dep."; exit 0; fi
+    # Copy to a private scratch directory, then validate there (the validator only reads the files it is given).
+    tmp=$(umask 077; mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/hive-requests.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    while IFS= read -r f; do as_root cat "$f" > "$tmp/$(basename "$f")"; done <<<"$files"
+    "$node" "$REPO/scripts/hive-requests.mjs" "$tmp"/*.json
+    ;;
+
+  setup-status)
+    dep=${1:?usage: scripts/hive setup-status <deployment> [--publish]}
+    pub=${2:-}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    need_sudo
+    input=$(DEP="$dep" NODE="$node" REPO="$REPO" python3 - <<'PY'
+import json, os, subprocess, sys
+dep = os.environ["DEP"]; node = os.environ["NODE"]; repo = os.environ["REPO"]
+inv = json.loads(subprocess.run(["ansible-inventory", "--host", "hive"], capture_output=True, text=True, check=True).stdout)
+d = next(x for x in inv["hive_deployments"] if x["name"] == dep)
+home = d["home"]
+def root(*a, **k):
+    return subprocess.run(["sudo", "-n", *a], capture_output=True, text=True, **k)
+probe = {}
+probe["socket"] = root("test", "-S", f"{home}/nanoclaw/data/cli.sock").returncode == 0
+decl = f"{inv.get('hive_nanoclaw_agents_dir', '/etc/hive/agents')}/{dep}.json"
+r = root("-u", dep, "env", "PATH=" + os.path.dirname(node) + ":/usr/bin:/bin", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0",
+         node, inv["hive_nanoclaw_reconcile_bin"], "--mode", "check", "--decl", decl, "--dir", f"{home}/nanoclaw") if d.get("agents") else None
+probe["agents_rc"] = r.returncode if r is not None else None
+rd = f"{home}/nanoclaw/groups/concierge/requests"
+ls = root("bash", "-c", 'ls -1 "$1"/*.json 2>/dev/null || true', "_", rd).stdout.split()
+valid = invalid = 0
+if ls:
+    import tempfile, re
+    with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR")) as tmp:
+        for f in ls:
+            open(os.path.join(tmp, os.path.basename(f)), "w").write(root("cat", f).stdout)
+        out = subprocess.run([node, os.path.join(repo, "scripts/hive-requests.mjs"), *sorted(os.path.join(tmp, n) for n in os.listdir(tmp))],
+                             capture_output=True, text=True).stdout
+        m = re.search(r"requests: (\d+) file\(s\), (\d+) invalid", out)
+        total, invalid = (int(m.group(1)), int(m.group(2))) if m else (len(ls), len(ls))
+        valid = total - invalid
+probe["requests_valid"] = valid; probe["requests_invalid"] = invalid
+ts = root("tailscale", "debug", "prefs")
+probe["tailscale_ssh"] = ('"RunSSH": true' in ts.stdout) if ts.returncode == 0 else None
+print(json.dumps({"dep": d, "group": {"recipients": bool(inv.get("hive_backup_age_recipients"))}, "probe": probe}))
+PY
+)
+    echo "$input" | "$node" "$REPO/scripts/hive-setup-status.mjs"
+    if [[ $pub == --publish ]]; then
+      if [[ ${HIVE_YES:-} != 1 ]]; then
+        read -r -p "Write the owner summary into $dep's concierge workspace? Type 'publish': " ans
+        [[ $ans == publish ]] || { echo "aborted"; exit 1; }
+      fi
+      wdir="/home/$dep/nanoclaw/groups/concierge/additional_context"
+      as_root test -d "/home/$dep/nanoclaw/groups/concierge" || { echo "no concierge workspace yet for $dep" >&2; exit 1; }
+      as_root runuser -u "$dep" -- mkdir -p "$wdir"
+      echo "$input" | "$node" "$REPO/scripts/hive-setup-status.mjs" --owner | as_root runuser -u "$dep" -- tee "$wdir/status.md" >/dev/null
+      echo "Published $wdir/status.md"
+    fi
     ;;
 
   help|-h|--help|*)
