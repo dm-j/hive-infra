@@ -1,0 +1,84 @@
+- name: SSH entry
+  ansible.builtin.set_fact:
+    hive_ssh_entry_deps: "{{ hive_deployments | selectattr('ssh_keys', 'defined') | list }}"
+
+- name: Declared keys are well formed
+  ansible.builtin.assert:
+    that:
+      - item.1.label is match('^[A-Za-z0-9._-]+$')
+      - item.1.access in hive_ssh_entry_accesses
+      - (item.1.key | split(' ') | first) in hive_ssh_entry_key_types
+      - item.1.key is match('^[A-Za-z0-9@.-]+ [A-Za-z0-9+/=]+$')
+      - item.1.access != 'chat' or (item.0.nanoclaw | default(false))
+    fail_msg: >-
+      {{ item.0.name }}: ssh_keys entry "{{ item.1.label | default('?') }}" needs a plain label, access files or chat, a single public key line (no options,
+      no comment), and chat access needs `nanoclaw: true`.
+    quiet: true
+  loop: "{{ hive_ssh_entry_deps | subelements('ssh_keys') }}"
+  loop_control:
+    label: "{{ item.0.name }}/{{ item.1.label | default('?') }}"
+
+- name: Declared keys are unique per account
+  ansible.builtin.assert:
+    that: item.ssh_keys | map(attribute='key') | unique | list | length == item.ssh_keys | length
+    fail_msg: "{{ item.name }}: the same key is declared twice."
+    quiet: true
+  loop: "{{ hive_ssh_entry_deps }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Root-owned directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ hive_ssh_entry_chat_bin | dirname }}", "{{ hive_ssh_entry_keys_dir }}"]
+  when: hive_ssh_entry_deps | length > 0
+
+- name: The chat command (root-owned; the forced command of chat keys)
+  ansible.builtin.template:
+    src: hive-chat.j2
+    dest: "{{ hive_ssh_entry_chat_bin }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: hive_ssh_entry_deps | length > 0
+
+- name: Root-owned key file per account
+  ansible.builtin.template:
+    src: authorized_keys.j2
+    dest: "{{ hive_ssh_entry_keys_dir }}/{{ dep.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ hive_ssh_entry_deps }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"
+
+- name: The sshd drop-in for the declared accounts
+  ansible.builtin.template:
+    src: 91-hive-entry.conf.j2
+    dest: /etc/ssh/sshd_config.d/91-hive-entry.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: hive_ssh_entry_deps | length > 0
+  notify: reload sshd
+
+# Superseded by per-key restrictions (operator, 2026-11-24): its account-wide ForceCommand would override every key's command.
+- name: Hand-made account-wide rules are superseded
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ hive_ssh_entry_superseded }}"
+  when: hive_ssh_entry_deps | length > 0
+  notify: reload sshd
+
+- name: The sshd configuration is valid before it is reloaded
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+  check_mode: false
+  when: hive_ssh_entry_deps | length > 0

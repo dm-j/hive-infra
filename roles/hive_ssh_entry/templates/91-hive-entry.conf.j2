@@ -1,0 +1,10 @@
+# Managed by hive-infra (hive_ssh_entry). Deployment accounts log in by key only, with keys from a root-owned file.
+# Each key's restrictions (forced command, no forwarding) are on its line in that file.
+{% for dep in hive_ssh_entry_deps %}
+Match User {{ dep.name }}
+    AuthorizedKeysFile {{ hive_ssh_entry_keys_dir }}/%u
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AuthenticationMethods publickey
+
+{% endfor %}

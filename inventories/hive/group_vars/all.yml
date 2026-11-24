@@ -220,6 +220,9 @@ hive_nanoclaw_node_bin: /opt/hive/node/current/bin
 # Declared agents (per deployment `agents:` list): the reconcile script is root-owned; each declaration is a root-owned, non-secret file.
 hive_nanoclaw_reconcile_bin: /opt/hive/bin/hive-agents-reconcile.mjs
 hive_nanoclaw_agents_dir: /etc/hive/agents
+# SSH entry (role hive_ssh_entry): root-owned key files and the chat command, shared with verification.
+hive_ssh_entry_keys_dir: /etc/ssh/authorized_keys
+hive_ssh_entry_chat_bin: /opt/hive/bin/hive-chat
 # Agents' own internal network (created by the forwarder's compose project) and the forwarder project's names.
 hive_inference_network_agents: agents_net
 hive_nanoclaw_gateway_project: agentgateway

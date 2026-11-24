@@ -48,6 +48,9 @@
     # NanoClaw per deployment (pinned build, egress-locked agents): dormant unless the deployment sets `nanoclaw: true`.
     - role: hive_nanoclaw
       tags: [nanoclaw]
+    # Per-key SSH entry (files over sftp, or the concierge chat; keys in a root-owned file): dormant unless a deployment declares `ssh_keys:`.
+    - role: hive_ssh_entry
+      tags: [ssh-entry]
     # Claude Code on the host (pinned npm version and integrity, root-owned): dormant unless `hive_claude_code_enabled: true`.
     - role: hive_claude_code
       tags: [claude-code]

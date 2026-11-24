@@ -73,6 +73,13 @@ hive_deployments:
       CLI: DMJ
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
+    # SSH entry (docs/decisions.md, 2026-11-24): keys live in a root-owned file, each with a forced command. `files` = sftp only (the key that
+    # was in ~/.ssh/authorized_keys behind the hand-made SFTP-only rule, which this supersedes). `chat` = the terminal chat with whichever agent
+    # the CLI channel is wired to (no shell): add a key with `access: chat` when the operator supplies one. Public keys are not secrets.
+    ssh_keys:
+      - label: files-desktop
+        key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3rHVjfccyqLK/Fe7sJe7r9WXOu4339GgZVbG2IcqKw"
+        access: files
     # Declared agents (docs/decisions.md, 2026-11-24): created on every apply when missing, never updated or deleted here, keyed by folder.
     # Wiring fields are the ones NanoClaw reports (`ncl wirings list`); anything omitted is not compared. Groups not listed (for example
     # `trial-computation`) are left alone and shown by verify as informational.

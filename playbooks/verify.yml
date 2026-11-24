@@ -985,7 +985,7 @@
           - item.rc == 0
           - "'agents: declared=' in item.stdout"
         fail_msg: "{{ item.item.name }}: declared agents deviate: {{ item.stdout_lines | default([]) }} {{ item.stderr | default('') }}"
-        success_msg: "{{ item.item.name }}: declared agents exist as declared ({{ item.stdout_lines | last }})."
+        success_msg: "{{ item.item.name }}: declared agents exist as declared ({{ (item.stdout_lines + ['']) | last }})."
         quiet: true
       when: item is not skipped
       loop: "{{ verify_agents.results }}"
@@ -1189,6 +1189,87 @@
         msg: "WARNING {{ item.item.name }}: scratch is {{ pct }}% full."
       when: (pct | int) >= 80
       loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the SSH entry (dormant unless a deployment declares `ssh_keys:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_dir: "{{ hive_ssh_entry_keys_dir }}"
+  tasks:
+    - name: Probe each declaring account's effective sshd settings and its key file (read-only)
+      ansible.builtin.shell:
+        cmd: |
+          {% raw %}
+          eff=$(/usr/sbin/sshd -T -C "user=$ACCT,host=localhost,addr=127.0.0.1" 2>&1)
+          echo "akf=$(echo "$eff" | awk '$1=="authorizedkeysfile"{$1=""; print substr($0,2)}')"
+          echo "password=$(echo "$eff" | awk '$1=="passwordauthentication"{print $2}')"
+          echo "kbd=$(echo "$eff" | awk '$1=="kbdinteractiveauthentication"{print $2}')"
+          echo "methods=$(echo "$eff" | awk '$1=="authenticationmethods"{print $2}')"
+          echo "forcecommand=$(echo "$eff" | awk '$1=="forcecommand"{print $2}')"
+          f=$KEYS/$ACCT
+          echo "file=$(stat -c '%U %a' $f 2>/dev/null || echo missing)"
+          echo "dir=$(stat -c '%U %a' $KEYS 2>/dev/null || echo missing)"
+          echo "lines=$(grep -vc '^#' $f 2>/dev/null)"
+          echo "restricted=$(grep -v '^#' $f 2>/dev/null | grep -Ec '^restrict,(pty,)?command="[^"]+" ')"
+          echo "sha=$(grep -v '^#' $f 2>/dev/null | sort | sha256sum | cut -d' ' -f1)"
+          echo "chat=$(stat -c '%U %a' $CHAT 2>/dev/null || echo missing)"
+          echo "chatsha=$(sha256sum $CHAT 2>/dev/null | cut -d' ' -f1)"
+          echo "superseded=$(for x in $SUPERSEDED; do [ -e $x ] && echo present; done | head -1)"
+          {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        ACCT: "{{ item.name }}"
+        KEYS: "{{ ssh_dir }}"
+        CHAT: "{{ hive_ssh_entry_chat_bin }}"
+        SUPERSEDED: "{{ hive_ssh_entry_superseded | join(' ') }}"
+      register: verify_ssh
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('ssh_keys', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared accounts take root-owned restricted keys, by key only, with no account-wide forced command
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        expected_lines: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for k in dep.ssh_keys -%}
+          {%- if k.access == 'files' -%}
+          {%- set ns.l = ns.l + ['restrict,command="internal-sftp" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- else -%}
+          {%- set ns.l = ns.l + ['restrict,pty,command="' ~ hive_ssh_entry_chat_bin ~ '" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.l | sort }}
+        want_sha: "{{ ((expected_lines | join('\n')) ~ '\n') | hash('sha256') }}"
+      ansible.builtin.assert:
+        that:
+          - "('akf=' ~ ssh_dir ~ '/%u') in o"
+          - "'password=no' in o"
+          - "'kbd=no' in o"
+          - "'methods=publickey' in o"
+          - "'forcecommand=none' in o"
+          - "'file=root 644' in o"
+          - "'dir=root 755' in o"
+          - "('lines=' ~ (dep.ssh_keys | length)) in o"
+          - "('restricted=' ~ (dep.ssh_keys | length)) in o"
+          - "('sha=' ~ want_sha) in o"
+          - "'superseded=' in o"
+          - "'superseded=present' not in o"
+          - "'chat=root 755' in o or not (dep.ssh_keys | selectattr('access', 'equalto', 'chat') | list)"
+        fail_msg: "{{ dep.name }}: SSH entry deviates from the declaration: {{ o }}"
+        success_msg: >-
+          {{ dep.name }}: {{ dep.ssh_keys | length }} key(s), root-owned, each restricted with a forced command; key-only; no account-wide forced command.
+        quiet: true
+      loop: "{{ verify_ssh.results }}"
       loop_control:
         label: "{{ item.item.name }}"
 

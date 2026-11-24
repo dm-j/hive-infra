@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: "Per-key SSH entry for deployment accounts (files over sftp, or the concierge chat), keys in a root-owned file, dormant unless declared"
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

@@ -1,0 +1,8 @@
+# Managed by hive-infra (hive_ssh_entry). Root-owned; edit the deployment's `ssh_keys` in host_vars instead.
+{% for k in dep.ssh_keys %}
+{% if k.access == 'files' %}
+restrict,command="internal-sftp" {{ k.key }} hive:{{ k.label }}
+{% else %}
+restrict,pty,command="{{ hive_ssh_entry_chat_bin }}" {{ k.key }} hive:{{ k.label }}
+{% endif %}
+{% endfor %}

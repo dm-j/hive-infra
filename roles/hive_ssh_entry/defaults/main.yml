@@ -1,0 +1,16 @@
+# SSH entry for a deployment account (docs/decisions.md, 2026-11-24). Dormant unless a deployment declares `ssh_keys:`.
+#
+#   ssh_keys:
+#     - {label: files-desktop, key: "ssh-ed25519 AAAA...", access: files}   # sftp only
+#     - {label: owner-chat,    key: "ssh-ed25519 AAAA...", access: chat}    # the terminal chat, no shell
+#
+# * Keys live in a ROOT-OWNED file (/etc/ssh/authorized_keys/<account>), so the account cannot add an unrestricted key; its own
+#   ~/.ssh/authorized_keys is ignored for these accounts.
+# * Every line carries `restrict` and a forced command: no shell, no forwarding, no agent, no tty unless the chat asked for one.
+# * Password and keyboard-interactive logins are off for these accounts (not host-wide: that is the operator's decision).
+# * The chat command is a small loop around NanoClaw's one-shot `chat` script: whatever agent the CLI channel is wired to answers.
+# Names shared with verification are in group_vars/all.yml.
+# The 2026-11-14 hand-made SFTP-only rule for nanotest: its account-wide ForceCommand would override every key's own command.
+hive_ssh_entry_superseded: [/etc/ssh/sshd_config.d/90-nanotest-sftp.conf]
+hive_ssh_entry_accesses: [files, chat]
+hive_ssh_entry_key_types: [ssh-ed25519, sk-ssh-ed25519@openssh.com, ecdsa-sha2-nistp256, ssh-rsa]

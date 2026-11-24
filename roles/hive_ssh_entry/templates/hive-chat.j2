@@ -1,0 +1,14 @@
+#!/bin/bash
+# Managed by hive-infra (hive_ssh_entry). The forced command of a `chat` key: a terminal conversation with the agent the account's CLI
+# channel is wired to. One-shot `chat` per line; the agent's session carries the conversation. Runs as the account, never as root.
+set -u
+export PATH={{ hive_nanoclaw_node_bin }}:/usr/bin:/bin
+dir="$HOME/{{ hive_nanoclaw_dir_name }}"
+cd "$dir" 2>/dev/null || { echo "This account has no NanoClaw yet."; exit 1; }
+[ -S data/cli.sock ] || { echo "The agent is not running. Ask the operator."; exit 1; }
+echo "Type a message and press Enter. Ctrl-D leaves."
+while IFS= read -e -r -n 4000 -p '> ' line; do
+  [ -n "${line//[[:space:]]/}" ] || continue
+  timeout 150 "$dir/node_modules/.bin/tsx" scripts/chat.ts "$line"
+done
+echo
