@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# From a fresh Debian 13 machine to a conversing concierge agent, in one guided run.
+# STATUS: written 2026-11-25, NOT YET RUN ON A BLANK MACHINE (docs/blank-to-agent.md says so too).
+#
+# Run it as the machine's normal user (the one with sudo), never as root:
+#   bash install-hive.sh            # or: bash scripts/install-hive.sh from a clone
+#
+# Safe to run again: every step checks first and skips what is done; a failure stops with one plain message.
+# Its settings are kept OUT of the repository in ~/.config/hive-install/ so updating never conflicts.
+# Secrets: the only secret (your model provider key) is typed in the dashboard and at a hidden prompt, never here.
+#
+# Shape borrowed from NanoClaw's own setup (nanoclaw.sh): a bash front that installs only what the real tool needs, then hands over,
+# with a progress line per step on screen and the full output kept in a log (~/.config/hive-install/install.log).
+set -euo pipefail
+
+REPO_URL="${HIVE_REPO_URL:-https://github.com/dm-j/hive-infra.git}"
+SRC_BASE="${HIVE_SOURCE_BASE:-https://github.com/dm-j}"
+DEST="${HIVE_DEST:-$HOME/hive-infra}"
+CFG="$HOME/.config/hive-install"
+LOG="$CFG/install.log"
+TENANT=testowner
+mkdir -p "$CFG"; : >>"$LOG"
+
+say()  { printf '\n== %s\n' "$*"; }
+ok()   { printf '   ok: %s\n' "$*"; }
+die()  { printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run this script again: it carries on where it stopped.\n' "$*" "$LOG" >&2; exit 1; }
+ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
+run()  { local what=$1; shift; printf '   ... %s\n' "$what"; if "$@" >>"$LOG" 2>&1; then ok "$what"; else die "$what failed"; fi; }
+
+[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; exit 0; }
+
+say "Checking this machine"
+[[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
+. /etc/os-release
+[[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
+sudo -v || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
+getent hosts github.com >/dev/null || die "cannot reach github.com: check the network cable and the internet connection."
+ok "Debian 13, sudo works, internet works (user: $USER)"
+# Keep sudo's password cached for the whole run, so the later steps (whose output goes to the log) never stop on a hidden prompt.
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
+
+say "Installing the two tools the rest needs"
+if ! command -v git >/dev/null || ! command -v ansible-playbook >/dev/null; then
+  run "apt: git and ansible-core" sudo apt-get install -y git ansible-core
+else ok "git and ansible are already installed"; fi
+
+say "Getting the Hive code"
+if [[ -d $DEST/.git ]]; then
+  run "updating $DEST" git -C "$DEST" pull --ff-only
+else
+  run "cloning into $DEST" git clone "$REPO_URL" "$DEST"
+fi
+cd "$DEST"
+
+say "Writing this machine's settings (outside the repository)"
+cat >"$CFG/extra-vars.yml" <<YAML
+# Written by install-hive.sh. Your account is the admin; sources come from the public repositories over HTTPS (no keys needed).
+hive_operator_users: ["$USER"]
+hive_source_base: "$SRC_BASE"
+YAML
+ok "$CFG/extra-vars.yml"
+export HIVE_INVENTORY=inventories/test-server/hosts.yml
+H=(scripts/hive)
+EV=(-e "@$CFG/extra-vars.yml")
+
+say "Dry run: showing what would change (nothing is changed yet)"
+"${H[@]}" dryrun "${EV[@]}" >>"$LOG" 2>&1 || die "the dry run failed"
+tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
+ok "dry run clean"
+
+say "Building the machine (10 to 30 minutes the first time: it downloads and builds)"
+echo "   This installs system packages, a private Docker for the agent, and the agent software."
+[[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
+HIVE_YES=1 "${H[@]}" apply "${EV[@]}" >>"$LOG" 2>&1 || die "the build failed (a download may have stalled: running this script again is safe)"
+ok "machine built"
+
+say "The one secret: your model provider key"
+IP=$(hostname -I | awk '{print $1}')
+cat <<MSG
+   The agent needs a key from your model provider (Ollama Cloud). It goes into a safe box on this machine through a web page that
+   only this machine can open, so you reach it through a tunnel from your Windows PC:
+
+   1. On your Windows PC open PowerShell and run (it keeps running; leave the window open):
+          ssh -L 10254:127.0.0.1:10254 $USER@$IP
+   2. In your browser open:   http://127.0.0.1:10254
+      Create the local account when it asks. On the Overview page copy the 'personal API key'.
+   3. Back in this window you will paste that key at a hidden prompt (nothing shows as you paste), then press Enter.
+   4. In the web page, add your Ollama key as a secret (see docs/blank-to-agent.md, Part 3).
+   Set a spending limit with your provider first.
+MSG
+ask "   Press Enter when the web page is open and you have copied the personal API key:" >/dev/null
+"${H[@]}" prefixrouter-proxy "$TENANT" || die "could not register the inference agent"
+ok "inference connected"
+ask "   Press Enter when the provider key is added in the web page:" >/dev/null
+
+say "Checking everything"
+"${H[@]}" verify "${EV[@]}" >>"$LOG" 2>&1 && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
+"${H[@]}" setup-status "$TENANT" --publish >>"$LOG" 2>&1 || true
+
+say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+C to leave; run this script again any time to chat again."
+cd /
+exec sudo -u "$TENANT" env XDG_RUNTIME_DIR=/run/user/1001 bash -c 'cd ~/nanoclaw && PATH=/opt/hive/node/current/bin:$PATH corepack pnpm run chat "hello"'
