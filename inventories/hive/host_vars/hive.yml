@@ -189,6 +189,14 @@ hive_deployments:
             session_mode: shared
             priority: 0
 
+# This machine builds from local checkouts (the portable defaults in group_vars are SSH URLs with deploy keys). Pins are by tag and commit either way.
+# The operator account(s) of this machine, and the private persona templates (personal content stays out of the repository).
+hive_operator_users: [david]
+hive_nanoclaw_templates_src: /home/david/hive-private/nanoclaw-templates
+hive_vault_tools_repo: /home/david/hive-vault-dev
+hive_nanoclaw_repo: /home/david/hive-nanoclaw-dev
+hive_console_repo: /home/david/hive-console-dev
+
 # Unprivileged accounts for host-level platform services (not tenants):
 # PrefixRouter and the host OneCLI run here. No Syncthing, no vault.
 hive_host_users:

@@ -8,7 +8,8 @@ hive_vault_sentinel_owner: root
 
 # Accounts that may always reach loopback-restricted local services (admin
 # access, e.g. over an SSH tunnel). Deployment users get only their own.
-hive_operator_users: [david]
+# Set per machine in host_vars (the account(s) of the person running this host); empty means only root reaches them.
+hive_operator_users: []
 
 # Extra loopback-restricted services (merged by port with the derived rules for
 # Syncthing admin ports and inference stacks). None needed at present.
@@ -98,9 +99,28 @@ hive_syncthing_vault_dirs: [Transcripts, Inbox, Entities, Projects, Personal, Hi
 hive_embed_tenants: >-
   {{ hive_deployments | selectattr('embedding_mode', 'defined') | selectattr('embedding_mode', 'equalto', 'host')
      | map(attribute='name') | list }}
-# The vault tooling (repo hive-vault-tools; local path until its GitHub remote exists, then the URL plus a deploy key).
+# Where the private sources come from. The defaults are portable: SSH URLs under one base, fetched with a read-only deploy key per repository
+# generated on the host (role hive_source_access, which prints the public keys on the first apply). A machine that has local checkouts overrides
+# the three repository variables in its host_vars (this operator's machine does). hive-console has no remote yet, so a host that needs it
+# must override its variable until one exists.
+hive_source_base: "git@github.com:dm-j"
+hive_source_access_dir: /etc/hive/deploy-keys
+hive_source_access_known_hosts: /etc/hive/deploy-keys/known_hosts_github
+# The private sources this host actually needs (shared by role hive_source_access and `verify`).
+hive_source_wanted: >-
+  {{
+    ([{'name': 'nanoclaw', 'repo': hive_nanoclaw_repo}] if (hive_nanoclaw_tenants | length > 0) else [])
+    + ([{'name': 'vault-tools', 'repo': hive_vault_tools_repo}]
+       if (hive_deployments | selectattr('search', 'defined') | list | length > 0
+           or hive_deployments | selectattr('seeker', 'defined') | list | length > 0
+           or hive_deployments | selectattr('manager', 'defined') | list | length > 0
+           or hive_deployments | selectattr('transcript', 'defined') | list | length > 0
+           or hive_deployments | selectattr('embedding_mode', 'defined') | list | length > 0) else [])
+    + ([{'name': 'console', 'repo': hive_console_repo}] if (hive_deployments | selectattr('console', 'defined') | list | length > 0) else [])
+  }}
+# The vault tooling (repo hive-vault-tools, private).
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
-hive_vault_tools_repo: /home/david/hive-vault-dev
+hive_vault_tools_repo: "{{ hive_source_base }}/hive-vault-tools.git"
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
 hive_vault_tools_version: v0.6.7
 hive_vault_tools_commit: e7d04ac26a43af7b5cd5fcccab392fa2b3736c9d
@@ -197,7 +217,7 @@ hive_vault_manager_health_stale_s: 1200
 # NanoClaw (the hive-nanoclaw fork; repo and branch `hive`), per deployment (`nanoclaw: true`, default off). One pinned build
 # for every deployment: pin by release tag AND by commit hash (the apply fails if the tag moves). Local path until the repo has
 # a remote. See roles/hive_nanoclaw/defaults/main.yml for the shape of the deployment.
-hive_nanoclaw_repo: /home/david/hive-nanoclaw-dev
+hive_nanoclaw_repo: "{{ hive_source_base }}/hive-nanoclaw.git"
 hive_nanoclaw_version: hive-v0.1.10
 hive_nanoclaw_commit: 3be379f1640502b7020f26daefd98c57b49b87d8
 hive_nanoclaw_root: /opt/hive/nanoclaw
@@ -240,7 +260,7 @@ hive_nanoclaw_image_builder: hive-host
 hive_nanoclaw_images_dir: /opt/hive/images
 # Agent templates (personas): a PRIVATE source directory on this host (personal content stays out of this repository);
 # empty disables. Copied to ~/<dir_name> of each NanoClaw deployment and named to NanoClaw as its templates directory.
-hive_nanoclaw_templates_src: /home/david/hive-private/nanoclaw-templates
+hive_nanoclaw_templates_src: ""   # per machine, in host_vars
 hive_nanoclaw_templates_dir_name: nanoclaw-templates
 # Shims (docs/management-page.md, hive-nanoclaw-dev docs/shims.md). A deployment opts in with `nanoclaw_shims: {ceiling: [server/name, ...]}`
 # in host_vars (an empty ceiling is a declaration that nothing may be granted); DORMANT otherwise. What an agent group may run = grants
@@ -258,7 +278,7 @@ hive_embed_cpu_quota: 600%
 # Management console (repo hive-console, local path until it has a remote): a login-protected page over a deployment's ncl socket.
 # DORMANT: a deployment opts in with `console: {port: N}` in host_vars; the page never starts until the operator has created its login
 # (scripts/hive console-login). Pinned by tag AND commit like everything else. Design: docs/management-page.md.
-hive_console_repo: /home/david/hive-console-dev
+hive_console_repo: "{{ hive_source_base }}/hive-console.git"
 hive_console_version: v0.1.3
 hive_console_commit: e2ef9f5dbf50783726620447ed080726b321cf72
 hive_console_root: /opt/hive/console

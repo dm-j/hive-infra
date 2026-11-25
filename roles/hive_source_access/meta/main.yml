@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: "Read-only deploy keys, generated on the host, for the private source repositories; dormant when every source is a local path"
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

@@ -28,6 +28,10 @@
       tags: [sentinel]
     - role: hive_loopback_guard
       tags: [guard]
+    # Read-only deploy keys for the private source repositories (nanoclaw fork, vault tools, console); does nothing while every source is a
+    # local path. Before every role that clones one.
+    - role: hive_source_access
+      tags: [sources, nanoclaw, vault, console]
     # Shared, root-owned PrefixRouter code (needs only the host service user's deploy key).
     - role: hive_prefixrouter_code
       tags: [prefixrouter, prefixrouter_code]

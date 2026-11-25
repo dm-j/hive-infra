@@ -1,0 +1,8 @@
+# Private source repositories are fetched over SSH with one READ-ONLY deploy key per repository, generated on this host (the private half never
+# leaves it; it is root-only because root does the pinned clone). A repository given as a local path (this operator's machine) needs nothing.
+#
+#   hive_nanoclaw_repo, hive_vault_tools_repo, hive_console_repo   (group_vars; the machine's host_vars may override with local paths)
+#
+# On a first apply the role prints each PUBLIC key and stops: the operator adds it to the repository on GitHub (Settings, Deploy keys, leave
+# "Allow write access" unchecked), then applies again. Nothing here is secret except the private keys, which are never read or copied.
+# (hive_source_access_dir and _known_hosts are in group_vars/all.yml: `verify` reads them too.)

@@ -1230,6 +1230,46 @@
       loop_control:
         label: "{{ item.item.name }}"
 
+- name: Verify deploy keys for private sources (dormant while every source is a local path)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_sources: "{{ hive_source_wanted | selectattr('repo', 'match', '^(git@|ssh://)') | list }}"
+  tasks:
+    - name: Probe each SSH source's deploy key (read-only; no network)
+      ansible.builtin.shell:
+        cmd: |
+          k={{ hive_source_access_dir }}/{{ item.name }}
+          echo "key=$(stat -c '%U %a' $k 2>/dev/null || echo missing)"
+          echo "pub=$([ -s $k.pub ] && echo present || echo missing)"
+          echo "dir=$(stat -c '%U %a' {{ hive_source_access_dir }} 2>/dev/null || echo missing)"
+          echo "hosts=$([ -s {{ hive_source_access_known_hosts }} ] && echo present || echo missing)"
+      register: verify_srckeys
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ ssh_sources }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Each SSH source has a root-only private key, a public key, and GitHub's host keys
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'key=root 600' in o"
+          - "'pub=present' in o"
+          - "'dir=root 700' in o"
+          - "'hosts=present' in o"
+        fail_msg: "{{ item.item.name }}: deploy key state deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: deploy key is root-only; its public half and GitHub's host keys are in place."
+        quiet: true
+      loop: "{{ verify_srckeys.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
 - name: Verify the SSH entry (dormant unless a deployment declares `ssh_keys:`)
   hosts: hive_hosts
   become: true

@@ -50,6 +50,8 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO"
 export ANSIBLE_CONFIG="$REPO/ansible.cfg"
+# A different machine class (for example a blank test server) selects its inventory: HIVE_INVENTORY=inventories/test-server/hosts.yml
+[[ -z ${HIVE_INVENTORY:-} ]] || export ANSIBLE_INVENTORY="$HIVE_INVENTORY"
 export ANSIBLE_FORCE_COLOR=${ANSIBLE_FORCE_COLOR:-1}
 LOGDIR="$REPO/logs"; mkdir -p "$LOGDIR"
 STAMP=$(date +%Y%m%d-%H%M%S)

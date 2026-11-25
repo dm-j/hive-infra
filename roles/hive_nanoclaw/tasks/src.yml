@@ -20,6 +20,8 @@
     dest: "{{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo"
     version: "{{ hive_nanoclaw_version }}"
     force: false
+    key_file: "{{ (hive_source_git_opts | default({})).get('nanoclaw', {}).get('key_file') | default(omit) }}"
+    ssh_opts: "{{ (hive_source_git_opts | default({})).get('nanoclaw', {}).get('ssh_opts') | default(omit) }}"
   environment:
     GIT_CONFIG_COUNT: "1"
     GIT_CONFIG_KEY_0: safe.directory

@@ -1,0 +1,75 @@
+- name: The SSH sources
+  ansible.builtin.set_fact:
+    hive_source_ssh: "{{ hive_source_wanted | selectattr('repo', 'match', '^(git@|ssh://)') | list }}"
+
+- name: Root-owned directory for the deploy keys (only when a source is fetched over SSH)
+  ansible.builtin.file:
+    path: "{{ hive_source_access_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: hive_source_ssh | length > 0
+
+- name: GitHub's published SSH host keys (so the first connection is not trusted blindly)
+  ansible.builtin.copy:
+    src: github_known_hosts
+    dest: "{{ hive_source_access_known_hosts }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: hive_source_ssh | length > 0
+
+- name: Deploy key per repository (generated once, read-only on GitHub's side)
+  ansible.builtin.command:
+    argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "hive-deploy-{{ item.name }}@{{ inventory_hostname }}", -f, "{{ hive_source_access_dir }}/{{ item.name }}"]
+    creates: "{{ hive_source_access_dir }}/{{ item.name }}"
+  loop: "{{ hive_source_ssh }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+
+- name: Can each key read its repository?
+  ansible.builtin.command:
+    argv: [git, ls-remote, "{{ item.repo }}", HEAD]
+  environment:
+    GIT_SSH_COMMAND: >-
+      ssh -i {{ hive_source_access_dir }}/{{ item.name }} -o IdentitiesOnly=yes -o BatchMode=yes
+      -o UserKnownHostsFile={{ hive_source_access_known_hosts }} -o StrictHostKeyChecking=yes
+  register: hive_source_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ hive_source_ssh }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+
+- name: Read the public keys of the repositories that cannot be read yet
+  ansible.builtin.slurp:
+    src: "{{ hive_source_access_dir }}/{{ item.item.name }}.pub"
+  register: hive_source_pub
+  loop: "{{ hive_source_probe.results | default([]) | rejectattr('skipped', 'defined') | rejectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: not ansible_check_mode
+
+- name: "PENDING: add each deploy key to its repository on GitHub (read-only), then apply again"
+  ansible.builtin.fail:
+    msg: >-
+      PENDING: these repositories cannot be read yet. For each, open the repository on GitHub, Settings, Deploy keys, Add deploy key, paste the
+      PUBLIC key below, leave "Allow write access" UNCHECKED, save; then apply again.
+      {% for r in hive_source_pub.results | default([]) %}
+      {{ r.item.item.repo }}   {{ (r.content | b64decode) | trim }}
+      {% endfor %}
+  when: not ansible_check_mode and (hive_source_pub.results | default([]) | length) > 0
+
+- name: Remember how to fetch each SSH source (used by the roles that clone)
+  ansible.builtin.set_fact:
+    hive_source_git_opts: >-
+      {{ hive_source_git_opts | default({}) | combine({item.name: {
+           'key_file': hive_source_access_dir ~ '/' ~ item.name,
+           'ssh_opts': '-o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=' ~ hive_source_access_known_hosts ~ ' -o StrictHostKeyChecking=yes'}}) }}
+  loop: "{{ hive_source_ssh }}"
+  loop_control:
+    label: "{{ item.name }}"
