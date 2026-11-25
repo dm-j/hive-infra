@@ -179,4 +179,8 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   which moves only by fast-forward at a release), creating feature branches as needed; merging to or pushing a main line needs a go-ahead; no force-push;
   the operator is reminded of unmerged branches. Release tags go with their release's approval. The GitHub login on the host is a fine-grained token limited
   to selected repositories: a new repo must be added to it by the operator. `hive-vault-tools` was created private and pushed (all tags; `v0.6.7` is `e7d04ac26a43`).
+* **Other machines** (2026-11-24). Linux path first. Candidates: a Jetson Orin Nano (ARM64 Linux, JetPack is Ubuntu-based: widen the OS guard, check arm64 images,
+  8 GB is tight) as a second test server after the Debian one works; a Mac Mini as an inference box (and optionally a Debian VM with the whole data plane inside it);
+  native macOS and Apple Containers are a separate, later, optional project (`docs/operator-todo.md`). Rules learned from the Mac: databases never sit on a bind mount
+  from macOS into a container; the fork's session databases already use `journal_mode=DELETE` with one writer per file.
 

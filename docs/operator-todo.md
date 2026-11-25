@@ -105,6 +105,14 @@ Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) 
 * **Next after the concierge: staging tenant, then the nightly update runner** (decisions 2026-11-24). `scripts/hive nightly` (dry-run
   first), standing permission file in the repo, snapshot, automatic rollback, kill switch, `STATUS.md` and `reports/`, optional
   `escalation_channel`. Staging is the gate for unattended live updates but is not urgent on its own.
+* **Future: Apple Containers as an optional runtime for the fork** (operator, 2026-11-24; roadmap only, not started; the Linux path comes first). The
+  operator's real Lumen runs on a Mac Mini, converted from Docker to Apple Containers because SQLite on Docker volumes on macOS failed even with the
+  usual fixes (not WAL). The old fork (`dm-j/lumen-nanoclaw`) holds that work and is the reference; upstream retired its own `/convert-to-apple-container`
+  skill in v2. The new fork's driver seam (`src/drivers/`: a Docker driver, a generic CLI driver, a conformance suite) is where it belongs: an
+  Apple Containers driver proved by the conformance tests, optional and dormant like every other optional part. Harder parts to design first: the
+  egress lockdown (agents reach only PrefixRouter and the OneCLI gateway) has no direct equivalent in Apple's container networking, so it needs its
+  own design and a verify check; macOS host roles (launchd, `pf`, `dscl`) in place of the Linux ones; supported systems as a declared list, not a
+  Debian-only guard. Effort: weeks. Meanwhile the Mac Mini is better used as an inference box, and the real Lumen moves to the Linux host.
 * **Future: anonymising pass on `hive-vault-tools`, before it could ever be public** (operator, 2026-11-24). It stays PRIVATE until then.
   Checked 2026-11-24: no secrets and no email addresses in the files or the history (85 commits); but "Lumen" is in 14 files, "DMJ" in 8, the
   operator's surname in 1, and `nanotest` and `Chicago` in a few, across docs, `prompts/digest/_common.md`, source (`transcript.mjs`, `vault.mjs`, the
