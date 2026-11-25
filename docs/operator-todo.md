@@ -105,6 +105,12 @@ Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) 
 * **Next after the concierge: staging tenant, then the nightly update runner** (decisions 2026-11-24). `scripts/hive nightly` (dry-run
   first), standing permission file in the repo, snapshot, automatic rollback, kill switch, `STATUS.md` and `reports/`, optional
   `escalation_channel`. Staging is the gate for unattended live updates but is not urgent on its own.
+* **Future: secondary Linux support for NVIDIA JetPack (Jetson Orin Nano)** (operator, 2026-11-24; roadmap only; Debian 13 stays the primary target).
+  JetPack is Ubuntu-based ARM64 Linux, so most roles should carry over. To do, in this order: check that every pinned container image has an arm64
+  build; replace the Debian-only guard in `hive_base` with a declared list of supported systems (each with a verify note); check the Jetson kernel for
+  rootless Docker (user namespaces, cgroup v2, overlay) before assuming it works; then run `docs/test-server.md` on the device and fix what breaks.
+  Known limits: 8 GB of memory shared with the GPU is tight for a tenant with OneCLI, PrefixRouter and the search service; the embedding worker's GPU
+  builds are x86-only, so embeddings stay on the CPU there. Best as a second test server once the Debian one works.
 * **Future: Apple Containers as an optional runtime for the fork** (operator, 2026-11-24; roadmap only, not started; the Linux path comes first). The
   operator's real Lumen runs on a Mac Mini, converted from Docker to Apple Containers because SQLite on Docker volumes on macOS failed even with the
   usual fixes (not WAL). The old fork (`dm-j/lumen-nanoclaw`) holds that work and is the reference; upstream retired its own `/convert-to-apple-container`
