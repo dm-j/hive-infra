@@ -81,6 +81,11 @@ git clone https://github.com/dm-j/hive-infra.git
 bash hive-infra/scripts/install-hive.sh
 ```
 
+**If you were given a GitHub token** (the Hive repositories are private during testing): at the `git clone` line, git asks for a username and a
+password. Type any username (for example `friend`), and as the password paste the token (nothing shows as you paste). Then run the third line as
+normal; the installer asks for the same token once more at a hidden prompt, stores it in files only the machine's administrator can read, and
+**deletes it again when the install finishes**. When you are done, tell whoever gave you the token so they can revoke it.
+
 What it does, in order: checks this is Debian 13 with working sudo and internet; installs `ansible`; shows a **rehearsal** (a dry run that
 changes nothing); then asks you to type `build` and builds the machine (10 to 30 minutes: downloads, container images, the agent software).
 Every step prints `ok:` when it works. If it prints `STOPPED:` read that one line; it tells you what to fix.

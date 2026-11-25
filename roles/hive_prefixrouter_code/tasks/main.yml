@@ -57,7 +57,7 @@
     argv: [git, ls-remote, "{{ hive_prefixrouter_repo }}", HEAD]
   environment:
     GIT_SSH_COMMAND: "{{ ssh_cmd }}"
-  become_user: "{{ hive_prefixrouter_code_user }}"
+  become_user: "{{ hive_prefixrouter_code_user if hive_prefixrouter_over_ssh else 'root' }}"
   register: hive_prefixrouter_access
   changed_when: false
   failed_when: false

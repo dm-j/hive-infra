@@ -56,6 +56,31 @@ if ! command -v git >/dev/null || ! command -v ansible-playbook >/dev/null; then
   run "apt: git and ansible-core" sudo apt-get install -y git ansible-core
 else ok "git and ansible are already installed"; fi
 
+
+# --- Private test: the repositories may be private. Then a read-only GitHub token (a "fine-grained personal access token", see the guide) is
+# needed. It is typed at a hidden prompt, kept in two root-only files, and REMOVED again when the install finishes.
+can_read() { GIT_TERMINAL_PROMPT=0 git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
+CRED_SYS=/etc/hive-install-git-credentials
+if ! { can_read hive-infra && can_read hive-nanoclaw && can_read PrefixRouter; }; then
+  say "These repositories are private: a read-only GitHub token is needed"
+  tok=""; read -r -s -p "   Paste the GitHub token you were given (nothing shows), then Enter: " tok; echo
+  [[ -n $tok ]] || die "no token given."
+  ( umask 077; printf 'https://x-access-token:%s@github.com\n' "$tok" >"$HOME/.git-credentials" )
+  git config --global credential.helper store
+  printf 'https://x-access-token:%s@github.com\n' "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
+  sudo git config --system credential.helper "store --file $CRED_SYS"
+  unset tok
+  for r in hive-infra hive-nanoclaw PrefixRouter; do can_read "$r" || die "the token cannot read $r. Ask whoever gave it to you to check it covers that repository (read-only)."; done
+  ok "the token can read all three repositories"
+  touch "$CFG/used-token"
+fi
+remove_token() {
+  [[ -f $CFG/used-token ]] || return 0
+  rm -f "$HOME/.git-credentials"; git config --global --unset-all credential.helper 2>/dev/null || true
+  sudo rm -f "$CRED_SYS"; sudo git config --system --unset-all credential.helper 2>/dev/null || true
+  rm -f "$CFG/used-token"; ok "the GitHub token was removed from this machine"
+}
+
 say "Getting the Hive code"
 if [[ -d $DEST/.git ]]; then
   run "updating $DEST" git -C "$DEST" pull --ff-only
@@ -117,6 +142,8 @@ fi
 say "Checking everything"
 "${H[@]}" verify "${EV[@]}" >>"$LOG" 2>&1 && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
 "${H[@]}" setup-status "$TENANT" --publish >>"$LOG" 2>&1 || true
+
+remove_token
 
 say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+D to leave; to talk again later run:  bash $DEST/scripts/install-hive.sh chat"
 start_chat
