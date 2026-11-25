@@ -19,7 +19,10 @@ nightly updates have somewhere to be tested first.
 
 Promotion means applying the same declaration to the live tenant, with approval. **State is never copied** in either direction.
 
-## First apply (a host change: needs the operator's go-ahead)
+## First apply (done 2026-11-25: applied, provider key added by the operator, verify PASS, concierge conversation tried)
+
+Kept for re-running and as the pattern for any new tenant.
+
 
 1. **Claude:** `scripts/hive dryrun` (must show failures 0), then on your yes `yes apply | scripts/hive apply`. It creates the account, its
    rootless Docker, the inference stack (the first start pulls images; a stalled pull can exceed the unit's timeout, in which case re-run the

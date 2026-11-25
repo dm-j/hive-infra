@@ -183,4 +183,6 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   8 GB is tight) as a second test server after the Debian one works; a Mac Mini as an inference box (and optionally a Debian VM with the whole data plane inside it);
   native macOS and Apple Containers are a separate, later, optional project (`docs/operator-todo.md`). Rules learned from the Mac: databases never sit on a bind mount
   from macOS into a container; the fork's session databases already use `journal_mode=DELETE` with one writer per file.
-
+| 2026-11-25 | **Sources default to HTTPS when the repositories are public; SSH deploy keys remain for private ones.** The PrefixRouter code role and verify now follow the same rule as the other sources (`hive_prefixrouter_repo` is in group_vars). A private test uses a fine-grained read-only GitHub token typed at a hidden prompt, held in two root-only files, removed when the install finishes | A newcomer cannot be asked to add deploy keys; a token never appears on a command line or in the log |
+| 2026-11-25 | **The fork's suites run only through `scripts/fork-test`** (pinned pnpm and bun, umask 022, 60 s timeout). A hand run with the corepack shim empties `node_modules/.bin` and gives about 25 spurious failures | Found again 2026-11-25; the recipe was already in the release process but not followed |
+| 2026-11-25 | **Upstream syncs stay with the host-side maintainer (the `hive-sync-upstream` skill), never the tenant concierge** | The concierge has no host access by design; a sync needs tests, conflict judgement and an approval |

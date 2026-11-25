@@ -1,6 +1,6 @@
 # Putting this on a blank test server
 
-Status (2026-11-24): **prepared on branch `test-server-prep`; never run on a blank machine.** What is untested is marked **(untested)**. Read this
+Status (2026-11-25): **on `main`; never run on a blank machine.** The guided version for a newcomer is `docs/blank-to-agent.md` with `scripts/install-hive.sh`; this page is the manual, supervised version. What is untested is marked **(untested)**. Read this
 once from top to bottom before you start: the order matters, and some steps are yours alone.
 
 The aim: a Debian 13 machine that ends up with one tenant, the **concierge**, reachable by `ssh` or `chat` in a terminal. It builds exactly the

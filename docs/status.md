@@ -1,4 +1,4 @@
-# Where we are (2026-11-24)
+# Where we are (2026-11-25)
 
 The question this answers: if you took this Ansible setup and ran it on a blank computer, how much of a useful agent would you get?
 
@@ -38,15 +38,15 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 
 | Part | State | Notes |
 |---|---|---|
-| Fork `hive-v0.1.10` with the Pi provider, projected sessions, briefing module | Live | Pinned by tag and commit, built by Ansible. Tags are local; not pushed. |
+| Fork `hive-v0.1.11` with the Pi provider, projected sessions, briefing module | Live | Pinned by tag and commit, built by Ansible. Tags are pushed to GitHub (private). |
 | Tasks and reminders run in the conversation they were made in | Live (v0.1.8) | |
 | Home time zone declared and asserted, `ncl timezone`, zone line in prompts | Live (v0.1.10) | |
 | Time-zone work for travelling: task anchors, quiet hours, console field, calendar-driven prompt | Designed | `docs/time-zones.md`. Needs your calendar source decision. |
 | Chat channels (Telegram first) | Not started | The release also builds the channel declaration, `.env.template` and `hive channel-secret` (a OneCLI wrapper). Biggest single gap for usefulness. |
 | Declared agents (additive reconcile on every apply, asserted by verify) | Live (2026-11-24) | `hive-agents-reconcile.mjs`; keyed by folder; undeclared groups reported, never deleted. |
 | SSH entry (per-key restricted keys in a root-owned file; `hive-chat` for a terminal chat) | Live (2026-11-24) | `files` key live on `nanotest`; no `chat` key declared yet. Operator login moves to Tailscale SSH (not yet enabled). |
-| Concierge (`hive/concierge` template, requests, `scripts/hive requests`, `setup-status`, `hive-concierge` skill) | Built, not applied | Not declared on `nanotest`. Needs an agent and a CLI wiring of its own (a fresh tenant, or the staging tenant). |
-| Staging tenant `nanostage` (own account, inference stack, NanoClaw; concierge; no vault) | Declared, dry-run clean, not applied | `docs/staging.md`. Needs your go-ahead, then its own provider key through the dashboard. |
+| Concierge (`hive/concierge` template, requests, `scripts/hive requests`, `setup-status`, `hive-concierge` skill) | Live on `nanostage` (2026-11-25) | Answers through the CLI chat on the real model (cheap model via PrefixRouter and the owner's Ollama key); asks for details before it files a request. Not declared on `nanotest`. |
+| Staging tenant `nanostage` (own account, inference stack, NanoClaw; concierge; no vault) | Live (2026-11-25) | Applied, verified, provider key added by the operator; first real conversation done. `docs/staging.md`. |
 | Shims: `_host` convention, server-then-name order, checker, adherence test, `request-capability` and `hive-add-shim` skills | Released in the fork (hive-v0.1.11, applied 2026-11-25) and in hive-infra | Not provisioned anywhere: no pool, ceiling or grants on any host; grants not yet declared in the reconcile. |
 | Nightly updates with rollback; reports and escalation channel | Designed (2026-11-24) | `decisions.md`; build order: concierge, staging, nightly runner. |
 | Inbound credential-verifying and stripping proxy (for webhooks) | Roadmap, not designed | `operator-todo.md`. Until then channels use outbound-only transports. |
@@ -84,10 +84,11 @@ This is where most of the recent work went. The vault is a Syncthing-synced Obsi
 
 | Part | State | Notes |
 |---|---|---|
-| `scripts/hive verify` (107 tasks) | Live | Last result `VERIFY: PASS` (2026-11-24). Asserts pins, containers, isolation, config, prompts in the build. |
+| `scripts/hive verify` | Live | Last result `VERIFY: PASS` (2026-11-25, after hive-v0.1.11). Asserts pins, containers, isolation, config, prompts in the build. |
 | Pinned builds (tag and commit, both checked) | Live | |
 | Release process and three skills (release, add-channel, sync-upstream) | Live | Release log is append-only. |
-| Everything is pushed to GitHub remotes | **No** | `hive-infra` and the vault tools have remotes but this session's commits and the newest tags are local. The nanoclaw and console repos are referenced by local paths (`/home/david/...`). **A blank computer needs those repos copied or pushed first.** |
+| Everything is pushed to GitHub remotes | Yes (2026-11-25) | `hive-infra`, vault tools (v0.6.7), fork (`hive` and all `hive-v*` tags), console. All private. Sources on the live host still use local paths; a blank machine fetches them over HTTPS once the repos are public (`docs/blank-to-agent.md`). |
+| Blank machine to conversing agent (`docs/blank-to-agent.md`, `scripts/install-hive.sh`, skill `hive-install`) | Written, not run on a blank machine | Installer flow tested with stand-ins only. Needs the three repos public or a read-only token. Unattended OS install and API-driven provider key are designed, not built (`operator-todo.md`). |
 | Debug capture of inference traffic | On by your decision | Re-check at the end of each task. |
 
 ## 6. What a blank-computer deployment needs from you
