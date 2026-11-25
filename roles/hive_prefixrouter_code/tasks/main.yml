@@ -8,6 +8,10 @@
     fail_msg: "{{ hive_prefixrouter_code_user }} must be in hive_host_users."
     quiet: true
 
+- name: Is the source fetched over SSH (a deploy key) or over HTTPS (a public repository)?
+  ansible.builtin.set_fact:
+    hive_prefixrouter_over_ssh: "{{ hive_prefixrouter_repo is match('^(git@|ssh://)') }}"
+
 - name: Fix the paths that depend on the account
   ansible.builtin.set_fact:
     hive_prefixrouter_key: "{{ hive_prefixrouter_code_account.home }}/.ssh/prefixrouter_deploy"
@@ -33,7 +37,7 @@
     argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "hive-prefixrouter-deploy@{{ inventory_hostname }}", -f, "{{ hive_prefixrouter_key }}"]
     creates: "{{ hive_prefixrouter_key }}"
   become_user: "{{ hive_prefixrouter_code_user }}"
-  when: not ansible_check_mode or hive_prefixrouter_ssh_stat.stat.exists
+  when: hive_prefixrouter_over_ssh and (not ansible_check_mode or hive_prefixrouter_ssh_stat.stat.exists)
 
 - name: GitHub's published SSH host keys (so the first connection is not trusted blindly)
   ansible.builtin.copy:
@@ -42,7 +46,7 @@
     owner: "{{ hive_prefixrouter_code_user }}"
     group: "{{ hive_prefixrouter_code_user }}"
     mode: "0644"
-  when: not ansible_check_mode or hive_prefixrouter_ssh_stat.stat.exists
+  when: hive_prefixrouter_over_ssh and (not ansible_check_mode or hive_prefixrouter_ssh_stat.stat.exists)
 
 - name: Can the deploy key read the repository?
   vars:
@@ -71,7 +75,14 @@
       PENDING: the deploy key cannot read {{ hive_prefixrouter_repo }} yet. Add this PUBLIC key as a
       READ-ONLY deploy key on that repository (leave "Allow write access" unchecked):
       {{ (hive_prefixrouter_pub.content | default('') | b64decode) | trim }}
-  when: hive_prefixrouter_access.rc != 0
+  when: hive_prefixrouter_access.rc != 0 and hive_prefixrouter_over_ssh
+
+- name: The public repository cannot be read over HTTPS
+  ansible.builtin.fail:
+    msg: >-
+      {{ hive_prefixrouter_repo }} cannot be read (no network, a wrong address, or the repository is not public). Check the machine's internet
+      connection, then run the installer again.
+  when: hive_prefixrouter_access.rc != 0 and not hive_prefixrouter_over_ssh and not ansible_check_mode
 
 - name: Root-owned code directory
   ansible.builtin.file:
@@ -93,8 +104,10 @@
     repo: "{{ hive_prefixrouter_repo }}"
     dest: "{{ hive_prefixrouter_code_dir }}"
     version: "{{ hive_prefixrouter_commit }}"
-    key_file: "{{ hive_prefixrouter_key }}"
-    ssh_opts: "-o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile={{ hive_prefixrouter_known_hosts }} -o StrictHostKeyChecking=yes"
+    key_file: "{{ hive_prefixrouter_key if hive_prefixrouter_over_ssh else omit }}"
+    ssh_opts: >-
+      {{ ('-o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=' ~ hive_prefixrouter_known_hosts ~ ' -o StrictHostKeyChecking=yes')
+         if hive_prefixrouter_over_ssh else omit }}
     force: false
   when: hive_prefixrouter_access.rc == 0 and (not ansible_check_mode or hive_prefixrouter_root_stat.stat.exists)
 

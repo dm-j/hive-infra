@@ -236,7 +236,7 @@
           - "'owner=root' in verify_code.stdout"
           - "'writable_by_others=0' in verify_code.stdout"
           - "'dir=root 755' in verify_code.stdout"
-          - "'key=hive-host 600' in verify_code.stdout"
+          - "hive_prefixrouter_repo is not match('^(git@|ssh://)') or 'key=hive-host 600' in verify_code.stdout"
         fail_msg: "Shared PrefixRouter code deviates: {{ verify_code.stdout }}"
         success_msg: "PrefixRouter {{ hive_prefixrouter_commit[:12] }} ({{ hive_prefixrouter_tag }}) is installed root-owned; deploy key private."
       when: "'head=none' not in verify_code.stdout"

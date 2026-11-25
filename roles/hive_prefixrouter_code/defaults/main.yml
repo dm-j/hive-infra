@@ -4,7 +4,7 @@
 # access to the (private) repository: only the host service user's read-only
 # deploy key does. Branch `hive` of the repository; pin a COMMIT (a tag can move).
 hive_prefixrouter_code_user: hive-host
-hive_prefixrouter_repo: git@github.com:dm-j/PrefixRouter.git
+hive_prefixrouter_repo: "{{ hive_source_base | default('git@github.com:dm-j') }}/PrefixRouter.git"
 
 # The shared host routing file: provider endpoints, their prefix rules and the
 # starter role aliases. Installed root-owned and read-only at this path,

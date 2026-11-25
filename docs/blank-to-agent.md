@@ -1,101 +1,160 @@
 # From a blank computer to an agent that answers you
 
-**Draft, 2026-11-25. Nothing in this guide has been run on a blank machine yet.** The first real run is a supervised one: you and Claude
-together, with Claude reading the log. Whatever goes wrong, send Claude the log file named in this guide and nothing else.
+**Status (2026-11-25): written, not yet run end to end on a blank machine.** The pieces were tested separately (the installer's flow with stand-ins,
+the build steps on the live host). Where this guide turns out to be wrong, the fix is a change to this guide or to `scripts/install-hive.sh`; the
+"If something goes wrong" section says how to report it.
 
-You need: a Windows PC, a USB drive (any size, 4 GB or more), an internet connection, and a spare computer to turn into the server.
-**Everything on the spare computer's disk will be erased.**
+This guide is meant to be followed alone. Nothing here needs anyone else's help if you do the steps in order.
+
+## What you need
+
+| | |
+|---|---|
+| A Windows PC | Windows 10 or 11 (it already has the `ssh` command) |
+| A USB drive | 4 GB or more. **It will be erased.** |
+| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is strongly recommended. |
+| Internet | Both machines on the same home network |
+| A model provider account | This guide uses **Ollama Cloud** (ollama.com). Create an **API key**, and set a **spending limit** if your plan offers one. Have the key ready; do not save it in a file. |
+| A pen and paper | Write down the server's username and password |
+
+Time: about 40 minutes for Part 1, then 30 to 60 minutes of mostly waiting for Part 2 and 3.
 
 ## Two roles
 
 | Role | Who | What they do |
 |---|---|---|
-| **Admin** | The person who looks after the machine | Parts 1 to 3: install the system, run the installer, add the provider key. Keeps the machine updated and backed up. |
-| **Tenant owner** | The person the agent works for | Part 4: talk to the agent and tell it what they want. Needs no technical knowledge. |
+| **Admin** | The person who looks after the machine | Parts 1 to 3. Keeps it updated and backed up. |
+| **Tenant owner** | The person the agent works for | Part 4: talks to the agent. Needs nothing technical. |
 
-For the first tries you are both. They can be different people later: the admin does Parts 1 to 3 once, and the owner never needs to see them.
+For the first tries one person does both. The admin does Parts 1 to 3 once; the owner never has to see them.
 
-## What is automated and what is yours
+## What is automated
 
-One script, `install-hive.sh`, does everything after the operating system is installed: tools, code, build, checks, and it ends by
-starting a chat with the agent. The things only a human can do are: install the operating system (Part 1), and type the one secret, your model
-provider key (Part 3). The script tells you each time it needs you.
+One script, `install-hive.sh`, does everything after the operating system is installed: it installs the tools it needs, downloads the Hive
+code, rehearses, builds, checks, and ends by starting your chat with the agent. A human has to do two things: install the operating system
+(Part 1) and paste the one secret, the provider key (Part 3). The script stops and says so when it needs you.
 
 ---
 
-## Part 1. Admin: put the operating system on the spare computer (about 40 minutes)
+## Part 1. Admin: put the operating system on the spare computer
 
-1. **On your Windows PC**, download two things:
-   * The Debian 13 installer: go to https://www.debian.org/distrib/netinst and choose the **64-bit PC netinst iso**.
-   * **Rufus** (https://rufus.ie), the program that writes the installer to the USB drive.
-2. Plug in the USB drive. **It will be erased.** Open Rufus, choose the USB drive, click **SELECT** and pick the Debian file you downloaded, then **START**. If it asks, choose "Write in ISO Image mode". Wait until it says READY.
-3. Plug the USB drive and a **network cable** into the spare computer (a cable, not wifi, makes this much easier), switch it on, and press its boot-menu key straight away, repeatedly: usually **F12**, sometimes **F2, Esc or Del**. Pick the USB drive.
-4. In the Debian menu choose **Install** (the plain one, not "Graphical install" unless you prefer the mouse). Answer the questions:
+1. **On your Windows PC**, download:
+   * The Debian 13 installer: https://www.debian.org/distrib/netinst , the **64-bit PC netinst iso** (a file of about 700 MB ending `.iso`).
+   * **Rufus**: https://rufus.ie (the "Portable" download needs no installing).
+2. Plug in the USB drive. Open Rufus. Under **Device** choose the USB drive. Click **SELECT** and pick the `.iso` file. Click **START**. If Rufus asks
+   how to write it, choose **ISO Image mode**; if it asks to download extra files (Syslinux), say **Yes**. Click OK on the "everything will be erased"
+   warning. Wait for the bar to say **READY**, then close Rufus and eject the drive.
+3. Plug the USB drive and the network cable into the spare computer and switch it on. Press the boot-menu key **repeatedly** as it starts: usually
+   **F12**, otherwise **F2, F10, Esc or Del** (the start-up screen often names it). Choose the USB drive from the list.
+4. In the Debian menu choose **Install**. Answer as follows. The installer shows each question on its own screen; Enter or "Continue" accepts the
+   highlighted answer.
 
    | Question | Answer |
    |---|---|
    | Language, location, keyboard | Yours |
    | Hostname | `hive` |
    | Domain name | leave empty |
-   | **Root password** | **leave empty** (this is what gives your own user permission to administer the machine) |
-   | Your full name, username, password | Your choice. Write the username and password down. The username is your admin account. |
-   | Time zone | Yours |
-   | Partitioning | **Guided, use entire disk**, then "All files in one partition", then Finish, then **Yes** to write. This erases the disk. |
-   | Package manager mirror | Pick your country and the first mirror; leave the proxy empty |
-   | Participate in the package survey | No |
-   | **Software to install** | **Untick** every desktop environment. **Tick** "SSH server" and "standard system utilities". Nothing else. |
-   | Install GRUB | Yes, on the disk it suggests |
+   | **Root password** | **leave empty** and continue. This is what gives your own user the right to administer the machine. If you set one, the install will not work. |
+   | Full name, username, password | Your choice. **Write the username and password down.** The username is the admin account. |
+   | Clock / time zone | Yours |
+   | Partitioning method | **Guided - use entire disk**, then the disk it lists, then **All files in one partition**, then **Finish partitioning and write changes**, then **Yes**. (This erases that disk.) |
+   | Scan another CD | No |
+   | Package mirror | Your country, then the first mirror; leave the proxy empty |
+   | Package usage survey | No |
+   | **Software selection** | Use the arrow keys and the **space bar** to **untick every desktop environment**. **Tick "SSH server" and "standard system utilities"**. Leave everything else unticked. Then Continue. |
+   | Install GRUB on the disk | Yes, and choose the disk it suggests |
 
-5. When it says the installation is complete, remove the USB drive and let it restart. You should see a plain login prompt. Log in with your username and password. The spare computer is now the server.
+5. When it says the installation is complete, **remove the USB drive** and press Continue. The computer restarts into a plain text login prompt.
+   Log in with your username and password.
+6. Run `hostname -I` and write down the address it prints (for example `192.168.1.50`). This is the server's address on your home network.
 
-## Part 2. Admin: run the installer (about 30 minutes, mostly waiting)
+## Part 2. Admin: run the installer
 
-You can type on the server's own keyboard, or sit at your Windows PC and connect to it. The second is nicer because you can copy and paste:
+You can type on the server's own keyboard, or (nicer, because you can copy and paste) sit at your Windows PC: open **PowerShell** and run
+`ssh YOURUSERNAME@192.168.1.50` (use your username and the address from step 6). Say `yes` to the fingerprint question and give your password.
 
-* **On the server**, run `hostname -I`. It prints its network address, for example `192.168.1.50`.
-* **On your Windows PC**, open **PowerShell** and run `ssh yourusername@192.168.1.50`, then type your password.
-
-Then, in that login, run these two lines (one at a time; the first downloads the installer, the second runs it):
+Then run these three lines, one at a time:
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/dm-j/hive-infra/main/scripts/install-hive.sh
-bash install-hive.sh
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/dm-j/hive-infra.git
+bash hive-infra/scripts/install-hive.sh
 ```
 
-What it does, and what you will see: it checks the machine, installs `git` and `ansible`, downloads the Hive code, shows a **dry run** (a rehearsal that changes nothing), and then asks you to type `build`. The build installs the agent software and takes 10 to 30 minutes. If a download stalls it stops and tells you; **run the same two lines again and it carries on**. The full detail is always in `~/.config/hive-install/install.log`.
+What it does, in order: checks this is Debian 13 with working sudo and internet; installs `ansible`; shows a **rehearsal** (a dry run that
+changes nothing); then asks you to type `build` and builds the machine (10 to 30 minutes: downloads, container images, the agent software).
+Every step prints `ok:` when it works. If it prints `STOPPED:` read that one line; it tells you what to fix.
 
-## Part 3. Admin: give the agent a model (about 10 minutes)
+**If it stops, or you close the window, or the machine restarts: run the last command again.** It resumes where it stopped and never redoes
+finished work. The full detail is always in `~/.config/hive-install/install.log`.
 
-The agent thinks by calling a model provider. This guide uses **Ollama Cloud**.
+## Part 3. Admin: give the agent a model
 
-1. **Before anything else, get a key and set a spending limit.** At ollama.com, create an API key. If your plan has a spending cap, set a small one.
-2. The installer pauses and prints exact instructions. In short, on your Windows PC, in a *second* PowerShell window, run the tunnel line it shows (`ssh -L 10254:127.0.0.1:10254 ...`) and leave it open. Then open **http://127.0.0.1:10254** in your browser.
-3. Create the local account the page asks for. On the **Overview** page, copy the **personal API key**.
-4. Return to the installer window, press Enter, and **paste that key at the hidden prompt** (nothing shows as you paste), then Enter. This connects the agent's inference router to the safe box.
-5. In the web page: **Secrets, Add secret.** Name `ollama-cloud`; host pattern `ollama.com`; header `Authorization`; value `Bearer ` followed by your Ollama key. Save. Then open **Agents, `prefixrouter`** and **grant it that secret**. (If a screen differs from this, tell Claude what the fields are called, never the key.)
-6. Press Enter in the installer window. It runs a full check. The last line should read **VERIFY: PASS**.
+The installer pauses here and prints the same instructions in short form. The agent thinks by calling your model provider, and your key must
+reach it without ever being written in a file.
 
-Your key now lives only in the safe box on the server. It is not in any file you can see, and not in the code.
+1. **On your Windows PC**, open a *second* PowerShell window and run the tunnel line the installer shows, which looks like
+   `ssh -L 10254:127.0.0.1:10254 YOURUSERNAME@192.168.1.50`. Log in and **leave this window open**. It makes a private door from your PC to a web page that is
+   only reachable from the server.
+2. In your browser (on the Windows PC) open **http://127.0.0.1:10254**. Create the account it asks for (any name and password you like; keep them).
+3. On the **Overview** page find the **personal API key** and copy it.
+4. In the installer window press Enter, then **paste the key at the hidden prompt** (nothing appears as you paste), then Enter.
+   You should see `inference connected`.
+5. Back in the browser: go to **Secrets** and click **Add secret**. In "Choose the type of credential", pick **Generic Secret**. Fill in:
+
+   | Field | Value |
+   |---|---|
+   | Name | `ollama-cloud` |
+   | Value | your Ollama API key (just the key) |
+   | Host pattern | `ollama.com` |
+   | Inject as | **Header injection** |
+   | Header name | `Authorization` |
+   | Value format | `Bearer {value}` (type it exactly, with the braces) |
+
+   Save. Then open **Agents**, open the agent named **PrefixRouter**, and make sure it has access to this secret (grant it if the page offers a
+   choice; leave "all secrets" if that is what it shows). A secret the agent cannot see is not used.
+6. Back in the installer window, press Enter. It runs the final check. You want `ok: VERIFY: PASS`.
+
+Your key is now stored only inside the server's safe box. It is in no file you can read and not in the Hive code.
 
 ## Part 4. Tenant owner: talk to your agent
 
-The installer ends by starting the chat. Say hello. The agent is the **concierge**: it helps you set things up (a name, what you want help with, how you want to reach it, such as Telegram or your time zone) by conversation. **It cannot change the machine itself**; it writes down what you ask for, and the admin sees those requests and decides.
+The installer ends by opening the chat. Type a message and press Enter. Say hello: this agent is the **concierge**. It helps you set up by
+conversation (what you want to be called, what you want help with, how you want to reach it later, your time zone). **It cannot change the
+machine**: it writes down what you ask for, and the admin decides.
 
-* To leave: press Ctrl+C. To come back: run `bash install-hive.sh` again, which skips everything already done and starts the chat.
-* To see what the owner has asked for (admin): `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive requests testowner`
-* If the owner is a different person on a different computer, they connect by SSH with a key. That step is not automated yet (the admin adds the owner's public key to the machine's settings). For now, use the server's keyboard or the admin's login.
+* **Leave:** press **Ctrl+D**. **Come back later:** on the server run `bash ~/hive-infra/scripts/install-hive.sh chat`. A reply can take up to a minute the
+  first time.
+* **See what the owner asked for (admin):** `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive requests testowner`
+* **A different person on a different computer** cannot reach the concierge yet (that needs their SSH key added by the admin; not automated). Until
+  then the admin lets them use the server's keyboard, or logs in for them.
 
 ## If something goes wrong
 
-* **The installer stopped with "STOPPED:"**: read the one line, fix it if it is obvious (network cable, typed the wrong password), and run `bash install-hive.sh` again. Otherwise send Claude `~/.config/hive-install/install.log` (it contains no secrets).
-* **"cannot reach github.com"**: the machine has no internet. Check the cable and that the router gives it an address.
-* **Locked out**: you can always log in at the server's own keyboard and screen.
-* **Start over**: reinstall from the USB drive (Part 1). Nothing else holds anything you need.
+| What you see | What to do |
+|---|---|
+| `STOPPED: this needs Debian 13` | You installed another version. Reinstall from the USB (Part 1) and pick the Debian 13 netinst file. |
+| `STOPPED: your user cannot use sudo` | A root password was set in the Debian installer. Log in as `root`, run `usermod -aG sudo YOURUSERNAME`, log out, log in again, run the installer again. |
+| `STOPPED: cannot reach github.com` | No internet on the server. Check the network cable and your router, then run it again. |
+| `STOPPED: the build failed` | Usually a download stalled. Run the installer again. If it fails the same way twice, read the last 30 lines: `tail -30 ~/.config/hive-install/install.log`. |
+| The tunnel window says `Permission denied` or `Connection refused` | Check the username, the address (`hostname -I` on the server), and that the server is on. Check that you opened `http://127.0.0.1:10254`, not the server's address. |
+| The web page does not load | The tunnel window must still be open and logged in. |
+| `VERIFY: FAIL` | Read `tail -60 ~/hive-infra/logs/*-verify.log` for the first line saying `FAILED` or `PENDING`. A `PENDING` line says what is yours to do. Then run the installer again. |
+| The chat answers with an error about a model or `401` or `403` | The provider key is wrong or the secret is not granted to PrefixRouter (Part 3, step 5). Fix it in the web page; no rebuild needed. |
+| The agent does not answer within two minutes | Run `bash ~/hive-infra/scripts/install-hive.sh chat` again and send a short message. If it still fails, see "Reporting a problem". |
+
+**Reporting a problem.** `~/.config/hive-install/install.log` and `~/hive-infra/logs/` contain no secrets (your key is never in them). Open an
+issue at https://github.com/dm-j/hive-infra/issues and attach the last 60 lines of the install log and the name of the step that failed. Or paste them
+into any AI assistant and ask what the first error means. **Start over** any time by reinstalling from the USB drive: nothing else on the machine matters.
 
 ## Afterwards (the admin's habits)
 
-Read `docs/owner-guide.md`: reach the machine through Tailscale and never open ports on the router, turn on backups and keep the backup key off the machine, set spending limits, and run `scripts/hive verify` monthly.
+Read `docs/owner-guide.md`: reach the machine through Tailscale and never open ports on the router; keep a copy of any backup key off the machine;
+set spending limits; and once a month run `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive verify` (the last line
+should say `VERIFY: PASS`) and restart the machine.
 
 ## What is not built yet
 
-Answering the Debian installer automatically from the USB drive (so Part 1 shrinks to "boot from it"); a chat channel such as Telegram at install time; the owner's own key for reaching the concierge from another computer; automatic nightly updates; and a way for the installer to create a second machine's worth of tenants. Each is on the roadmap in `docs/operator-todo.md`.
+Answering the Debian installer questions automatically from the USB drive (so Part 1 shrinks to "boot from it"); setting the model provider key
+without the web page; a chat channel such as Telegram at install time; the owner's own key for reaching the concierge from another computer;
+automatic nightly updates; backups on a test machine.
