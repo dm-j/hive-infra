@@ -1,6 +1,6 @@
 ---
 name: hive-release
-description: Take a change in the Hive NanoClaw fork (~/hive-nanoclaw-dev, branch hive) to a running tenant: tests, tag, pin, dry run, apply, verify, smoke test, log. Use for ANY change that must reach nanotest or another deployment, including after hive-add-channel and hive-sync-upstream. Also for rollback to a previous pin.
+description: Use when any change to the Hive NanoClaw fork must reach nanotest or another deployment, including after a channel or an upstream sync, or when a release must be rolled back.
 ---
 
 # Hive release: fork change to running agent

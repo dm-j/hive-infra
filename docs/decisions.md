@@ -167,7 +167,7 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   agent: "do I need to use this now?" What the thing does matters only as far as it answers that; how it does it never belongs there. So: when to use
   it and when not to, in one or two sentences, starting "Use when". Enforced for shims by `scripts/hive-shim-check.mjs` (shape is an error, mechanism
   words are a warning) and by the adherence test. Applied to the concierge's `request-capability` skill and to `hive-concierge` and `hive-add-shim`; the
-  older `hive-release`, `hive-add-channel` and `hive-sync-upstream` descriptions still describe what they do and should be rewritten the same way.
+  older `hive-release`, `hive-add-channel` and `hive-sync-upstream` descriptions were rewritten the same way (2026-11-24).
   Measured (sample shims, 16 cases x 3 runs): descriptions that also said what the tool does and trigger-only descriptions both gave 15 of 16; the sample
   cannot tell them apart. The one failure, journalling a casual remark unprompted, happened with both (the wording did not stop it): that is a question
   for the agent's instructions, and the owner's call.

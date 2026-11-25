@@ -1,6 +1,6 @@
 ---
 name: hive-sync-upstream
-description: Merge a new upstream NanoClaw release (or main) into the Hive fork's `hive` branch on a scratch branch, resolve conflicts by the footprint file, re-copy channel overlays at a matching SHA, prove everything, then release via hive-release. Use when upstream has moved and the fork should follow, or when a security fix lands upstream.
+description: Use when upstream NanoClaw has moved and the fork should follow, or when a security fix has landed upstream.
 ---
 
 # Hive: sync the fork with upstream

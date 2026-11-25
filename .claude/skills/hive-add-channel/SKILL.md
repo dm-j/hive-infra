@@ -1,6 +1,6 @@
 ---
 name: hive-add-channel
-description: Add a chat channel adapter (Telegram, Discord, Slack, Signal, ...) to the Hive NanoClaw fork from a recorded upstream `channels` SHA, review it as third-party code, declare it per deployment, and release it. Use whenever a new channel is wanted; never use upstream's add-<channel> skill directly inside a tenant.
+description: Use when a new chat channel (Telegram, Discord, Slack, Signal) is wanted for a deployment. Not for upstream's add-<channel> skills inside a tenant.
 ---
 
 # Hive: add a channel to the fork
