@@ -20,6 +20,9 @@ Do not reinvent these procedures, and do not use upstream's `add-<channel>` / `u
 * No host change (apply, restart, anything outward-facing) without the operator's go-ahead for that change.
 * No secrets in repos, command lines, logs or chat. Tenant secrets: `~/nanoclaw/.env` (0600) written by the operator. Personal agent
   content (personas): `~/hive-private/`, only its path is declared here.
+* Git pushes (operator, 2026-11-24): push freely to any branch that is not a main line (`main` in hive-infra and hive-vault-tools, `hive` in the fork);
+  branch when work would otherwise sit on a main line; merging or pushing a main line needs the operator's go-ahead; remind the operator of
+  unmerged branches. Never force-push.
 * Each release is logged in `docs/release-log.md` (append only).
 * Debug capture of inference traffic (`debug_inference`) is for looking, not for production; check it is off when a task ends.
 

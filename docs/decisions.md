@@ -175,4 +175,8 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   optional existing shim); the concierge skill `request-capability` gathers it in the owner's words and never describes how it would be built;
   the host-side `hive-add-shim` skill takes it through route choice (an in-container MCP server needs no shim), writing to the `_host` convention,
   `hive-shim-check.mjs`, the adherence test, declaration, dry run and your approval. Gap: grants are not yet declared per agent in the reconcile.
+* **Git pushes** (operator, 2026-11-24). Claude may push any branch that is not a main line (`main` in `hive-infra` and `hive-vault-tools`; `hive` in the fork,
+  which moves only by fast-forward at a release), creating feature branches as needed; merging to or pushing a main line needs a go-ahead; no force-push;
+  the operator is reminded of unmerged branches. Release tags go with their release's approval. The GitHub login on the host is a fine-grained token limited
+  to selected repositories: a new repo must be added to it by the operator. `hive-vault-tools` was created private and pushed (all tags; `v0.6.7` is `e7d04ac26a43`).
 
