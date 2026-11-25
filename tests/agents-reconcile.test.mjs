@@ -128,3 +128,16 @@ test('config values are validated', () => {
   assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', config: { cli_scope: 'root', provider: 'x' } }], dir: '.' }, log), 2);
   assert.ok(l.some((x) => x.includes('cli_scope')) && l.some((x) => x.includes('unknown key provider')));
 });
+
+test('template refs are relative paths: nested refs pass, escapes and absolute paths do not', () => {
+  fake(blank());
+  for (const ok of ['concierge', 'hive/concierge', 'sales/sdr', 'a-b/c_d.e']) {
+    const [l, log] = logs();
+    assert.notEqual(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', template: ok }], dir: '.' }, log), 2, `${ok}: ${l.join()}`);
+  }
+  for (const bad of ['../x', 'hive/../x', '/etc/passwd', 'hive//x', '.hidden/x', 'a b', '~/x', 'hive/']) {
+    const [l, log] = logs();
+    assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', template: bad }], dir: '.' }, log), 2, bad);
+    assert.ok(l.some((x) => x.includes('template')), bad);
+  }
+});

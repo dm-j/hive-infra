@@ -39,7 +39,8 @@ export function validateDecl(decl) {
         else if (Array.isArray(rule) ? !rule.includes(v) : !(typeof v === 'string' && rule.test(v))) errors.push(`${at}.config.${k}: not an allowed value`);
       }
     }
-    if (a.template !== undefined && !/^[A-Za-z0-9._-]+$/.test(a.template)) errors.push(`${at}: template is a plain reference`);
+    // A template ref is a path relative to the templates directory (hive/concierge, sales/sdr): plain segments, no `.`/`..`, no absolute path.
+    if (a.template !== undefined && !(typeof a.template === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(a.template))) errors.push(`${at}: template must be a relative reference such as hive/concierge`);
     for (const [j, w] of (a.wirings || []).entries()) {
       const wt = `${at}.wirings[${j}]`;
       if (!w.channel_type || !w.platform_id) errors.push(`${wt}: channel_type and platform_id are required`);
