@@ -29,7 +29,7 @@ const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s))
 if (['groups create', 'messaging-groups create', 'wirings create'].includes(cmd) || a.slice(0, 3).join(' ') === 'groups config update') fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
 if (cmd === 'groups list') out(get('folder') ? s.groups.filter((g) => g.folder === get('folder')) : s.groups);
 else if (a.slice(0, 3).join(' ') === 'groups config get') out({ timezone: (s.tz || {})[get('id')] ?? null, ...((s.cfg || {})[get('id')] || {}) });
-else if (a.slice(0, 3).join(' ') === 'groups config update') { s.cfg = s.cfg || {}; const c = (s.cfg[get('id')] = s.cfg[get('id')] || {}); if (get('cli-scope') !== undefined) c.cli_scope = get('cli-scope'); save(); out({}); }
+else if (a.slice(0, 3).join(' ') === 'groups config update') { s.cfg = s.cfg || {}; const c = (s.cfg[get('id')] = s.cfg[get('id')] || {}); if (get('cli-scope') !== undefined) c.cli_scope = get('cli-scope'); if (get('provider') !== undefined) c.provider = get('provider'); if (get('model') !== undefined) c.model = get('model'); save(); out({}); }
 else if (cmd === 'messaging-groups list') out(s.messagingGroups);
 else if (cmd === 'wirings list') out(s.wirings);
 else if (cmd === 'groups create') { const id = 'ag-' + (s.groups.length + 1); s.groups.push({ id, name: get('name'), folder: get('folder') || get('name').toLowerCase() }); save(); out({}); }
@@ -125,8 +125,8 @@ test('declared config is set at creation, checked afterwards, and drift on an ex
 test('config values are validated', () => {
   const [l, log] = logs();
   fake(blank());
-  assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', config: { cli_scope: 'root', provider: 'x' } }], dir: '.' }, log), 2);
-  assert.ok(l.some((x) => x.includes('cli_scope')) && l.some((x) => x.includes('unknown key provider')));
+  assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', config: { cli_scope: 'root', skills: 'x' } }], dir: '.' }, log), 2);
+  assert.ok(l.some((x) => x.includes('cli_scope')) && l.some((x) => x.includes('unknown key skills')));
 });
 
 test('template refs are relative paths: nested refs pass, escapes and absolute paths do not', () => {
@@ -140,4 +140,17 @@ test('template refs are relative paths: nested refs pass, escapes and absolute p
     assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'x', name: 'X', template: bad }], dir: '.' }, log), 2, bad);
     assert.ok(l.some((x) => x.includes('template')), bad);
   }
+});
+
+test('unset config is filled in on an existing group; a set but different value is only reported', () => {
+  const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], cfg: { 'ag-1': { cli_scope: 'disabled', provider: null, model: 'role/other' } } });
+  const decl = [{ folder: 'concierge', name: 'Concierge', config: { cli_scope: 'disabled', provider: 'pi', model: 'role/conversational-agent' } }];
+  const [l0, log0] = logs();
+  assert.equal(mod.run({ mode: 'check', decl, dir: '.' }, log0), 1);
+  assert.ok(l0.some((x) => x.startsWith('config-unset') && x.includes('provider')) && l0.some((x) => x.startsWith('drift') && x.includes('model is role/other')));
+  const [l, log] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, log), 1, 'the differing model still fails the run');
+  assert.ok(f.calls().some((c) => c.includes('--provider pi')));
+  assert.ok(!f.calls().some((c) => c.includes('--model')), 'a set value is never overwritten');
+  assert.ok(!l.some((x) => x.startsWith('config-unset')), 'the unset one is filled and gone from the final report');
 });

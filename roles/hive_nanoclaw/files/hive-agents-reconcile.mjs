@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 
 const WIRING_FIELDS = ['engage_mode', 'engage_pattern', 'sender_scope', 'ignored_message_policy', 'session_mode', 'threads', 'priority'];
 const MG_FIELDS = ['unknown_sender_policy'];
-const CONFIG_FIELDS = { cli_scope: ['disabled', 'group', 'global'], model: /^[A-Za-z0-9._/-]{1,80}$/ };
+const CONFIG_FIELDS = { cli_scope: ['disabled', 'group', 'global'], model: /^[A-Za-z0-9._/-]{1,80}$/, provider: /^[a-z0-9][a-z0-9_-]{0,31}$/ };
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export function validateDecl(decl) {
@@ -77,8 +77,11 @@ export function diff(decl, state) {
     else if (g.name !== a.name) findings.push({ kind: 'drift', folder: a.folder, what: `name is "${g.name}", declared "${a.name}"` });
     const cfg = g && state.configs?.[g.id];
     if (cfg && a.timezone !== undefined && !same(cfg.timezone, a.timezone)) findings.push({ kind: 'drift', folder: a.folder, what: `timezone is ${cfg.timezone ?? 'unset'}, declared ${a.timezone}` });
+    // A declared value over an UNSET one is filled in by apply (additive); a different value that is already set is only reported.
     if (cfg) for (const [k, v] of Object.entries(a.config || {})) {
-      if (!same(cfg[k], v)) findings.push({ kind: 'drift', folder: a.folder, what: `config ${k} is ${cfg[k] ?? 'unset'}, declared ${v}`, config: k });
+      if (same(cfg[k], v)) continue;
+      if (cfg[k] === null || cfg[k] === undefined) findings.push({ kind: 'config-unset', folder: a.folder, what: `config ${k} is unset, declared ${v}`, config: k });
+      else findings.push({ kind: 'drift', folder: a.folder, what: `config ${k} is ${cfg[k]}, declared ${v}`, config: k });
     }
     for (const w of a.wirings || []) {
       const mg = state.messagingGroups.find((m) => m.channel_type === w.channel_type && m.platform_id === w.platform_id
@@ -129,6 +132,12 @@ function applyOne(ncl, decl, findings, log) {
       ncl(['groups', 'config', 'update', '--id', made.id, flag(k), v]);
       log(`configured ${a.folder}: ${k}=${v}`);
     }
+  }
+  for (const f of by('config-unset')) {
+    const a = decl.find((x) => x.folder === f.folder);
+    const g = ncl(['groups', 'list', '--folder', f.folder])[0];
+    ncl(['groups', 'config', 'update', '--id', g.id, flag(f.config), a.config[f.config]]);
+    log(`configured ${f.folder}: ${f.config}=${a.config[f.config]} (was unset; takes effect when the group restarts)`);
   }
   for (const f of by('missing-messaging-group')) {
     const w = decl.find((x) => x.folder === f.folder).wirings.find((x) => x.channel_type === f.channel_type && x.platform_id === f.platform_id);

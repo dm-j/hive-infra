@@ -46,6 +46,8 @@ hive_deployments:
         template: hive/concierge
         config:
           cli_scope: disabled
+          provider: pi
+          model: role/conversational-agent
         wirings:
           - channel_type: cli
             platform_id: local

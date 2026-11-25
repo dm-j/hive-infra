@@ -86,6 +86,10 @@ hive_deployments:
     agents:
       - folder: lumen
         name: Lumen
+        # What the live group already carries (set by hand originally); declared so a rebuild gets it and verify asserts it.
+        config:
+          provider: pi
+          model: role/conversational-agent
         wirings:
           - channel_type: cli
             platform_id: local
@@ -176,6 +180,8 @@ hive_deployments:
         template: hive/concierge
         config:
           cli_scope: disabled
+          provider: pi
+          model: role/conversational-agent
         wirings:
           - channel_type: cli
             platform_id: local
