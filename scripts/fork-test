@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run the fork's full test suites with the settings that make them meaningful on this host
+# (docs/nanoclaw-release-process.md, "Known traps"): pinned pnpm (not the corepack shim),
+# umask 022, a long test timeout, matching bun. Any failure from this script is a real failure.
+# Usage: scripts/fork-test [fork dir, default ~/hive-nanoclaw-dev]
+set -euo pipefail
+FORK="${1:-$HOME/hive-nanoclaw-dev}"
+NODE=/opt/hive/node/current/bin
+TOOLS="${HIVE_TOOLS_DIR:-${CLAUDE_JOB_DIR:-/var/tmp/$USER}/tmp/fork-test-tools}"
+mkdir -p "$TOOLS"
+PNPM_V=$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' "$FORK/package.json")
+BUN_V=$(sed -n 's/^ARG BUN_VERSION=//p' "$FORK/container/Dockerfile")
+export PATH="$NODE:$PATH"
+[ -x "$TOOLS/pnpm/node_modules/.bin/pnpm" ] || (mkdir -p "$TOOLS/pnpm" && cd "$TOOLS/pnpm" && npm init -y >/dev/null && npm i --silent "pnpm@$PNPM_V")
+[ -x "$TOOLS/bun/node_modules/.bin/bun" ] || (mkdir -p "$TOOLS/bun" && cd "$TOOLS/bun" && npm init -y >/dev/null && npm i --silent "bun@$BUN_V")
+export PATH="$TOOLS/pnpm/node_modules/.bin:$TOOLS/bun/node_modules/.bin:$PATH"
+cd "$FORK"
+echo "pnpm $(pnpm --version), bun $(bun --version), node $(node --version)"
+CI=true pnpm install --frozen-lockfile >/dev/null
+echo "== host tests"
+(umask 022; nice -n 10 node node_modules/vitest/vitest.mjs run --testTimeout=60000) 2>&1 | grep -E "Test Files|^ +Tests |^ FAIL" || true
+echo "== typecheck"
+node node_modules/typescript/bin/tsc --noEmit
+node node_modules/typescript/bin/tsc -p container/agent-runner/tsconfig.json --noEmit
+echo "== container tests"
+(cd container/agent-runner && bun test --isolate 2>&1 | tail -5)
