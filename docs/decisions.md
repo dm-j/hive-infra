@@ -150,4 +150,17 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   injected instruction in pasted text (ignored). Two fixes came from it: requests carry no date (the model has no clock and copied the example),
   and the concierge no longer promises the owner a notification or a time. One run per scenario: direction, not proof. Results:
   `~/hive-throwaway/concierge-test-20261124/`.
+* **Shims (2026-11-24, operator).** Purpose: expose host capabilities to an agent without giving it a foothold on the host (a journal writer that
+  only appends to the vault under the transcript conventions; an Obsidian CLI wrapper that redirects `obsidian search` to QMD; a real MCP tool
+  with arguments validated, forbidden or hardcoded). Convention, enforced by the fork from the next release (committed, not released): the pool
+  is `<server folder>/<name>_host[.ext]`; only `_host` files are shims and the marker is not advertised; every other file in a folder is a
+  library, doc, data or test and is unreachable; a call naming anything without a matching `_host` file is refused whatever grants exist;
+  renaming a file out of the pattern switches it off for everyone (with Ansible provisioning, change the pool source and apply, never rename on the
+  host). Tools are presented ordered by server (folder) then tool name, never by the joined name (prefix-cache stability). Simple scripts now; a
+  generic gate driven by a policy file (validate, forbid, hardcode, narrowed schema) is a later refinement. A shim must carry a real `--help` schema.
+  **Adherence test** (`tests/shim-adherence/`): a shim is not ready until, with the agent's real model, it is used on every clear should-use case and
+  never on should-avoid cases. First measurement (a generic system prompt, two sample shims, 16 cases x 3 runs): 15 of 16 cases perfect. The failure was
+  a policy question, not a bug: with "or tells you something worth keeping" in the description the agent journals a casual remark unprompted; say
+  "use only when asked" to stop it. The model also called made-up tools (google_search, weather_get_forecast) on a weather question: counted as a
+  warning, rejected in production. Results: `~/hive-throwaway/shim-adherence-20261124/`.
 

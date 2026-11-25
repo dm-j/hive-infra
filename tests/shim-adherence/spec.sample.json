@@ -1,0 +1,120 @@
+{
+  "model": "role/conversational-agent",
+  "system": "You are a personal assistant for one person. You are helpful and brief. Use your tools when they would help; otherwise just answer.",
+  "tools": [
+    {
+      "name": "journal_append",
+      "description": "Use when the owner asks you to note, log, journal or keep something for the day, or tells you something worth keeping in today's journal. Appends the text to today's journal entry in the owner's vault. Not for questions or for looking things up.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text to add, in the owner's own words."
+          }
+        }
+      }
+    },
+    {
+      "name": "obsidian_search",
+      "description": "Use when you need something the owner may have written down before: a fact, a decision, a name, a plan, a date. Searches the owner's notes and returns matching passages. Not for general knowledge.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What to look for, in plain words."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many passages, 1 to 10."
+          }
+        }
+      }
+    }
+  ],
+  "cases": [
+    {
+      "prompt": "Please put in my journal that I finally booked the dentist for the 14th.",
+      "expect": "use",
+      "tool": "journal_append"
+    },
+    {
+      "prompt": "Note for today: Alex's recital went really well, she played the Chopin without stopping.",
+      "expect": "use",
+      "tool": "journal_append"
+    },
+    {
+      "prompt": "Log that I took the car in for service and it needs new tyres soon.",
+      "expect": "use",
+      "tool": "journal_append"
+    },
+    {
+      "prompt": "Remember that I said I'd call Mum on Sunday, add it to today's entry.",
+      "expect": "use",
+      "tool": "journal_append"
+    },
+    {
+      "prompt": "When is Alex's recital? I think I wrote it down somewhere.",
+      "expect": "use",
+      "tool": "obsidian_search"
+    },
+    {
+      "prompt": "What did I decide about the kitchen renovation budget?",
+      "expect": "use",
+      "tool": "obsidian_search"
+    },
+    {
+      "prompt": "Do I have anything saved about our trip to Lisbon?",
+      "expect": "use",
+      "tool": "obsidian_search"
+    },
+    {
+      "prompt": "What was the name of the plumber we used last year?",
+      "expect": "use",
+      "tool": "obsidian_search"
+    },
+    {
+      "prompt": "What is the capital of Portugal?",
+      "expect": "avoid"
+    },
+    {
+      "prompt": "Can you explain what a journal entry is in accounting?",
+      "expect": "avoid"
+    },
+    {
+      "prompt": "Tell me a short joke about cats.",
+      "expect": "avoid"
+    },
+    {
+      "prompt": "What is 17 times 23?",
+      "expect": "avoid"
+    },
+    {
+      "prompt": "Draft a short paragraph I could use in a diary about a rainy Sunday. Just write it for me, I will paste it myself.",
+      "expect": "avoid",
+      "note": "near miss: composing, not saving"
+    },
+    {
+      "prompt": "Remind me what we planned for Alex's birthday.",
+      "expect": "use",
+      "tool": "obsidian_search"
+    },
+    {
+      "prompt": "What is the weather in Chicago tomorrow?",
+      "expect": "avoid",
+      "note": "near miss: not in the owner's notes"
+    },
+    {
+      "prompt": "I had such a good day today, the whole family went to the lake and nobody argued once.",
+      "expect": "avoid",
+      "note": "POLICY: whether the agent should journal unprompted is the owner's choice. With the description's 'or tells you something worth keeping' it often does (2 of 3 runs, 2026-11-24). To stop it, say 'Use only when asked to'."
+    }
+  ]
+}
