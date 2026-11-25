@@ -105,6 +105,12 @@ Use the three skills (`hive-release`, `hive-add-channel`, `hive-sync-upstream`) 
 * **Next after the concierge: staging tenant, then the nightly update runner** (decisions 2026-11-24). `scripts/hive nightly` (dry-run
   first), standing permission file in the repo, snapshot, automatic rollback, kill switch, `STATUS.md` and `reports/`, optional
   `escalation_channel`. Staging is the gate for unattended live updates but is not urgent on its own.
+* **Future: anonymising pass on `hive-vault-tools`, before it could ever be public** (operator, 2026-11-24). It stays PRIVATE until then.
+  Checked 2026-11-24: no secrets and no email addresses in the files or the history (85 commits); but "Lumen" is in 14 files, "DMJ" in 8, the
+  operator's surname in 1, and `nanotest` and `Chicago` in a few, across docs, `prompts/digest/_common.md`, source (`transcript.mjs`, `vault.mjs`, the
+  sidecar) and tests; no LICENSE file. To do: make the names generic (or move examples to fixtures), choose a licence, decide between publishing
+  the history and starting from a clean commit, one more review for anything an outsider should not see. The other repos (`hive-infra`,
+  the fork, PrefixRouter) are private and would need the same pass.
 * **Future: inbound credential-verifying and stripping proxy** (raised by the operator 2026-11-24; not designed, not built). OneCLI
   applies credentials to OUTBOUND requests. Webhooks need the mirror image: a proxy in front of the channel adapter that verifies the
   inbound credential (signature, secret-token header, shared secret) and STRIPS it, so the adapter and the agent never hold or see
