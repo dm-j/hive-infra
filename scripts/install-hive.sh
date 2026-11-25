@@ -27,7 +27,19 @@ die()  { printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run thi
 ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
 run()  { local what=$1; shift; printf '   ... %s\n' "$what"; if "$@" >>"$LOG" 2>&1; then ok "$what"; else die "$what failed"; fi; }
 
-[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; exit 0; }
+[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh chat    # only talk to the agent (after a finished install)"; exit 0; }
+MODE=${1:-install}
+done_marker() { [[ -f $CFG/done-$1 ]]; }
+mark_done()   { : >"$CFG/done-$1"; }
+
+start_chat() {
+  cd /
+  if [[ -x /opt/hive/bin/hive-chat ]]; then
+    exec sudo -u "$TENANT" -H /opt/hive/bin/hive-chat
+  fi
+  exec sudo -u "$TENANT" -H bash -c 'cd ~/nanoclaw && PATH=/opt/hive/node/current/bin:$PATH corepack pnpm run chat "hello"'
+}
+[[ $MODE == chat ]] && start_chat
 
 say "Checking this machine"
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
@@ -57,23 +69,30 @@ cat >"$CFG/extra-vars.yml" <<YAML
 # Written by install-hive.sh. Your account is the admin; sources come from the public repositories over HTTPS (no keys needed).
 hive_operator_users: ["$USER"]
 hive_source_base: "$SRC_BASE"
+hive_home_timezone: "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
 YAML
 ok "$CFG/extra-vars.yml"
 export HIVE_INVENTORY=inventories/test-server/hosts.yml
 H=(scripts/hive)
 EV=(-e "@$CFG/extra-vars.yml")
 
-say "Dry run: showing what would change (nothing is changed yet)"
-"${H[@]}" dryrun "${EV[@]}" >>"$LOG" 2>&1 || die "the dry run failed"
-tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
-ok "dry run clean"
+if done_marker build; then
+  say "Build"; ok "already built (delete $CFG/done-build to build again)"
+else
+  say "Dry run: showing what would change (nothing is changed yet)"
+  "${H[@]}" dryrun "${EV[@]}" >>"$LOG" 2>&1 || die "the dry run failed"
+  tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
+  ok "dry run clean"
+  say "Building the machine (10 to 30 minutes the first time: it downloads and builds)"
+  echo "   This installs system packages, a private Docker for the agent, and the agent software."
+  [[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
+  HIVE_YES=1 "${H[@]}" apply "${EV[@]}" >>"$LOG" 2>&1 || die "the build failed (a download may have stalled: running this script again is safe)"
+  mark_done build; ok "machine built"
+fi
 
-say "Building the machine (10 to 30 minutes the first time: it downloads and builds)"
-echo "   This installs system packages, a private Docker for the agent, and the agent software."
-[[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
-HIVE_YES=1 "${H[@]}" apply "${EV[@]}" >>"$LOG" 2>&1 || die "the build failed (a download may have stalled: running this script again is safe)"
-ok "machine built"
-
+if done_marker key; then
+  say "Provider key"; ok "already connected (delete $CFG/done-key to do it again)"
+else
 say "The one secret: your model provider key"
 IP=$(hostname -I | awk '{print $1}')
 cat <<MSG
@@ -85,18 +104,19 @@ cat <<MSG
    2. In your browser open:   http://127.0.0.1:10254
       Create the local account when it asks. On the Overview page copy the 'personal API key'.
    3. Back in this window you will paste that key at a hidden prompt (nothing shows as you paste), then press Enter.
-   4. In the web page, add your Ollama key as a secret (see docs/blank-to-agent.md, Part 3).
+   4. In the web page, add your Ollama key as a secret: exactly the steps in docs/blank-to-agent.md, Part 3 (in ~/hive-infra).
    Set a spending limit with your provider first.
 MSG
 ask "   Press Enter when the web page is open and you have copied the personal API key:" >/dev/null
 "${H[@]}" prefixrouter-proxy "$TENANT" || die "could not register the inference agent"
 ok "inference connected"
 ask "   Press Enter when the provider key is added in the web page:" >/dev/null
+mark_done key
+fi
 
 say "Checking everything"
 "${H[@]}" verify "${EV[@]}" >>"$LOG" 2>&1 && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
 "${H[@]}" setup-status "$TENANT" --publish >>"$LOG" 2>&1 || true
 
-say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+C to leave; run this script again any time to chat again."
-cd /
-exec sudo -u "$TENANT" env XDG_RUNTIME_DIR=/run/user/1001 bash -c 'cd ~/nanoclaw && PATH=/opt/hive/node/current/bin:$PATH corepack pnpm run chat "hello"'
+say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+D to leave; to talk again later run:  bash $DEST/scripts/install-hive.sh chat"
+start_chat
