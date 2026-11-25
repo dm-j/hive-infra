@@ -10,11 +10,12 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const NAME = /^\d{8}-[a-z0-9][a-z0-9-]{0,60}\.json$/;
 const ZONE = /^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-const KINDS = ['agent', 'channel', 'timezone', 'other'];
+const KINDS = ['agent', 'channel', 'timezone', 'capability', 'other'];
+const SHIM_ID = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
 // Shapes that look like credentials: long unbroken tokens, well-known prefixes, bot tokens, key blocks.
 const SECRETISH = [/[A-Za-z0-9_-]{32,}/, /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\b\d{8,10}:[A-Za-z0-9_-]{30,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abprs]-[A-Za-z0-9-]{10,}/];
-const LIMIT = { summary: 300, about: 2000, notes: 500, text: 2000, name: 80 };
+const LIMIT = { summary: 300, about: 2000, notes: 500, text: 2000, name: 80, goal: 1000, limits: 1000, example: 300 };
 
 function texts(value, path, out) {
   if (typeof value === 'string') out.push([path, value]);
@@ -61,6 +62,11 @@ export function validateRequest(fileName, raw) {
     only(['channel', 'who_may_talk', 'notes']);
     if (typeof d.channel !== 'string' || !SLUG.test(d.channel)) errors.push('details.channel must be a lowercase name');
     names('who_may_talk', true); str('notes', LIMIT.notes, false);
+  } else if (r.kind === 'capability') {
+    only(['agent', 'goal', 'limits', 'example', 'existing']);
+    if (typeof d.agent !== 'string' || !SLUG.test(d.agent)) errors.push('details.agent must be a lowercase slug');
+    str('goal', LIMIT.goal); str('limits', LIMIT.limits, false); str('example', LIMIT.example, false);
+    if (d.existing !== undefined && (typeof d.existing !== 'string' || !SHIM_ID.test(d.existing))) errors.push('details.existing must be a shim id such as journal/append');
   } else if (r.kind === 'timezone') {
     only(['timezone']); zone('timezone');
   } else if (r.kind === 'other') {

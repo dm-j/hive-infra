@@ -1,6 +1,6 @@
 ---
 name: hive-concierge
-description: Host-side concierge for a Hive deployment: show the setup checklist, review the tenant concierge's requests, draft the matching host_vars change and walk the operator through the exact steps only they can do. Use when asked about setup status, "what's next" for a tenant, or a request from a tenant's concierge. Never applies anything by itself.
+description: Use when asked about a deployment's setup status or what to do next, or when a tenant's concierge has sent a request.
 ---
 
 # Hive: host-side concierge

@@ -163,4 +163,16 @@ Full record, with open items, in `docs/portable-agents.md`. In short:
   a policy question, not a bug: with "or tells you something worth keeping" in the description the agent journals a casual remark unprompted; say
   "use only when asked" to stop it. The model also called made-up tools (google_search, weather_get_forecast) on a weather question: counted as a
   warning, rejected in production. Results: `~/hive-throwaway/shim-adherence-20261124/`.
+* **Description rule for tools, skills and subagents** (operator, 2026-11-24, from experience). A `description` exists to answer one question for the
+  agent: "do I need to use this now?" What the thing does matters only as far as it answers that; how it does it never belongs there. So: when to use
+  it and when not to, in one or two sentences, starting "Use when". Enforced for shims by `scripts/hive-shim-check.mjs` (shape is an error, mechanism
+  words are a warning) and by the adherence test. Applied to the concierge's `request-capability` skill and to `hive-concierge` and `hive-add-shim`; the
+  older `hive-release`, `hive-add-channel` and `hive-sync-upstream` descriptions still describe what they do and should be rewritten the same way.
+  Measured (sample shims, 16 cases x 3 runs): descriptions that also said what the tool does and trigger-only descriptions both gave 15 of 16; the sample
+  cannot tell them apart. The one failure, journalling a casual remark unprompted, happened with both (the wording did not stop it): that is a question
+  for the agent's instructions, and the owner's call.
+* **Capability requests and the shim skills** (2026-11-24). The concierge's request format has a `capability` kind (agent, goal, limits, example,
+  optional existing shim); the concierge skill `request-capability` gathers it in the owner's words and never describes how it would be built;
+  the host-side `hive-add-shim` skill takes it through route choice (an in-container MCP server needs no shim), writing to the `_host` convention,
+  `hive-shim-check.mjs`, the adherence test, declaration, dry run and your approval. Gap: grants are not yet declared per agent in the reconcile.
 

@@ -42,3 +42,12 @@ test('not JSON, and not an object', () => {
   assert.ok(validateRequest('20261124-x.json', '{nope').errors.includes('not valid JSON'));
   assert.ok(validateRequest('20261124-x.json', '[]').errors.some((e) => e.includes('object')));
 });
+
+test('capability requests', () => {
+  const ok = { ...base, kind: 'capability', summary: 'Let Juniper add notes to my daily journal.', details: { agent: 'juniper', goal: 'When I say "note this", keep it in today\'s journal.', limits: 'Never anywhere else, never overwrite.', example: 'Note for today: Alex\'s recital went well.' } };
+  assert.deepEqual(check(ok).errors, []);
+  assert.deepEqual(check({ ...ok, details: { ...ok.details, existing: 'journal/append' } }).errors, []);
+  assert.ok(check({ ...ok, details: { ...ok.details, existing: 'Journal Append' } }).errors.some((e) => e.includes('shim id')));
+  assert.ok(check({ ...ok, details: { agent: 'juniper' } }).errors.some((e) => e.includes('goal')));
+  assert.ok(check({ ...ok, details: { ...ok.details, agent: 'Juniper!' } }).errors.some((e) => e.includes('agent')));
+});

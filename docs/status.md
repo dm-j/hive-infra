@@ -47,6 +47,7 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 | SSH entry (per-key restricted keys in a root-owned file; `hive-chat` for a terminal chat) | Live (2026-11-24) | `files` key live on `nanotest`; no `chat` key declared yet. Operator login moves to Tailscale SSH (not yet enabled). |
 | Concierge (`hive/concierge` template, requests, `scripts/hive requests`, `setup-status`, `hive-concierge` skill) | Built, not applied | Not declared on `nanotest`. Needs an agent and a CLI wiring of its own (a fresh tenant, or the staging tenant). |
 | Staging tenant `nanostage` (own account, inference stack, NanoClaw; concierge; no vault) | Declared, dry-run clean, not applied | `docs/staging.md`. Needs your go-ahead, then its own provider key through the dashboard. |
+| Shims: `_host` convention, server-then-name order, checker, adherence test, `request-capability` and `hive-add-shim` skills | Committed in the fork (not released) and in hive-infra | Not provisioned anywhere: no pool, ceiling or grants on any host; grants not yet declared in the reconcile. |
 | Nightly updates with rollback; reports and escalation channel | Designed (2026-11-24) | `decisions.md`; build order: concierge, staging, nightly runner. |
 | Inbound credential-verifying and stripping proxy (for webhooks) | Roadmap, not designed | `operator-todo.md`. Until then channels use outbound-only transports. |
 | Agent groups and wirings | Manual | Created with NanoClaw's `ncl`; I found no Ansible declaration for them. A rebuilt host would need them recreated by hand. |

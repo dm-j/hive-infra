@@ -114,7 +114,7 @@
     {
       "prompt": "I had such a good day today, the whole family went to the lake and nobody argued once.",
       "expect": "avoid",
-      "note": "POLICY: whether the agent should journal unprompted is the owner's choice. With the description's 'or tells you something worth keeping' it often does (2 of 3 runs, 2026-11-24). To stop it, say 'Use only when asked to'."
+      "note": "POLICY: whether the agent should journal unprompted is the owner's choice. Measured 2026-11-24: it journals this remark 2 of 3 runs with 'or tells you something worth keeping' in the description, and 3 of 3 runs with the trigger-only 'asks you to note, log or journal'. The wording did not stop it; if unwanted, say so in the agent's own instructions and re-test."
     }
   ]
 }
