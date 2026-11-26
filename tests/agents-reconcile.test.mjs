@@ -26,8 +26,13 @@ const out = (data) => { console.log(JSON.stringify({ ok: true, data })); };
 const fail = (m) => { console.log(JSON.stringify({ ok: false, error: { code: 'handler-error', message: m } })); };
 const cmd = a.slice(0, 2).join(' ');
 const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s));
-if (['groups create', 'messaging-groups create', 'wirings create', 'shims grant'].includes(cmd) || a.slice(0, 3).join(' ') === 'groups config update') fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
-if (cmd === 'groups list') out(get('folder') ? s.groups.filter((g) => g.folder === get('folder')) : s.groups);
+if (['groups create', 'messaging-groups create', 'wirings create', 'shims grant'].includes(cmd) && !(cmd === 'groups create' && get('id') !== undefined) || a.slice(0, 3).join(' ') === 'groups config update') fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
+if (cmd === 'groups create' && get('id') !== undefined) {
+  const plan = (s.plans || {})[get('template')] || { changes: [{ surface: 'plugin', name: 'plugins/x', action: 'unchanged' }], report: [] };
+  if (a.includes('--yes')) { fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n'); s.plans = s.plans || {}; s.plans[get('template')] = { changes: [{ surface: 'plugin', name: 'plugins/x', action: 'unchanged' }], report: [] }; save(); out({ applied: true }); }
+  else out({ applied: false, ...plan });
+}
+else if (cmd === 'groups list') out(get('folder') ? s.groups.filter((g) => g.folder === get('folder')) : s.groups);
 else if (a.slice(0, 3).join(' ') === 'groups config get') out({ timezone: (s.tz || {})[get('id')] ?? null, ...((s.cfg || {})[get('id')] || {}) });
 else if (a.slice(0, 3).join(' ') === 'groups config update') { s.cfg = s.cfg || {}; const c = (s.cfg[get('id')] = s.cfg[get('id')] || {}); if (get('cli-scope') !== undefined) c.cli_scope = get('cli-scope'); if (get('provider') !== undefined) c.provider = get('provider'); if (get('model') !== undefined) c.model = get('model'); save(); out({}); }
 else if (cmd === 'messaging-groups list') out(s.messagingGroups);
@@ -177,4 +182,26 @@ test('an inactive grant is reported as drift; a bad shim id is an invalid declar
   assert.equal(rc, 1);
   assert.ok(lines.some((l) => /inactive: not in the pool/.test(l)));
   assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'concierge', name: 'C', shims: ['../etc/passwd'] }], dir: '.' }, () => {}), 2);
+});
+
+test('an agent behind its template is restamped on apply, and left alone when it is current', () => {
+  const stale = { changes: [{ surface: 'plugin', name: 'plugins/concierge', action: 'update' }, { surface: 'persona', name: 'instructions.prepend.md', action: 'update' }], report: [] };
+  const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], plans: { 'hive/concierge': stale } });
+  const decl = [{ folder: 'concierge', name: 'Concierge', template: 'hive/concierge' }];
+  const check = []; assert.equal(mod.run({ mode: 'check', decl, dir: '.' }, (l) => check.push(l)), 1);
+  assert.ok(check.some((l) => /template-stale: concierge .*plugins\/concierge/.test(l)));
+  const lines = []; assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, (l) => lines.push(l)), 0);
+  assert.ok(lines.some((l) => /restamped concierge from hive\/concierge/.test(l)));
+  assert.equal(f.calls().filter((c) => c.includes('--yes')).length, 1);
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, () => {}), 0);
+  assert.equal(f.calls().filter((c) => c.includes('--yes')).length, 1, 'a current agent is not restamped again');
+});
+
+test('a restamp that would overwrite local customisations is reported, never applied', () => {
+  const risky = { changes: [{ surface: 'persona', name: 'instructions.prepend.md', action: 'update' }], report: ['CUSTOMIZED instructions.prepend.md'] };
+  const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], plans: { 'hive/concierge': risky } });
+  const lines = []; const rc = mod.run({ mode: 'apply', decl: [{ folder: 'concierge', name: 'Concierge', template: 'hive/concierge' }], dir: '.' }, (l) => lines.push(l));
+  assert.equal(rc, 1);
+  assert.equal(f.calls().filter((c) => c.includes('--yes')).length, 0);
+  assert.ok(lines.some((l) => /overwrite local customisations/.test(l)));
 });

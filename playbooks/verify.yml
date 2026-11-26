@@ -1294,6 +1294,8 @@
         {% for sid in ((item.nanoclaw_shims.ceiling | default([])) if item.nanoclaw_shims is defined else []) | intersect(hive_system_shims) %}
         f=$d/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
         echo "sys={{ sid }} $(stat -c '%U %a' $f 2>/dev/null || echo missing) $(sha256sum $f 2>/dev/null | cut -c1-12)"
+        srcf={{ playbook_dir }}/../roles/hive_nanoclaw/files/system-shims/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "src={{ sid }} $(sha256sum $srcf | cut -c1-12)"
         {% endfor %}
       args:
         executable: /bin/bash
@@ -1328,13 +1330,14 @@
     - name: Each system shim named by a ceiling is in the pool, owned by the account, private and byte-identical to hive-infra's copy
       vars:
         sid: "{{ item.1 }}"
-        want: >-
-          sys={{ sid }} {{ item.0.item.name }} 700
-          {{ (lookup('ansible.builtin.file', playbook_dir ~ '/../roles/hive_nanoclaw/files/system-shims/pool/' ~ sid.split('/')[0] ~ '/'
-              ~ sid.split('/')[1] ~ '_host') | hash('sha256'))[:12] }}
+        lines: "{{ item.0.stdout_lines }}"
+        got: "{{ lines | select('match', '^sys=' ~ sid ~ ' ') | first | default('') }}"
+        src: "{{ lines | select('match', '^src=' ~ sid ~ ' ') | first | default('') }}"
       ansible.builtin.assert:
-        that: want | trim in item.0.stdout_lines
-        fail_msg: "{{ item.0.item.name }}: the system shim {{ sid }} in the pool deviates from hive-infra's copy or is missing: {{ item.0.stdout_lines }}"
+        that:
+          - got != '' and src != ''
+          - got | regex_replace('^sys=' ~ sid ~ ' ', '') == item.0.item.name ~ ' 700 ' ~ (src | regex_replace('^src=' ~ sid ~ ' ', ''))
+        fail_msg: "{{ item.0.item.name }}: the system shim {{ sid }} in the pool deviates from hive-infra's copy or is missing: {{ lines }}"
         quiet: true
       loop: "{{ verify_shims.results | subelements('item.nanoclaw_shims.ceiling', skip_missing=True) }}"
       loop_control:

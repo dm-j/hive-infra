@@ -85,6 +85,12 @@ export function diff(decl, state) {
       if (cfg[k] === null || cfg[k] === undefined) findings.push({ kind: 'config-unset', folder: a.folder, what: `config ${k} is unset, declared ${v}`, config: k });
       else findings.push({ kind: 'drift', folder: a.folder, what: `config ${k} is ${cfg[k]}, declared ${v}`, config: k });
     }
+    const plan = state.plans?.[a.folder];
+    if (plan) {
+      const behind = (plan.changes || []).filter((c) => c.action !== 'unchanged');
+      if (behind.length && (plan.report || []).length) findings.push({ kind: 'drift', folder: a.folder, what: `template ${a.template} has changes but applying them would overwrite local customisations (${plan.report.length} noted): not applied` });
+      else if (behind.length) findings.push({ kind: 'template-stale', folder: a.folder, what: `is behind its template ${a.template} (${behind.map((c) => c.name).join(', ')})`, template: a.template });
+    }
     if (g && Array.isArray(a.shims)) {
       const rows = (state.shims || []).filter((r) => r.agent_group_id === g.id);
       for (const id of a.shims) {
@@ -121,8 +127,14 @@ function readState(ncl, decl) {
     if (!declaredFolders.has(g.folder)) continue;
     configs[g.id] = ncl(['groups', 'config', 'get', '--id', g.id]);
   }
+  // NanoClaw's own dry run is the oracle for "is this agent behind its template?" (it changes nothing without --yes).
+  const plans = {};
+  for (const a of decl) {
+    const g = groups.find((x) => x.folder === a.folder);
+    if (a.template && g) plans[a.folder] = ncl(['groups', 'create', '--template', a.template, '--id', g.id]);
+  }
   const shims = decl.some((a) => Array.isArray(a.shims)) ? ncl(['shims', 'list']) : [];
-  return { groups, configs, shims, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
+  return { groups, configs, shims, plans, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
 }
 
 const flag = (k) => `--${k.replaceAll('_', '-')}`;
@@ -150,6 +162,12 @@ function applyOne(ncl, decl, findings, log) {
     const g = ncl(['groups', 'list', '--folder', f.folder])[0];
     ncl(['groups', 'config', 'update', '--id', g.id, flag(f.config), a.config[f.config]]);
     log(`configured ${f.folder}: ${f.config}=${a.config[f.config]} (was unset; takes effect when the group restarts)`);
+  }
+  // A group behind its (system) template is restamped from it; nothing the template does not own is touched (memory, sessions, wiring).
+  for (const f of by('template-stale')) {
+    const g = ncl(['groups', 'list', '--folder', f.folder])[0];
+    ncl(['groups', 'create', '--template', f.template, '--id', g.id, '--yes']);
+    log(`restamped ${f.folder} from ${f.template} (takes effect when the group restarts)`);
   }
   // Grants are additive: declared and missing are granted; a grant that is not declared is only reported, never revoked.
   for (const f of by('missing-grant')) {
