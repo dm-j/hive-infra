@@ -341,3 +341,14 @@ hive_restic_exclude: ["*.db", "*.db-shm", "*.db-wal", "*.db-journal", "*.sock", 
 hive_system_shims: [backup/now]
 hive_restic_request_root: /var/lib/hive-restic-request
 hive_restic_now_bin: /opt/hive/bin/hive-restic-now
+
+# --- embeddings through PrefixRouter (docs/embeddings-via-router.md) ----------------------------------------------------------
+# A capable embedding server the operator runs (Ollama on the Mac Mini, `inference`), reached over Tailscale through each deployment's own
+# PrefixRouter and OneCLI. DORMANT while empty. When set: the host routing file gets the endpoint and the alias `role/embedding`, and every
+# OneCLI gateway gets a hosts entry (containers cannot resolve tailnet names, but can reach tailnet addresses). A deployment then opts in with
+# `embedding_remote: true` (its search container joins the router network and tries the server first, falling back to the local CPU model).
+#   hive_embed_remote:
+#     url: https://inference.tail1527b2.ts.net      # `tailscale serve --bg --https=443 http://127.0.0.1:11434` on that machine
+#     model: embeddinggemma:300m                    # MUST be the same model as the CPU fallback, or the canary refuses the server
+#     address: 100.92.121.101                       # its tailnet address, pinned in the OneCLI gateway's hosts
+hive_embed_remote: {}

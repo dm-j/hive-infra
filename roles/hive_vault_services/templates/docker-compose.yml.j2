@@ -36,6 +36,11 @@ services:
 {% else %}
       EMBED_LOCAL_MODEL_PATH: /models/{{ hive_embed_model_file }}
 {% endif %}
+{% if hs_embed_remote %}
+      # Try the embedding server first (through this deployment's PrefixRouter), fall back to the CPU backend above when it is away.
+      EMBED_REMOTE_URL: http://prefixrouter:{{ hs_router_port }}/v1
+      EMBED_REMOTE_MODEL: role/embedding
+{% endif %}
     volumes:
       - {{ dep.vault_path }}:/vault:ro
       - {{ hs_dir }}/map:/map:ro
@@ -48,6 +53,9 @@ services:
 {% endif %}
     networks:
       - {{ hive_vault_search_network }}
+{% if hs_embed_remote %}
+      - {{ hive_inference_network_down }}
+{% endif %}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8181/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 15s
@@ -204,7 +212,7 @@ networks:
     driver: bridge
     internal: true
 {% endif %}
-{% if hs_seeker or hs_manager %}
+{% if hs_seeker or hs_manager or hs_embed_remote %}
   {{ hive_inference_network_down }}:
     name: {{ hive_inference_network_down }}
     external: true

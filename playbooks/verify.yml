@@ -497,6 +497,62 @@
       loop_control:
         label: "{{ item.item.name }}"
 
+- name: Verify embeddings through PrefixRouter (dormant unless hive_embed_remote is set)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ve_active: "{{ (hive_embed_remote | default({})) | length > 0 }}"
+    ve_name: "{{ hive_embed_remote.url | default('') | regex_replace('^https?://([^:/]+).*$', '\\1') }}"
+    ve_optin: "{{ hive_deployments | selectattr('embedding_remote', 'defined') | selectattr('embedding_remote') | map(attribute='name') | list }}"
+  tasks:
+    - name: Embeddings via the router dormant
+      ansible.builtin.debug:
+        msg: "Embeddings through PrefixRouter are DORMANT: set hive_embed_remote (and `embedding_remote: true` on a deployment) to switch them on."
+      when: not ve_active
+
+    - name: The routing file, each OneCLI gateway's hosts and each opted-in search container (yes or no per check)
+      ansible.builtin.shell: |
+        py='import json,sys
+        c=json.load(open(sys.argv[1])); e=c["endpoints"].get("embed-remote",{})
+        m=[x["match"] for x in c["rules"]]
+        r=[x for x in c["rules"] if x["match"]=="role/embedding"]
+        print("endpoint="+("yes" if e.get("target")==sys.argv[2] else "no"))
+        print("rule="+("yes" if r and r[0]["endpoint"]=="embed-remote" and r[0]["rewriteModel"]==sys.argv[3] else "no"))
+        print("order="+("yes" if r and m.index("role/embedding")<m.index("*") else "no"))'
+        python3 -c "$py" {{ hive_prefixrouter_host_file }} '{{ hive_embed_remote.url }}' '{{ hive_embed_remote.model }}'
+        dk() { runuser -u "$1" -- env DOCKER_HOST=unix:///run/user/$(id -u "$1")/docker.sock docker "${@:2}"; }
+        {% for stack in hive_inference_stacks %}
+        dk {{ stack.account }} inspect onecli --format '{% raw %}{{json .HostConfig.ExtraHosts}}{% endraw %}' 2>/dev/null \
+          | grep -q '{{ ve_name }}:{{ hive_embed_remote.address }}' && echo "gateway-{{ stack.account }}=yes" || echo "gateway-{{ stack.account }}=no"
+        {% endfor %}
+        {% for acct in ve_optin %}
+        n=$(dk {{ acct }} inspect search --format '{% raw %}{{json .NetworkSettings.Networks}}{% endraw %}' 2>/dev/null | grep -c router_down)
+        e=$(dk {{ acct }} inspect search --format '{% raw %}{{json .Config.Env}}{% endraw %}' 2>/dev/null | grep -c 'EMBED_REMOTE_MODEL=role/embedding')
+        echo "search-{{ acct }}=$([ "$n" -ge 1 ] && [ "$e" -ge 1 ] && echo yes || echo no)"
+        {% endfor %}
+      args:
+        executable: /bin/bash
+      register: vr_embed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: ve_active
+
+    - name: The endpoint, alias and gateway hosts match the declaration; opted-in search containers use the router
+      vars:
+        o: "{{ vr_embed.stdout_lines | default([]) }}"
+        want: >-
+          {{ ['endpoint=yes', 'rule=yes', 'order=yes']
+             + (hive_inference_stacks | map(attribute='account') | map('regex_replace', '^(.*)$', 'gateway-\\1=yes') | list)
+             + (ve_optin | map('regex_replace', '^(.*)$', 'search-\\1=yes') | list) }}
+      ansible.builtin.assert:
+        that: want | difference(o) | length == 0
+        fail_msg: "Embeddings through the router deviate from the declaration (missing: {{ want | difference(o) }}): {{ o }}"
+        success_msg: "Embeddings via the router: endpoint and alias present, gateway hosts pinned, {{ ve_optin | length }} search container(s) opted in."
+      when: ve_active
+
 - name: Verify embedding modes (shared host worker)
   hosts: hive_hosts
   become: true

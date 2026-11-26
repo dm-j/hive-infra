@@ -52,6 +52,11 @@ services:
       # Both processes run in this one container (docker/entrypoint.sh), so this
       # is a loopback call that never leaves it.
       INTERNAL_API_URL: http://localhost:10254
+{% if hive_embed_remote | default({}) | length > 0 %}
+    # The embedding server on the tailnet (docs/embeddings-via-router.md): this container cannot resolve tailnet names, so pin the one name.
+    extra_hosts:
+      - "{{ hive_embed_remote.url | regex_replace('^https?://([^:/]+).*$', '\\1') }}:{{ hive_embed_remote.address }}"
+{% endif %}
     volumes:
       - app-data:/app/data
     env_file:

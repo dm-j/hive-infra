@@ -13,6 +13,9 @@
       - (not (item.manager | default(false))) or (item.manager_paused | default(true)) in [true, false]
       - (not (item.manager | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
       - (not (item.seeker | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
+      - (not (item.embedding_remote | default(false))) or (hive_embed_remote | default({})).url is defined
+      - (not (item.embedding_remote | default(false))) or (item.search | default(false))
+      - (not (item.embedding_remote | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
       - (not (item.transcript | default(false))) or (item.nanoclaw | default(false))
       - (not (item.transcript | default(false))) or (item.transcript_groups | default([]) | length > 0)
       - (not (item.digest | default(false))) or ((item.transcript | default(false)) and (item.manager | default(false)))
@@ -23,7 +26,8 @@
     fail_msg: >-
       {{ item.name }}: the vault services need rootless_docker, vault_path and a valid embedding_mode; `manager: true` also
       needs `vault_manager: true` (one designated writer per vault); manager and seeker need the deployment's inference stack
-      (hive_inference_stacks) because they reach PrefixRouter; `transcript: true` needs `nanoclaw: true` and `transcript_groups` with one
+      (hive_inference_stacks) because they reach PrefixRouter; `embedding_remote: true` needs `search: true`, that stack and
+      `hive_embed_remote` in group_vars; `transcript: true` needs `nanoclaw: true` and `transcript_groups` with one
       distinct writer id per group, named {server}-{deployment user}-{agent} (for example hive-nanotest-lumen); `vault_map` may name only
       the known roles (hive_vault_map_roles) and every folder in it must be under one of the deployment's syncthing_vault_dirs.
     quiet: true

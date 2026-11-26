@@ -16,7 +16,7 @@ hive_prefixrouter_repo: "{{ hive_source_base | default('git@github.com:dm-j') }}
 # operator's own setup and are UNVERIFIED against the direct API
 # (https://ollama.com); check them once a key is in place.
 # (hive_prefixrouter_host_dir and _host_file are set in the inventory, group_vars/all.yml.)
-hive_prefixrouter_host_config:
+hive_prefixrouter_host_config_base:
   endpoints:
     anthropic:
       target: https://api.anthropic.com
@@ -56,3 +56,13 @@ hive_prefixrouter_host_config:
     # image block through the router reaches the model. Used explicitly by the vault manager's image extractor.
     - { match: "role/vision", endpoint: ollama, rewriteModel: "gemma4:31b-cloud", simpleName: Gemma4-Vision }
     - { match: "*", endpoint: anthropic }
+
+# Embeddings for deployments that opt in with `embedding_remote: true` (docs/embeddings-via-router.md): the alias `role/embedding` routes an OpenAI
+# `/v1/embeddings` call to an Ollama-compatible server, typically on the operator's own machine (the Mac Mini, `inference`) behind
+# `tailscale serve --https`. Dormant unless `hive_embed_remote` is set in group_vars. The rule sits BEFORE the catch-all.
+hive_prefixrouter_embed_config: >-
+  {{ {'endpoints': {'embed-remote': {'target': hive_embed_remote.url, 'shapes': ['openai'], 'timeoutMs': 20000}},
+      'rules': [{'match': 'role/embedding', 'endpoint': 'embed-remote', 'rewriteModel': hive_embed_remote.model}]}
+     if (hive_embed_remote | default({})).url is defined else {} }}
+hive_prefixrouter_host_config: >-
+  {{ hive_prefixrouter_host_config_base | combine(hive_prefixrouter_embed_config, recursive=true, list_merge='prepend') }}

@@ -6,6 +6,8 @@
     hs_old_dir: "{{ dep.home }}/{{ hive_vault_services_legacy_dir_name }}"
     hs_unit_dir: "{{ dep.home }}/.config/systemd/user"
     hs_mode: "{{ dep.embedding_mode | default('user') }}"
+    hs_embed_remote: "{{ dep.embedding_remote | default(false) | bool }}"
+    hs_router_port: "{{ (hive_inference_stacks | selectattr('account', 'equalto', dep.name) | list | first | default({})).prefixrouter_port | default(0) }}"
     hs_search: "{{ dep.name in hive_vault_search_tenants }}"
     hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
@@ -262,7 +264,7 @@
     state: absent
   when: hs_manager and not hs_paused
 
-# --- the inference network must exist for the seeker and the manager ----------------------------------------------------------
+# --- the inference network must exist for the seeker, the manager and a remote-embedding search ----------------------------------------------------------
 - name: "{{ dep.name }} | the inference network exists (the deployment's PrefixRouter stack is up)"
   ansible.builtin.command: "docker network inspect {{ hive_inference_network_down }}"
   become_user: "{{ dep.name }}"
@@ -271,14 +273,14 @@
   changed_when: false
   failed_when: false
   check_mode: false
-  when: hs_seeker or hs_manager
+  when: hs_seeker or hs_manager or hs_embed_remote
 
 - name: "{{ dep.name }} | stop here if the inference network is missing (a clear message beats a compose error)"
   ansible.builtin.assert:
     that: hs_net.rc == 0
     fail_msg: "{{ dep.name }}: network {{ hive_inference_network_down }} not found. Apply the inference stack first (--tags prefixrouter)."
     quiet: true
-  when: (hs_seeker or hs_manager) and not ansible_check_mode
+  when: (hs_seeker or hs_manager or hs_embed_remote) and not ansible_check_mode
 
 # --- image, compose, unit ----------------------------------------------------------------------------------------------------
 - name: "{{ dep.name }} | is the image already in this deployment's Docker?"
