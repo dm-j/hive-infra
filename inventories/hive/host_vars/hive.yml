@@ -190,7 +190,7 @@ hive_deployments:
         config:
           cli_scope: disabled
           provider: pi
-          model: role/conversational-agent
+          model: role/medium-worker
         wirings:
           - channel_type: cli
             platform_id: local
