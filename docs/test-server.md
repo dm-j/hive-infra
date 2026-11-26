@@ -3,8 +3,12 @@
 Status (2026-11-25): **on `main`; never run on a blank machine.** The guided version for a newcomer is `docs/blank-to-agent.md` with `scripts/install-hive.sh`; this page is the manual, supervised version. What is untested is marked **(untested)**. Read this
 once from top to bottom before you start: the order matters, and some steps are yours alone.
 
+(2026-11-26) The test inventory now also declares daily restic backups with the concierge's on-demand `backup_now` tool, so a test machine ends with local
+backups and a password to copy off (`scripts/hive backup-key testowner`, then `--acknowledge`; `docs/backups.md`). Its sources are fetched over HTTPS from the public
+repositories (or with a read-only token): the deploy-key steps below apply only if you switch the sources back to SSH.
+
 The aim: a Debian 13 machine that ends up with one tenant, the **concierge**, reachable by `ssh` or `chat` in a terminal. It builds exactly the
-pinned releases the live host runs. It has no vault, no Syncthing, no backups, no persona and none of your private files.
+pinned releases the live host runs. It has no vault, no Syncthing, no persona and none of your private files. It does have daily local restic backups.
 
 ## What you need first
 
@@ -43,7 +47,7 @@ pinned releases the live host runs. It has no vault, no Syncthing, no backups, n
 
 ## What is deliberately missing
 
-No Syncthing and no vault (so no memory services or digests), no backups (declare a recipient key to enable them), no chat channel, no persona
+No Syncthing and no vault (so no memory services or digests), no OneCLI age backups (declare a recipient key to enable them; restic backups are on), no chat channel, no persona
 templates (the `hive/concierge` template ships with the system), no shims, no console. The nightly updater and the escalation channel are not built.
 
 ## Removing it

@@ -1,8 +1,9 @@
 # From a blank computer to an agent that answers you
 
-**Status (2026-11-25): written, not yet run end to end on a blank machine.** The pieces were tested separately (the installer's flow with stand-ins,
-the build steps on the live host). Where this guide turns out to be wrong, the fix is a change to this guide or to `scripts/install-hive.sh`; the
-"If something goes wrong" section says how to report it.
+**Status (2026-11-26): written, not yet run end to end on a blank machine.** The pieces were tested separately: the installer's flow with stand-ins,
+and the build, the concierge conversation, daily backups, a restore and the concierge's on-demand backup on a staging tenant of the live host. The test
+inventory this guide uses (`inventories/test-server/`) has never been applied to a blank machine. Where this guide turns out to be wrong, the fix is a
+change to this guide or to `scripts/install-hive.sh`; the "If something goes wrong" section says how to report it.
 
 This guide is meant to be followed alone. Nothing here needs anyone else's help if you do the steps in order.
 
@@ -31,8 +32,9 @@ For the first tries one person does both. The admin does Parts 1 to 3 once; the 
 ## What is automated
 
 One script, `install-hive.sh`, does everything after the operating system is installed: it installs the tools it needs, downloads the Hive
-code, rehearses, builds, checks, and ends by starting your chat with the agent. A human has to do two things: install the operating system
-(Part 1) and paste the one secret, the provider key (Part 3). The script stops and says so when it needs you.
+code, rehearses, builds, checks, and ends by starting your chat with the agent. A human has to do three things: install the operating system
+(Part 1), paste the one secret, the provider key (Part 3), and copy the backup password somewhere safe (Part 3, last step). The script stops and says
+so when it needs you. The machine also makes a **daily local backup** of the agent's state by itself, and the concierge can take one on request.
 
 ---
 
@@ -122,6 +124,17 @@ reach it without ever being written in a file.
 
 Your key is now stored only inside the server's safe box. It is in no file you can read and not in the Hive code.
 
+7. **Save the backup password (admin, 2 minutes).** The machine backs up the agent's state every night, encrypted with a password it generated. Only you can
+   open those backups, and only if you keep that password **off this machine**. After the final check the installer prints a "Still to do" box. In a
+   terminal on the server (not pasted anywhere else):
+   ```
+   cd ~/hive-infra && export HIVE_INVENTORY=inventories/test-server/hosts.yml
+   scripts/hive backup-key testowner
+   ```
+   Copy the password it prints into your password manager (and, if you like, a printed copy in a drawer). Then run
+   `scripts/hive backup-key testowner --acknowledge` so the reminder goes away. Skipping this does not stop anything working, but a backup you
+   cannot open is no backup.
+
 ## Part 4. Tenant owner: talk to your agent
 
 The installer ends by opening the chat. Type a message and press Enter. Say hello: this agent is the **concierge**. It helps you set up by
@@ -130,6 +143,8 @@ machine**: it writes down what you ask for, and the admin decides.
 
 * **Leave:** press **Ctrl+D**. **Come back later:** on the server run `bash ~/hive-infra/scripts/install-hive.sh chat`. A reply can take up to a minute the
   first time.
+* **A backup on request:** say "make a backup now" (or "before I change anything, back things up"). The concierge takes one and tells you the result in
+  plain words. It says honestly when the backup is only on this machine, which is the case until you set up an off-site one (see "Afterwards").
 * **See what the owner asked for (admin):** `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive requests testowner`
 * **A different person on a different computer** cannot reach the concierge yet (that needs their SSH key added by the admin; not automated). Until
   then the admin lets them use the server's keyboard, or logs in for them.
@@ -146,6 +161,8 @@ machine**: it writes down what you ask for, and the admin decides.
 | The web page does not load | The tunnel window must still be open and logged in. |
 | `VERIFY: FAIL` | Read `tail -60 ~/hive-infra/logs/*-verify.log` for the first line saying `FAILED` or `PENDING`. A `PENDING` line says what is yours to do. Then run the installer again. |
 | The chat answers with an error about a model or `401` or `403` | The provider key is wrong or the secret is not granted to PrefixRouter (Part 3, step 5). Fix it in the web page; no rebuild needed. |
+| The concierge says a backup FAILED, or "could not be copied" | Run `scripts/hive backup-status` and `tail -40 ~/hive-infra/logs/*-verify.log`, then `scripts/hive verify`. A restore test (`backup-restore-test testowner`) tells you whether earlier backups are intact. |
+| `VERIFY` passes but lists "the restic password exists only on this machine" | That is step 7 of Part 3: run `scripts/hive backup-key testowner`, store the password, then `--acknowledge`. |
 | The agent does not answer within two minutes | Run `bash ~/hive-infra/scripts/install-hive.sh chat` again and send a short message. If it still fails, see "Reporting a problem". |
 
 **Reporting a problem.** `~/.config/hive-install/install.log` and `~/hive-infra/logs/` contain no secrets (your key is never in them). Open an
@@ -154,12 +171,21 @@ into any AI assistant and ask what the first error means. **Start over** any tim
 
 ## Afterwards (the admin's habits)
 
-Read `docs/owner-guide.md`: reach the machine through Tailscale and never open ports on the router; keep a copy of any backup key off the machine;
-set spending limits; and once a month run `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive verify` (the last line
-should say `VERIFY: PASS`) and restart the machine.
+Read `docs/owner-guide.md`: reach the machine through Tailscale and never open ports on the router; set spending limits; and once a month run
+`cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive verify` (the last line should say `VERIFY: PASS`) and restart the machine.
+
+**Backups** (`docs/backups.md` has the whole story). Every night at about 04:15 the machine saves the agent's state (its conversations, workspace and
+settings) into a protected repository on its own disk, keeping 14 daily, 8 weekly and 12 monthly copies and checking them weekly. The agent cannot
+change or delete it. Useful commands, in the terminal described in step 7:
+* `scripts/hive backup-status` shows the newest copies.
+* `scripts/hive backup-restore-test testowner` proves a restore works (do it once now, and then every few months).
+
+A backup on the same disk does not survive losing the machine. For that, the owner can set up an **off-site** copy to their own restic server or storage
+account: `scripts/hive backup-remote testowner` asks for the details at hidden prompts. Until then, say so honestly: the backups are on this machine only.
 
 ## What is not built yet
 
 Answering the Debian installer questions automatically from the USB drive (so Part 1 shrinks to "boot from it"); setting the model provider key
 without the web page; a chat channel such as Telegram at install time; the owner's own key for reaching the concierge from another computer;
-automatic nightly updates; backups on a test machine.
+automatic nightly updates; an off-site backup chosen at install time (it is optional and set up afterwards); semantic search of notes through a separate
+embedding machine (dormant, `docs/embeddings-via-router.md`; the test install has no vault).

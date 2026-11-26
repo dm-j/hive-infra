@@ -50,14 +50,20 @@ Either route needs the Tailscale app switched on, on the device you are using.
 
 ## 6. Backups (YOU)
 
-* *Checked:* the encrypted backup of the inference stack's state (OneCLI: your provider keys) is **switched on**; a backup recipient key is
-  configured in this repo. A restore was proved once, on 2026-11-16.
-* The vault is copied by Syncthing, but **Syncthing is not a backup**: a deleted or damaged file is deleted or damaged everywhere.
-* **YOU:** the backups are encrypted to a public key; only the matching **private** key can open them. I cannot see where yours is. Confirm it
-  is **off this server** (password manager, plus a printed copy in a drawer). A private key kept only on the machine it protects is no use if
-  the machine dies.
-* **YOU:** decide where an encrypted copy goes **off this machine** (a second PC, an external disk, or a cloud drive). The files are
-  encrypted, so a cloud drive is acceptable. Today the backups sit on the server itself.
+* *Checked (2026-11-25):* two kinds of backup are running. (1) The inference stack's OneCLI state (your provider keys) is backed up daily, encrypted to an
+  `age` public key; a restore was proved on 2026-11-16. (2) Each tenant's own state (conversations, agent workspaces, settings, the vault where there is
+  one, databases copied safely first) is backed up daily at about 04:15 with **restic** into a protected repository on this machine that the tenant
+  cannot alter. A restore test passed for both tenants (`scripts/hive backup-restore-test <tenant>`). Details: `docs/backups.md`.
+* The vault is copied by Syncthing, but **Syncthing is not a backup**: a deleted or damaged file is deleted or damaged everywhere. The restic backup is what
+  lets you get a deleted file back.
+* **YOU:** the OneCLI backups are encrypted to a public key; only the matching **private** key can open them. I cannot see where yours is. Confirm it is
+  **off this server** (password manager, plus a printed copy in a drawer).
+* **YOU:** each tenant's restic repository has its own random password, kept only on this machine until you copy it out: in your own terminal
+  `scripts/hive backup-key nanotest` (and `nanostage`), store each in your password manager, then `scripts/hive backup-key <tenant> --acknowledge`.
+  `scripts/hive verify` lists it as pending until you do.
+* **YOU:** decide where a copy goes **off this machine**. All backups so far are on this server's own disk, so they protect against mistakes and a
+  damaged agent, not against losing the machine. Options: a tenant's own restic server or storage (`scripts/hive backup-remote <tenant>`), or a second
+  drive for the local repository (`restic: {repo_dir: ...}`). Encrypted files may go to a cloud drive.
 * **CLAUDE:** proves a restore each quarter and reports it.
 
 ## 7. Money and accounts (YOU)

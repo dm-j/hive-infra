@@ -283,3 +283,11 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
 * **Unattended install** (estimates): `--yes` flag (minutes); Debian preseed served from a URL, typed as `auto url=...` at the installer menu (about a day; leave the disk-erase confirmation to a human); fetch OneCLI's personal API key and create/grant the Ollama secret through its local API (1 to 2 days, unverified: test on staging's OneCLI first, since the labels and routes were read from the pinned v1.45.0 image, not exercised). No hypervisor on the host (no KVM), so the spare machine is the test bed.
 * **Owner access from another computer** (a `chat` SSH key added by the admin) and a chat channel at install time are not built.
 * `scripts/fork-test` is the way to run the fork's suites; hand runs with the corepack pnpm shim give spurious failures.
+
+## First blank-machine install (the next thing, 2026-11-26)
+
+Follow `docs/blank-to-agent.md` on the sacrificial desktop, as a newcomer would, and write down every place it was wrong or unclear. Before you start:
+`hive-infra`, `hive-nanoclaw` and `PrefixRouter` must be public, or you make a read-only fine-grained GitHub token for those three repositories (Contents:
+read-only, short expiry) and paste it when the installer asks. Have an Ollama Cloud API key (with a spending limit) ready. Afterwards: copy the backup
+password off the machine (`scripts/hive backup-key testowner`, then `--acknowledge`), run `scripts/hive backup-restore-test testowner`, revoke the token,
+and send the failures to Claude (the last 60 lines of `~/.config/hive-install/install.log`; the `hive-install` skill knows the traps).

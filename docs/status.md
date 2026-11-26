@@ -1,4 +1,4 @@
-# Where we are (2026-11-25)
+# Where we are (2026-11-26)
 
 The question this answers: if you took this Ansible setup and ran it on a blank computer, how much of a useful agent would you get?
 
@@ -30,16 +30,17 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 |---|---|---|
 | OneCLI host (holds your provider keys), digest-pinned | Live | Reached by SSH tunnel as operator only. |
 | PrefixRouter (inference proxy, per-deployment tokens, usage records) | Live | Roles such as `cheap-worker` and `conversational-agent` are the contract the agents use. |
-| restic backups per tenant (root-owned local repository, tenant-configured remote; `docs/backups.md`) | Built, not applied | Dry-run clean; scripts tested with a stub restic and real SQLite; never run against the real binary. |
+| restic backups per tenant (root-owned local repository, daily 04:15, 14d/8w/12m/3y, weekly prune and check; tenant-configured remote; `docs/backups.md`) | Live (2026-11-25) | On `nanotest` and `nanostage`; first backups taken, restore test passed on both. The administrator still has to copy each repository password off the machine (`scripts/hive backup-key`). No remote configured by anyone yet. |
 | Encrypted backups of OneCLI state (age) | Live | Restore proven once, 2026-11-16. Off-machine copy not decided. |
 | Off-box embedding worker | Designed, partly built | CPU worker is Live; remote fallback needs the same model or it is refused. |
+| Embeddings through PrefixRouter to Ollama on the Mac Mini (`docs/embeddings-via-router.md`) | Built, dormant | Alias `role/embedding`, OneCLI hosts pin, opt-in `embedding_remote: true`, CPU fallback. Never run against a live Ollama; enable when the Mac serves (`hive_embed_remote`). |
 | Images (a `look` tool with a sandbox and a multimodal role) | Designed | Agreed 2026-11-19 (`operator-todo.md` B3). Not built. |
 
 ## 3. Agent runtime (the NanoClaw fork)
 
 | Part | State | Notes |
 |---|---|---|
-| Fork `hive-v0.1.11` with the Pi provider, projected sessions, briefing module | Live | Pinned by tag and commit, built by Ansible. Tags are pushed to GitHub (private). |
+| Fork `hive-v0.1.12` with the Pi provider, projected sessions, briefing module | Live | Pinned by tag and commit, built by Ansible. Tags are pushed to GitHub (private). |
 | Tasks and reminders run in the conversation they were made in | Live (v0.1.8) | |
 | Home time zone declared and asserted, `ncl timezone`, zone line in prompts | Live (v0.1.10) | |
 | Time-zone work for travelling: task anchors, quiet hours, console field, calendar-driven prompt | Designed | `docs/time-zones.md`. Needs your calendar source decision. |
@@ -48,7 +49,7 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 | SSH entry (per-key restricted keys in a root-owned file; `hive-chat` for a terminal chat) | Live (2026-11-24) | `files` key live on `nanotest`; no `chat` key declared yet. Operator login moves to Tailscale SSH (not yet enabled). |
 | Concierge (`hive/concierge` template, requests, `scripts/hive requests`, `setup-status`, `hive-concierge` skill) | Live on `nanostage` (2026-11-25) | Answers through the CLI chat on the real model (cheap model via PrefixRouter and the owner's Ollama key); asks for details before it files a request. Not declared on `nanotest`. |
 | Staging tenant `nanostage` (own account, inference stack, NanoClaw; concierge; no vault) | Live (2026-11-25) | Applied, verified, provider key added by the operator; first real conversation done. `docs/staging.md`. |
-| Shims: `_host` convention, server-then-name order, checker, adherence test, `request-capability` and `hive-add-shim` skills | Released in the fork (hive-v0.1.11, applied 2026-11-25) and in hive-infra | Not provisioned anywhere: no pool, ceiling or grants on any host; grants not yet declared in the reconcile. |
+| Shims: `_host` convention, server-then-name order, checker, adherence test, `request-capability` and `hive-add-shim` skills; Pi agents are offered their granted shims (hive-v0.1.12) | Live on `nanostage` (2026-11-26) | First real shim: `backup/now`, a system shim shipped in hive-infra and granted to the concierge, which can then take a backup on request (local, and off-site when the tenant has one). Reconcile grants declared `shims:` and restamps agents behind their template. |
 | Nightly updates with rollback; reports and escalation channel | Designed (2026-11-24) | `decisions.md`; build order: concierge, staging, nightly runner. |
 | Inbound credential-verifying and stripping proxy (for webhooks) | Roadmap, not designed | `operator-todo.md`. Until then channels use outbound-only transports. |
 | Agent groups and wirings | Manual | Created with NanoClaw's `ncl`; I found no Ansible declaration for them. A rebuilt host would need them recreated by hand. |
@@ -85,11 +86,11 @@ This is where most of the recent work went. The vault is a Syncthing-synced Obsi
 
 | Part | State | Notes |
 |---|---|---|
-| `scripts/hive verify` | Live | Last result `VERIFY: PASS` (2026-11-25, after hive-v0.1.11). Asserts pins, containers, isolation, config, prompts in the build. |
+| `scripts/hive verify` | Live | Last result `VERIFY: PASS` (2026-11-26, after hive-v0.1.12 and the on-demand backup). Asserts pins, containers, isolation, config, prompts in the build. |
 | Pinned builds (tag and commit, both checked) | Live | |
 | Release process and three skills (release, add-channel, sync-upstream) | Live | Release log is append-only. |
 | Everything is pushed to GitHub remotes | Yes (2026-11-25) | `hive-infra`, vault tools (v0.6.7), fork (`hive` and all `hive-v*` tags), console. All private. Sources on the live host still use local paths; a blank machine fetches them over HTTPS once the repos are public (`docs/blank-to-agent.md`). |
-| Blank machine to conversing agent (`docs/blank-to-agent.md`, `scripts/install-hive.sh`, skill `hive-install`) | Written, not run on a blank machine | Installer flow tested with stand-ins only. Needs the three repos public or a read-only token. Unattended OS install and API-driven provider key are designed, not built (`operator-todo.md`). |
+| Blank machine to conversing agent (`docs/blank-to-agent.md`, `scripts/install-hive.sh`, skill `hive-install`) | Written, not run on a blank machine | The first run (a sacrificial desktop, 2026-11-26) is the proof. Installer flow tested with stand-ins; every component ran on a staging tenant. Needs the three repositories public, or a read-only GitHub token. Unattended OS install and API-driven provider key are designed, not built (`operator-todo.md`). |
 | Debug capture of inference traffic | On by your decision | Re-check at the end of each task. |
 
 ## 6. What a blank-computer deployment needs from you

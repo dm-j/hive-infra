@@ -142,6 +142,18 @@ fi
 say "Checking everything"
 "${H[@]}" verify "${EV[@]}" >>"$LOG" 2>&1 && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
 "${H[@]}" setup-status "$TENANT" --publish >>"$LOG" 2>&1 || true
+# What verify says is still yours to do (it passes with these pending): shown now so it is not lost in the log.
+pending=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" | awk '/Operator steps still pending:/{f=1;next} f&&/^  - /{print} f&&!/^  /{f=0}' | tail -n 6)
+if [[ -n $pending ]]; then
+  say "Still to do (yours)"
+  printf '%s\n' "$pending"
+  cat <<NOTE
+   To run these commands later, in a terminal on this machine:
+       cd $DEST && export HIVE_INVENTORY=inventories/test-server/hosts.yml
+   The backup password: run  scripts/hive backup-key $TENANT  in your own terminal, store the password in your password manager (not in a file on
+   this machine), then run  scripts/hive backup-key $TENANT --acknowledge. A backup nobody can open is no backup. (docs/blank-to-agent.md, "Afterwards")
+NOTE
+fi
 
 remove_token
 

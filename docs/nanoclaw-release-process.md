@@ -83,6 +83,9 @@ prefab agent image, built once by hive-host ─▶ /opt/hive/images/hive-nanocla
   `src/group-skills.test.ts` expects a skill file to be mode 644); and `--testTimeout=60000` (`scripts/update/transaction.e2e.test.ts`, `scripts/update/service.test.ts`
   and `setup/gateways/selection.test.ts` take more than vitest's 5 s default on this host and pass alone). Run it as
   `(umask 022; nice -n 10 node node_modules/vitest/vitest.mjs run --testTimeout=60000)`. Any failure under these settings is a real failure.
+* **Do not run other heavy test suites while the fork suite runs** (found 2026-11-26): `setup/lib/restart-readiness.test.ts` failed once when the vault, console and
+  router suites ran alongside it, and passed three times alone and in the next full run. A single failure in a timing-sensitive file under load is rerun alone
+  first, then the whole suite on an idle machine; a failure that survives that is real.
 * **Old versions accumulate** in `/opt/hive/nanoclaw/<c12>` and `/opt/hive/images/`; they are also the rollback. Prune
   deliberately, never the pinned one or the previous.
 
