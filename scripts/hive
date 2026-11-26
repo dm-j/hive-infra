@@ -34,6 +34,10 @@
 #   scripts/hive setup-status <deployment> [--publish]
 #                          the setup checklist (read-only); --publish also writes the owner-facing summary
 #                          into the concierge's workspace (status.md; it asks first)
+#   scripts/hive backup-status [deployment]            restic backups: newest snapshots and the timers' status
+#   scripts/hive backup-key <deployment> [--acknowledge]   show the restic password (own terminal), record that it is stored off this machine
+#   scripts/hive backup-remote <deployment>             the tenant's own remote restic repository (secrets at hidden prompts)
+#   scripts/hive backup-restore-test <deployment>       restore the newest local snapshot to a scratch directory and check the databases
 #
 # Extra arguments after the command are passed to ansible-playbook
 # (e.g. `scripts/hive dryrun --tags docker`).
@@ -445,6 +449,92 @@ PY
       echo "$input" | "$node" "$REPO/scripts/hive-setup-status.mjs" --owner | as_root runuser -u "$dep" -- tee "$wdir/status.md" >/dev/null
       echo "Published $wdir/status.md"
     fi
+    ;;
+
+  backup-status)
+    # restic backup state per deployment (read-only): newest snapshots and the status the timers record.
+    need_sudo
+    for dep in ${1:-$(deployments)}; do
+      st=/var/lib/hive-restic/$dep
+      as_root test -f "$st/status.env" || continue
+      echo "== $dep (local, as of the last run)"
+      as_root cat "$st/status.env" | while IFS== read -r k v; do
+        case $k in last_success|last_attempt|last_check) printf '  %-14s %s\n' "$k" "$(date -d "@$v" '+%F %T %Z')";; *) printf '  %-14s %s\n' "$k" "$v";; esac
+      done
+      as_root env RESTIC_REPOSITORY=/var/backups/hive-restic/$dep RESTIC_PASSWORD_FILE=/etc/hive/restic/$dep.pass \
+        /usr/local/bin/restic snapshots --host "$dep" --compact 2>&1 | tail -8 | sed 's/^/  /'
+    done
+    ;;
+
+  backup-key)
+    # Show a deployment's restic repository password so the ADMINISTRATOR can store it off this machine. Run it in your own terminal;
+    # it prints a secret. `--acknowledge` records that you have stored it (verify stops nagging).
+    dep=${1:?usage: scripts/hive backup-key <deployment> [--acknowledge]}
+    need_sudo
+    if [[ ${2:-} == --acknowledge ]]; then
+      as_root touch "/etc/hive/restic/$dep.escrowed"; echo "recorded: the $dep backup password is stored off this machine."
+    else
+      [[ -t 1 ]] || { echo "refusing: standard output is not a terminal (this prints a secret)" >&2; exit 1; }
+      echo "Restic password for $dep (store it in your password manager; do not paste it anywhere else):"
+      as_root cat "/etc/hive/restic/$dep.pass"
+      echo "Then run: scripts/hive backup-key $dep --acknowledge"
+    fi
+    ;;
+
+  backup-remote)
+    # The TENANT's own remote restic repository (a restic REST server, an sftp host, S3, B2, ...). Writes the tenant's settings file
+    # (0600, owned by the tenant) with every secret read from a hidden prompt and passed on stdin, never on a command line.
+    dep=${1:?usage: scripts/hive backup-remote <deployment>}
+    id -u "$dep" >/dev/null 2>&1 || { echo "unknown user: $dep" >&2; exit 1; }
+    need_sudo
+    home=$(getent passwd "$dep" | cut -d: -f6); cfg=$home/.config/hive-backup
+    echo "Examples of a repository: rest:https://backup.example.org:8000/myrepo   sftp:user@host:/srv/restic   s3:s3.amazonaws.com/bucket"
+    read -r -p "Repository: " repo
+    [[ $repo =~ ^[a-z0-9]+:[^[:space:]]+$ ]] || { echo "that does not look like a restic repository" >&2; exit 1; }
+    read -r -s -p "Password for that repository (new, or the existing one; stored only in your account): " rpw; echo
+    [[ ${#rpw} -ge 12 ]] || { echo "use at least 12 characters" >&2; exit 1; }
+    read -r -p "Is the repository new (create it on the first run)? [y/N] " isnew
+    read -r -p "Let this backup prune old snapshots there? Answer n for an append-only server [Y/n] " pr
+    extra=""
+    echo "Backend settings (for example RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, B2_ACCOUNT_ID)."
+    while read -r -p "Setting NAME (empty to finish): " name && [[ -n $name ]]; do
+      [[ $name =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "names are capital letters, digits and underscores" >&2; continue; }
+      [[ $name =~ ^(RESTIC_PASSWORD|RESTIC_PASSWORD_FILE|RESTIC_PASSWORD_COMMAND|RESTIC_REPOSITORY|RESTIC_REPOSITORY_FILE|HIVE_.*|LD_.*|PATH|HOME)$ ]] \
+        && { echo "that name is set by Hive" >&2; continue; }
+      read -r -s -p "Value for $name (hidden): " val; echo
+      extra+="$name=$val"$'\n'
+    done
+    umask 077
+    as_user() { sudo -n -u "$dep" "$@"; }
+    as_user mkdir -p "$cfg"
+    printf '%s' "$rpw" | as_user tee "$cfg/remote.pass" >/dev/null
+    {
+      printf 'RESTIC_REPOSITORY=%s\nRESTIC_PASSWORD_FILE=%s/remote.pass\nHIVE_RESTIC_FORGET=%s\n' "$repo" "$cfg" "$([[ ${pr:-Y} =~ ^[nN] ]] && echo 0 || echo 1)"
+      printf '%s' "$extra"
+    } | as_user tee "$cfg/remote.env" >/dev/null
+    as_user chmod 600 "$cfg/remote.pass" "$cfg/remote.env"
+    unset rpw extra val
+    [[ ${isnew:-n} =~ ^[yY] ]] && as_user touch "$cfg/init-requested"
+    uid=$(id -u "$dep")
+    echo "Saved. Running the first remote backup now (it may take a while)..."
+    as_user env XDG_RUNTIME_DIR=/run/user/$uid systemctl --user start hive-restic-remote.service \
+      && echo "Remote backup done." || echo "The first remote backup failed: see  sudo -u $dep env XDG_RUNTIME_DIR=/run/user/$uid journalctl --user -u hive-restic-remote -n 30"
+    ;;
+
+  backup-restore-test)
+    # Prove a restore works: restore the newest local snapshot of a deployment into a scratch directory and check that the databases open.
+    dep=${1:?usage: scripts/hive backup-restore-test <deployment>}
+    need_sudo
+    tmp=$(as_root mktemp -d /var/tmp/hive-restore-test.XXXXXX)
+    as_root env RESTIC_REPOSITORY=/var/backups/hive-restic/$dep RESTIC_PASSWORD_FILE=/etc/hive/restic/$dep.pass \
+      /usr/local/bin/restic restore latest --host "$dep" --target "$tmp" --include '*.snap' >/dev/null
+    ok=0; bad=0
+    while IFS= read -r f; do
+      if as_root sqlite3 "$f" 'pragma integrity_check' 2>/dev/null | grep -qx ok; then ok=$((ok + 1)); else bad=$((bad + 1)); echo "  NOT OK: ${f#"$tmp"}"; fi
+    done < <(as_root find "$tmp" -name '*.snap' -type f)
+    as_root rm -rf "$tmp"
+    echo "restore test for $dep: $ok database(s) restored and intact, $bad bad"
+    [[ $ok -gt 0 && $bad -eq 0 ]]
     ;;
 
   help|-h|--help|*)

@@ -1,0 +1,25 @@
+# Managed by hive-infra (hive_restic). The tenant's OWN remote restic backup. It does nothing until the tenant has configured a remote
+# (scripts/hive backup-remote {{ dep.name }} writes %h/.config/hive-backup/remote.env, 0600, owned by the tenant).
+[Unit]
+Description=restic remote backup (configured by the tenant)
+ConditionPathExists=%h/.config/hive-backup/remote.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/hive-backup/remote.env
+Environment=HIVE_RESTIC_MODE=remote
+Environment=HIVE_RESTIC_TENANT={{ dep.name }}
+Environment=HIVE_RESTIC_INCLUDE={{ hive_restic_conf_dir }}/{{ dep.name }}.include
+Environment=HIVE_RESTIC_EXCLUDE={{ hive_restic_conf_dir }}/{{ dep.name }}.exclude
+Environment=HIVE_RESTIC_STATE=%h/.local/state/hive-backup
+Environment=HIVE_RESTIC_STAGE=%h/.local/share/hive-backup/stage
+Environment=HIVE_RESTIC_INIT_FILE=%h/.config/hive-backup/init-requested
+Environment=HIVE_RESTIC_BIN={{ hive_restic_bin }}
+Environment=HIVE_RESTIC_KEEP_DAILY={{ hive_restic_keep.daily }}
+Environment=HIVE_RESTIC_KEEP_WEEKLY={{ hive_restic_keep.weekly }}
+Environment=HIVE_RESTIC_KEEP_MONTHLY={{ hive_restic_keep.monthly }}
+Environment=HIVE_RESTIC_KEEP_YEARLY={{ hive_restic_keep.yearly }}
+Environment=HIVE_RESTIC_CHECK_SUBSET={{ hive_restic_check_subset }}
+ExecStartPre=-{{ hive_restic_prep_bin }} {{ hive_restic_conf_dir }}/{{ dep.name }}.snapdirs %h/.local/share/hive-backup/stage
+ExecStart={{ hive_restic_run_bin }}
+Nice=10

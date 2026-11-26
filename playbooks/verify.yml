@@ -350,6 +350,123 @@
         success_msg: "Backups healthy: {{ newest | length }} newest files, all younger than 36 hours and mode 600."
       when: hive_backup_age_recipients | length > 0
 
+- name: Verify restic backups
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Deployments that declare restic backups
+      ansible.builtin.set_fact:
+        vr_deps: "{{ hive_deployments | selectattr('restic', 'defined') | list }}"
+
+    - name: Restic backups dormant (no deployment declares `restic:`)
+      ansible.builtin.debug:
+        msg: "restic backups are DORMANT: declare `restic: {}` on a deployment to switch them on."
+      when: vr_deps | length == 0
+
+    - name: The pinned restic binary
+      ansible.builtin.shell: |
+        echo "version=$({{ hive_restic_bin }} version 2>/dev/null | awk '{print $2}')"
+        echo "owner=$(stat -c '%U %a' -L {{ hive_restic_bin }} 2>/dev/null || echo missing)"
+        echo "sum=$(sha256sum {{ hive_restic_root }}/{{ hive_restic_version }}/restic 2>/dev/null | cut -c1-12)"
+      args:
+        executable: /bin/bash
+      register: vr_bin
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: vr_deps | length > 0
+
+    - name: Restic is the pinned version, root-owned and not writable by others
+      ansible.builtin.assert:
+        that:
+          - "'version=' ~ hive_restic_version in vr_bin.stdout"
+          - "'owner=root 755' in vr_bin.stdout"
+        fail_msg: "restic deviates from the pin ({{ hive_restic_version }}): {{ vr_bin.stdout }}"
+        success_msg: "restic {{ hive_restic_version }} is installed, root-owned."
+      when: vr_deps | length > 0
+
+    - name: State of each deployment's backups
+      ansible.builtin.shell: |
+        t={{ item.name }}
+        pass={{ hive_restic_conf_dir }}/$t.pass
+        repo={{ item.restic.repo_dir | default(hive_restic_repo_root ~ '/' ~ item.name) }}
+        st={{ hive_restic_state_root }}/$t/status.env
+        rst={{ item.home }}/.local/state/hive-backup/status.env
+        now=$(date +%s)
+        echo "pass=$(stat -c '%U %a' $pass 2>/dev/null || echo missing)"
+        echo "repo=$(stat -c '%U %a' $repo 2>/dev/null || echo missing)"
+        echo "timer=$(systemctl is-enabled hive-restic-local-$t.timer 2>&1 | head -1) $(systemctl is-active hive-restic-local-$t.timer 2>&1 | head -1)"
+        n=$(RESTIC_REPOSITORY=$repo RESTIC_PASSWORD_FILE=$pass {{ hive_restic_bin }} snapshots --host $t --json 2>/dev/null \
+            | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null) || n=none
+        echo "snapshots=$n"
+        kv() { grep "^$2=" "$1" 2>/dev/null | tail -1 | cut -d= -f2; }
+        ls_=$(kv $st last_success); echo "age=$([ -n "$ls_" ] && echo $((now - ls_)) || echo none)"
+        echo "last_rc=$(kv $st last_rc)"; echo "prep_rc=$(kv $st last_prep_rc)"; echo "check_rc=$(kv $st check_rc)"
+        if [ -f {{ item.home }}/.config/hive-backup/remote.env ]; then
+          rs=$(kv $rst last_success); echo "remote=configured"
+          echo "remote_age=$([ -n "$rs" ] && echo $((now - rs)) || echo none)"; echo "remote_rc=$(kv $rst last_rc)"
+        else echo "remote=none"; fi
+        echo "escrow=$([ -f {{ hive_restic_conf_dir }}/$t.escrowed ] && echo yes || echo no)"
+      args:
+        executable: /bin/bash
+      loop: "{{ vr_deps }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: vr_state
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Local backup is healthy (root-only, timer on, snapshots, fresh, databases copied, checks clean)
+      vars:
+        o: "{{ item.stdout }}"
+        age: "{{ (o | regex_search('age=([0-9]+)', '\\1') | first) if (o | regex_search('age=[0-9]+')) else '-1' }}"
+        snaps: "{{ (o | regex_search('snapshots=([0-9]+)', '\\1') | first) if (o | regex_search('snapshots=[0-9]+')) else '0' }}"
+      ansible.builtin.assert:
+        that:
+          - "'pass=root 600' in o"
+          - "'repo=root 700' in o"
+          - "'timer=enabled active' in o"
+          - snaps | int >= 1
+          - age | int >= 0
+          - age | int < hive_restic_max_age_seconds
+          - "'last_rc=0' in o"
+          - "'prep_rc=0' in o"
+          - "'check_rc=1' not in o"
+        fail_msg: "restic backups of {{ item.item.name }} are unhealthy: {{ o }}"
+        success_msg: >-
+          restic {{ item.item.name }}: {{ snaps }} snapshot(s), newest {{ (age | int / 3600) | round(1) }} h old, databases copied,
+          local repository root-only.
+      loop: "{{ vr_state.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: The tenant's own remote backup, where one is configured, is fresh
+      vars:
+        o: "{{ item.stdout }}"
+        rage: "{{ (o | regex_search('remote_age=([0-9]+)', '\\1') | first) if (o | regex_search('remote_age=[0-9]+')) else '-1' }}"
+      ansible.builtin.assert:
+        that:
+          - rage | int >= 0
+          - rage | int < hive_restic_max_age_seconds
+          - "'remote_rc=0' in o"
+        fail_msg: "{{ item.item.name }}: a remote is configured but its last backup is missing, stale or failed: {{ o }}"
+        success_msg: "{{ item.item.name }}: remote backup fresh ({{ (rage | int / 3600) | round(1) }} h)."
+      loop: "{{ vr_state.results | default([]) | selectattr('stdout', 'search', 'remote=configured') | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING: copy the restic password off this machine"
+      ansible.builtin.debug:
+        msg: >-
+          PENDING: {{ item.item.name }}: the restic password exists only on this machine. Run `scripts/hive backup-key {{ item.item.name }}`,
+          store it in your password manager, then `scripts/hive backup-key {{ item.item.name }} --acknowledge`.
+      loop: "{{ vr_state.results | default([]) | selectattr('stdout', 'search', 'escrow=no') | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
 - name: Verify embedding modes (shared host worker)
   hosts: hive_hosts
   become: true

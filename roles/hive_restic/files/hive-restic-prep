@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Managed by hive-infra (hive_restic). Runs AS THE TENANT before a backup: writes a consistent copy of every SQLite database under the
+# listed directories into the staging directory (`<path>.snap`), because copying a live database file can capture a torn state.
+# Usage: hive-restic-prep <snapdirs-file> <stage-dir>
+# Exit 0 if every database was copied, 1 if any failed (the backup still runs; the run is then reported as failed).
+set -u
+dirs_file=${1:?usage: hive-restic-prep <snapdirs-file> <stage-dir>}
+stage=${2:?usage: hive-restic-prep <snapdirs-file> <stage-dir>}
+command -v sqlite3 >/dev/null || { echo "hive-restic-prep: sqlite3 is not installed" >&2; exit 1; }
+umask 077
+rm -rf -- "$stage"
+mkdir -p -- "$stage"
+fail=0; n=0
+failed_marker="$stage/.prep-failed"
+while IFS= read -r dir; do
+  [[ -n $dir && $dir != \#* && -d $dir ]] || continue
+  while IFS= read -r -d '' db; do
+    out="$stage$db.snap"
+    mkdir -p -- "$(dirname -- "$out")"
+    if sqlite3 "$db" ".timeout 30000" ".backup '$out'" 2>/dev/null; then
+      n=$((n + 1))
+    else
+      echo "hive-restic-prep: could not copy $db" >&2; fail=1; printf "%s\n" "$db" >>"$failed_marker"
+    fi
+  done < <(find "$dir" -xdev -type f -name '*.db' -not -path "$stage/*" -print0)
+done <"$dirs_file"
+echo "hive-restic-prep: $n database(s) copied"
+exit "$fail"

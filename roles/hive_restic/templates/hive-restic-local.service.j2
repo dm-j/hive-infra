@@ -1,0 +1,33 @@
+# Managed by hive-infra (hive_restic). Local restic backup of {{ dep.name }}, written by root so the tenant cannot alter or delete it.
+[Unit]
+Description=restic local backup of {{ dep.name }}
+{% if dep.restic.repo_dir is defined %}
+RequiresMountsFor={{ rs_repo }}
+{% endif %}
+
+[Service]
+Type=oneshot
+Environment=HIVE_RESTIC_MODE=local
+Environment=HIVE_RESTIC_TENANT={{ dep.name }}
+Environment=HIVE_RESTIC_INCLUDE={{ hive_restic_conf_dir }}/{{ dep.name }}.include
+Environment=HIVE_RESTIC_EXCLUDE={{ hive_restic_conf_dir }}/{{ dep.name }}.exclude
+Environment=HIVE_RESTIC_STATE={{ rs_state }}
+Environment=HIVE_RESTIC_STAGE={{ rs_stage }}
+Environment=HIVE_RESTIC_BIN={{ hive_restic_bin }}
+Environment=HIVE_RESTIC_KEEP_DAILY={{ (dep.restic.keep | default(hive_restic_keep)).daily | default(hive_restic_keep.daily) }}
+Environment=HIVE_RESTIC_KEEP_WEEKLY={{ (dep.restic.keep | default(hive_restic_keep)).weekly | default(hive_restic_keep.weekly) }}
+Environment=HIVE_RESTIC_KEEP_MONTHLY={{ (dep.restic.keep | default(hive_restic_keep)).monthly | default(hive_restic_keep.monthly) }}
+Environment=HIVE_RESTIC_KEEP_YEARLY={{ (dep.restic.keep | default(hive_restic_keep)).yearly | default(hive_restic_keep.yearly) }}
+Environment=HIVE_RESTIC_CHECK_SUBSET={{ hive_restic_check_subset }}
+Environment=RESTIC_REPOSITORY={{ rs_repo }}
+Environment=RESTIC_PASSWORD_FILE={{ rs_pass }}
+Environment=RESTIC_CACHE_DIR={{ rs_state }}/cache
+# The databases are copied as the tenant (it owns them), then root backs up the copies and the rest.
+ExecStartPre=-/usr/sbin/runuser -u {{ dep.name }} -- {{ hive_restic_prep_bin }} {{ hive_restic_conf_dir }}/{{ dep.name }}.snapdirs {{ rs_stage }}
+ExecStart={{ hive_restic_run_bin }}
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths={{ rs_repo }} {{ rs_state }} {{ rs_home }}/.local/share/hive-backup

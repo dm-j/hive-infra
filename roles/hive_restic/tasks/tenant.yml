@@ -1,0 +1,19 @@
+- name: "{{ dep.name }} | restic paths"
+  ansible.builtin.set_fact:
+    rs_home: "{{ dep.home }}"
+    rs_repo: "{{ dep.restic.repo_dir | default(hive_restic_repo_root ~ '/' ~ dep.name) }}"
+    rs_pass: "{{ hive_restic_conf_dir }}/{{ dep.name }}.pass"
+    rs_state: "{{ hive_restic_state_root }}/{{ dep.name }}"
+    rs_stage: "{{ dep.home }}/.local/share/hive-backup/stage"
+    rs_unit_dir: "{{ dep.home }}/.config/systemd/user"
+    rs_env:
+      XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+
+- name: "{{ dep.name }} | does the account exist yet (a dry run on a blank machine runs before it does)"
+  ansible.builtin.stat:
+    path: "{{ rs_home }}"
+  register: rs_home_stat
+
+- name: "{{ dep.name }} | backups for this deployment"
+  ansible.builtin.include_tasks: tenant-apply.yml
+  when: rs_home_stat.stat.exists or not ansible_check_mode

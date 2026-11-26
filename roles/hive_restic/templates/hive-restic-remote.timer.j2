@@ -1,0 +1,11 @@
+# Managed by hive-infra (hive_restic).
+[Unit]
+Description=Daily restic backup to the tenant's own remote
+
+[Timer]
+OnCalendar={{ dep.restic.remote_calendar | default(hive_restic_remote_calendar) }}
+RandomizedDelaySec={{ hive_restic_random_delay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

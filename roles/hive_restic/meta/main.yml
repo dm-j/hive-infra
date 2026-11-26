@@ -1,0 +1,7 @@
+galaxy_info:
+  role_name: hive_restic
+  author: hive-infra
+  description: restic backups per deployment (root-owned local repository, optional tenant remote); dormant unless a deployment declares restic
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

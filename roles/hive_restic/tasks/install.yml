@@ -1,0 +1,81 @@
+- name: Supported CPU architecture
+  ansible.builtin.assert:
+    that: ansible_facts['architecture'] in hive_restic_arch_map
+    fail_msg: "No pinned restic build for architecture {{ ansible_facts['architecture'] }}."
+    quiet: true
+
+- name: The bzip2 tool (to unpack the release)
+  ansible.builtin.apt:
+    name: bzip2
+    state: present
+
+- name: Install directories (root-owned)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_restic_root }}"
+    - "{{ hive_restic_root }}/downloads"
+    - "{{ hive_restic_root }}/{{ hive_restic_version }}"
+    - "{{ hive_restic_run_bin | dirname }}"
+    - "{{ hive_restic_conf_dir }}"
+
+- name: Look for the download directory (absent on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_restic_root }}/downloads"
+  register: hive_restic_dl
+
+- name: The restic release archive (checksum-verified)
+  vars:
+    arch: "{{ hive_restic_arch_map[ansible_facts['architecture']] }}"
+  ansible.builtin.get_url:
+    url: "https://github.com/restic/restic/releases/download/v{{ hive_restic_version }}/restic_{{ hive_restic_version }}_linux_{{ arch }}.bz2"
+    dest: "{{ hive_restic_root }}/downloads/restic_{{ hive_restic_version }}_linux_{{ arch }}.bz2"
+    checksum: "sha256:{{ hive_restic_sha256[arch] }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not ansible_check_mode or hive_restic_dl.stat.exists
+
+- name: The restic binary unpacked (root-owned, executable)
+  vars:
+    arch: "{{ hive_restic_arch_map[ansible_facts['architecture']] }}"
+  ansible.builtin.shell:
+    cmd: >-
+      set -e; bunzip2 -c {{ hive_restic_root }}/downloads/restic_{{ hive_restic_version }}_linux_{{ arch }}.bz2
+      > {{ hive_restic_root }}/{{ hive_restic_version }}/restic.tmp;
+      chmod 0755 {{ hive_restic_root }}/{{ hive_restic_version }}/restic.tmp;
+      mv {{ hive_restic_root }}/{{ hive_restic_version }}/restic.tmp {{ hive_restic_root }}/{{ hive_restic_version }}/restic
+    creates: "{{ hive_restic_root }}/{{ hive_restic_version }}/restic"
+  when: not ansible_check_mode
+
+- name: The restic command on the PATH (a link to the pinned version)
+  ansible.builtin.file:
+    src: "{{ hive_restic_root }}/{{ hive_restic_version }}/restic"
+    dest: "{{ hive_restic_bin }}"
+    state: link
+    force: true
+  when: not ansible_check_mode
+
+- name: Backup scripts (root-owned)
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - {src: hive-restic-run, dest: "{{ hive_restic_run_bin }}"}
+    - {src: hive-restic-prep, dest: "{{ hive_restic_prep_bin }}"}
+
+- name: Root-only parents of the repositories and status files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: ["{{ hive_restic_repo_root }}", "{{ hive_restic_state_root }}"]

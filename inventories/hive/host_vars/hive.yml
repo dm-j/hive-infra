@@ -73,6 +73,8 @@ hive_deployments:
       CLI: DMJ
     # NanoClaw (pinned build, egress-locked agents, Pi provider). Installed and enabled; started once ~/nanoclaw/.env exists.
     nanoclaw: true
+    # restic backups: a root-owned local repository (daily, 14d/8w/12m/3y) and an optional remote the tenant configures (docs/backups.md).
+    restic: {}
     # SSH entry (docs/decisions.md, 2026-11-24): keys live in a root-owned file, each with a forced command. `files` = sftp only (the key that
     # was in ~/.ssh/authorized_keys behind the hand-made SFTP-only rule, which this supersedes). `chat` = the terminal chat with whichever agent
     # the CLI channel is wired to (no shell): add a key with `access: chat` when the operator supplies one. Public keys are not secrets.
@@ -171,6 +173,7 @@ hive_deployments:
     linger: true
     rootless_docker: true
     nanoclaw: true
+    restic: {}
     home_timezone: America/Chicago
     # The concierge (system template hive/concierge): requests only; no CLI scope inside its container. It owns the CLI channel here, so
     # `ssh` chat with a `chat` key (when one is declared) reaches it.

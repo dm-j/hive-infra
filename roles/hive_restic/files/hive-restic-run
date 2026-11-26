@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Managed by hive-infra (hive_restic). One backup run, local (root timer) or remote (the tenant's user timer). All settings arrive as
+# environment variables set by the systemd unit, none on the command line, so no secret is ever in `ps`.
+#   HIVE_RESTIC_MODE         local | remote
+#   HIVE_RESTIC_TENANT       the deployment name (also the restic --host, so snapshots group per tenant)
+#   HIVE_RESTIC_INCLUDE      file listing absolute source paths (missing ones are skipped)
+#   HIVE_RESTIC_EXCLUDE      restic exclude file
+#   HIVE_RESTIC_STAGE        the staging directory hive-restic-prep wrote (a missing directory, or a .prep-failed file in it, fails the run)
+#   HIVE_RESTIC_STATE        directory for status.env (last success, last check, exit codes)
+#   HIVE_RESTIC_KEEP_DAILY/_WEEKLY/_MONTHLY/_YEARLY, HIVE_RESTIC_CHECK_SUBSET
+#   RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE (+ backend credentials in remote mode, from the tenant's own file)
+#   HIVE_RESTIC_MAINT        1 to force the weekly maintenance now (otherwise it runs on Sundays)
+#   HIVE_RESTIC_FORGET       remote mode only: 1 to prune old snapshots there (an append-only server must leave it 0)
+#   HIVE_RESTIC_INIT_FILE    remote mode only: if this file exists and the repository is missing, create it, then delete the file
+# Exit codes: 0 ok (restic exit 3, some files unreadable, is logged and counts as ok), 1 failed.
+set -uo pipefail
+umask 077
+mode=${HIVE_RESTIC_MODE:?}; tenant=${HIVE_RESTIC_TENANT:?}
+include=${HIVE_RESTIC_INCLUDE:?}; exclude=${HIVE_RESTIC_EXCLUDE:?}; state=${HIVE_RESTIC_STATE:?}
+restic_bin=${HIVE_RESTIC_BIN:-restic}
+[[ $mode == local || $mode == remote ]] || { echo "bad mode $mode" >&2; exit 1; }
+: "${RESTIC_REPOSITORY:?}"; : "${RESTIC_PASSWORD_FILE:?}"
+mkdir -p -- "$state"
+status="$state/status.env"
+now() { date +%s; }
+setkv() { # key value: rewrite one line of the status file
+  local k=$1 v=$2 tmp; tmp=$(mktemp "$state/.s.XXXXXX")
+  { grep -v "^$k=" "$status" 2>/dev/null || true; printf '%s=%s\n' "$k" "$v"; } >"$tmp" && mv -f -- "$tmp" "$status"
+}
+log() { printf 'hive-restic-run[%s/%s]: %s\n' "$mode" "$tenant" "$*"; }
+setkv last_attempt "$(now)"
+
+if ! "$restic_bin" cat config >/dev/null 2>&1; then
+  if [[ $mode == remote && -n ${HIVE_RESTIC_INIT_FILE:-} && -f ${HIVE_RESTIC_INIT_FILE} ]]; then
+    log "the repository does not exist yet; creating it as requested"
+    "$restic_bin" init || { setkv last_rc 1; log "init failed"; exit 1; }
+    rm -f -- "$HIVE_RESTIC_INIT_FILE"
+  else
+    log "cannot open the repository (missing, unreachable, or wrong password). Not creating one: a vanished repository must be noticed."
+    setkv last_rc 1; exit 1
+  fi
+fi
+
+list=$(mktemp "$state/.list.XXXXXX"); trap 'rm -f -- "$list"' EXIT
+while IFS= read -r p; do [[ -n $p && $p != \#* && -e $p ]] && printf '%s\n' "$p"; done <"$include" >"$list"
+[[ -s $list ]] || { log "nothing to back up (no listed path exists)"; setkv last_rc 1; exit 1; }
+
+"$restic_bin" backup --files-from "$list" --exclude-file "$exclude" --exclude-caches --one-file-system \
+  --host "$tenant" --tag hive --tag "$mode"
+rc=$?
+if [[ $rc -eq 3 ]]; then log "warning: some files could not be read (they changed or vanished during the run)"; rc=0; fi
+if [[ $rc -ne 0 ]]; then log "backup failed (restic exit $rc)"; setkv last_rc "$rc"; exit 1; fi
+setkv last_success "$(now)"; setkv last_rc 0
+prep_rc=0
+if [[ -n ${HIVE_RESTIC_STAGE:-} ]]; then
+  if [[ ! -d $HIVE_RESTIC_STAGE ]]; then prep_rc=1; log "the staging directory is missing: the database copies were not made"
+  elif [[ -e $HIVE_RESTIC_STAGE/.prep-failed ]]; then prep_rc=1; log "some databases could not be copied (see $HIVE_RESTIC_STAGE/.prep-failed)"; fi
+fi
+setkv last_prep_rc "$prep_rc"
+
+if [[ ${HIVE_RESTIC_MAINT:-} == 1 || $(date +%u) == 7 ]]; then
+  if [[ $mode == local || ${HIVE_RESTIC_FORGET:-0} == 1 ]]; then
+    log "weekly: pruning old snapshots"
+    "$restic_bin" forget --prune --host "$tenant" --keep-daily "${HIVE_RESTIC_KEEP_DAILY:-14}" --keep-weekly "${HIVE_RESTIC_KEEP_WEEKLY:-8}" \
+      --keep-monthly "${HIVE_RESTIC_KEEP_MONTHLY:-12}" --keep-yearly "${HIVE_RESTIC_KEEP_YEARLY:-3}" || { log "forget failed"; setkv last_forget_rc 1; }
+  fi
+  log "weekly: integrity check (structure and a ${HIVE_RESTIC_CHECK_SUBSET:-5%} sample of the data)"
+  "$restic_bin" check --read-data-subset="${HIVE_RESTIC_CHECK_SUBSET:-5%}"; crc=$?
+  setkv check_rc "$crc"; setkv last_check "$(now)"
+  [[ $crc -eq 0 ]] || { log "integrity check FAILED (exit $crc)"; exit 1; }
+fi
+[[ $prep_rc -eq 0 ]] || { log "finished, but the database copies are incomplete: reported as failed"; exit 1; }
+log "done"
+exit 0

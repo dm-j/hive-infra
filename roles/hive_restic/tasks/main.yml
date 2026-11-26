@@ -1,0 +1,15 @@
+# restic backups: dormant unless a deployment declares `restic:`. See docs/backups.md.
+- name: Deployments that declare restic backups
+  ansible.builtin.set_fact:
+    hive_restic_deps: "{{ hive_deployments | selectattr('restic', 'defined') | list }}"
+
+- name: Install restic and its scripts (only when something declares it)
+  ansible.builtin.include_tasks: install.yml
+  when: hive_restic_deps | length > 0
+
+- name: Per-deployment backups
+  ansible.builtin.include_tasks: tenant.yml
+  loop: "{{ hive_restic_deps }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

@@ -1,0 +1,137 @@
+- name: "{{ dep.name }} | root-only directories (repository, status)"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: ["{{ rs_repo }}", "{{ rs_state }}"]
+
+- name: "{{ dep.name }} | tenant-side directories (staging, remote settings, state)"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  loop:
+    - "{{ rs_home }}/.local/share/hive-backup"
+    - "{{ rs_home }}/.config/hive-backup"
+    - "{{ rs_home }}/.local/state/hive-backup"
+
+- name: "{{ dep.name }} | the repository password (generated once on this machine; the administrator copies it off: scripts/hive backup-key)"
+  ansible.builtin.shell:
+    cmd: umask 077; head -c 32 /dev/urandom | base64 > {{ rs_pass }}
+    creates: "{{ rs_pass }}"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | password file permissions"
+  ansible.builtin.file:
+    path: "{{ rs_pass }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | what is backed up (non-secret lists; paths that do not exist are skipped at run time)"
+  ansible.builtin.copy:
+    content: "{{ item.content }}\n"
+    dest: "{{ hive_restic_conf_dir }}/{{ dep.name }}.{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: include
+      content: |-
+        {% for p in hive_restic_paths + (dep.restic.paths | default([])) %}{{ rs_home }}/{{ p }}
+        {% endfor %}{{ rs_stage }}
+        {% if dep.syncthing_root is defined %}{{ dep.syncthing_root }}
+        {% endif %}
+    - name: exclude
+      content: "{{ hive_restic_exclude | join('\n') }}"
+    - name: snapdirs
+      content: "{% for p in hive_restic_snapshot_dirs %}{{ rs_home }}/{{ p }}\n{% endfor %}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: "{{ dep.name }} | create the local repository (once; a vanished repository is never silently recreated by the timer)"
+  ansible.builtin.command:
+    argv: ["{{ hive_restic_bin }}", init]
+    creates: "{{ rs_repo }}/config"
+  environment:
+    RESTIC_REPOSITORY: "{{ rs_repo }}"
+    RESTIC_PASSWORD_FILE: "{{ rs_pass }}"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | local backup service and timer (root; the tenant cannot change or delete this repository)"
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item | replace('hive-restic-local', 'hive-restic-local-' ~ dep.name) }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [hive-restic-local.service, hive-restic-local.timer]
+  register: rs_units
+
+- name: "{{ dep.name }} | reload systemd after unit changes"
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: rs_units is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | local backup timer enabled"
+  ansible.builtin.systemd:
+    name: "hive-restic-local-{{ dep.name }}.timer"
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | remote backup service and timer (the tenant's own; dormant until the tenant has configured a remote)"
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ rs_unit_dir }}/{{ item | replace('hive-restic-remote', 'hive-restic-remote') }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  loop: [hive-restic-remote.service, hive-restic-remote.timer]
+  register: rs_user_units
+
+- name: "{{ dep.name }} | reload the tenant's systemd after a unit change"
+  ansible.builtin.systemd_service:
+    scope: user
+    daemon_reload: true
+  become_user: "{{ dep.name }}"
+  environment: "{{ rs_env }}"
+  when: rs_user_units is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | remote timer enabled (it does nothing until remote.env exists)"
+  ansible.builtin.systemd_service:
+    name: hive-restic-remote.timer
+    scope: user
+    enabled: true
+    state: started
+  become_user: "{{ dep.name }}"
+  environment: "{{ rs_env }}"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | has a backup ever run?"
+  ansible.builtin.stat:
+    path: "{{ rs_state }}/status.env"
+  register: rs_status
+
+- name: "{{ dep.name }} | first backup now, so the first scheduled run is not the first proof"
+  ansible.builtin.command:
+    argv: [systemctl, start, "hive-restic-local-{{ dep.name }}.service"]
+  when: not rs_status.stat.exists and not ansible_check_mode
+
+- name: "{{ dep.name }} | has the administrator copied the repository password off this machine?"
+  ansible.builtin.stat:
+    path: "{{ hive_restic_conf_dir }}/{{ dep.name }}.escrowed"
+  register: rs_escrow
+
+- name: "PENDING ({{ dep.name }}): copy the backup password off this machine"
+  ansible.builtin.debug:
+    msg: >-
+      {{ dep.name }}: the restic password exists only on this machine. A backup nobody can open is no backup. Run
+      `scripts/hive backup-key {{ dep.name }}` in your own terminal, store the password in your password manager, then run
+      `scripts/hive backup-key {{ dep.name }} --acknowledge`.
+  when: not rs_escrow.stat.exists and not ansible_check_mode

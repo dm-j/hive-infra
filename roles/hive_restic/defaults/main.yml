@@ -1,0 +1,1 @@
+# Shared names live in inventories/*/group_vars/all.yml (verify cannot see role defaults).

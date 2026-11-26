@@ -67,3 +67,6 @@
     # Encrypted OneCLI backups: dormant until hive_backup_age_recipients is set.
     - role: hive_backup
       tags: [backup]
+    # restic backups per deployment (root-owned local repository; optional tenant-configured remote): dormant unless a deployment declares `restic:`.
+    - role: hive_restic
+      tags: [restic, backup]
