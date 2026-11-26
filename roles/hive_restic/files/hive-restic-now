@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Managed by hive-infra (hive_restic). Runs as ROOT when a tenant asks for a backup right now: the tenant creates the file
+# <request dir>/now (the only thing it can do), a systemd path unit starts this, and this script
+#   1. consumes the request (removes the file),
+#   2. unless the last backup is less than 60 seconds old, starts the tenant's local backup service and waits for it,
+#   3. writes <request dir>/result (done, rc, snapshot time, prep) for the tenant to read.
+# The request directory belongs to the tenant, so every write into it is a rename of a root-owned temporary file (a rename replaces a
+# planted symlink and never follows it); nothing in it is ever read as instructions.
+# Usage: hive-restic-now <tenant>
+set -uo pipefail
+t=${1:?usage: hive-restic-now <tenant>}
+[[ $t =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "bad tenant name" >&2; exit 1; }
+req_root=${HIVE_NOW_REQ_ROOT:-/var/lib/hive-restic-request}
+state_root=${HIVE_NOW_STATE_ROOT:-/var/lib/hive-restic}
+req="$req_root/$t"; state="$state_root/$t"
+[[ -d $req && -d $state ]] || { echo "not set up for $t" >&2; exit 1; }
+rm -f -- "$req/now"
+now=$(date +%s)
+last=$(grep '^last_success=' "$state/status.env" 2>/dev/null | tail -1 | cut -d= -f2)
+rc=0; ran=yes
+if [[ -n $last && $((now - last)) -lt ${HIVE_NOW_MIN_AGE:-60} ]]; then
+  ran=recent
+else
+  systemctl start "hive-restic-local-$t.service" || rc=$?
+fi
+kv() { grep "^$1=" "$state/status.env" 2>/dev/null | tail -1 | cut -d= -f2; }
+tmp=$(mktemp "$state/.result.XXXXXX")
+{
+  printf 'done=%s\nrc=%s\nran=%s\nsnapshot=%s\nprep=%s\n' "$(date +%s)" "$rc" "$ran" "$(kv last_success)" "$(kv last_prep_rc)"
+} >"$tmp"
+chmod 0644 "$tmp"
+mv -f -- "$tmp" "$req/result"
+exit 0

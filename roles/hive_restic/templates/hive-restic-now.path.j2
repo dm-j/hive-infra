@@ -1,0 +1,10 @@
+# Managed by hive-infra (hive_restic). {{ dep.name }} asks for a backup right now by creating this file; nothing else about it is read.
+[Unit]
+Description=On-demand backup request from {{ dep.name }}
+
+[Path]
+PathExists={{ hive_restic_request_root }}/{{ dep.name }}/now
+Unit=hive-restic-now-{{ dep.name }}.service
+
+[Install]
+WantedBy=multi-user.target

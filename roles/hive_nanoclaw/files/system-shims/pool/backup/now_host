@@ -1,0 +1,58 @@
+#!/bin/bash
+# Managed by hive-infra (a system shim; deployed into a pool only when a deployment's ceiling names backup/now).
+# Shim `backup/now`: back this account up right now, locally and, when the owner has set one up, to the off-site repository.
+# It cannot do anything else: it asks a root-run unit for a local backup by creating one file, and starts the tenant's own off-site timer's service.
+if [ "${1:-}" = "--help" ]; then
+  cat <<'JSON'
+{"description": "Use when the owner asks for a backup right now, or is about to make a change they might want to undo and wants a restore point first. Not needed for the daily automatic backups.", "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}, "timeoutMs": 330000}
+JSON
+  exit 0
+fi
+set -u
+PATH=${HIVE_SHIM_TEST_PATH:-/usr/bin:/bin}
+t=$(id -un); uid=$(id -u)
+req=${HIVE_NOW_REQ_ROOT:-/var/lib/hive-restic-request}/$t
+home=${HIVE_NOW_HOME:-$HOME}
+wait_s=${HIVE_NOW_WAIT_SECONDS:-240}
+[ -d "$req" ] || { echo "Backups on demand are not set up for this account." >&2; exit 1; }
+
+kv() { grep "^$2=" "$1" 2>/dev/null | tail -1 | cut -d= -f2; }
+when() { date -d "@$1" '+%H:%M on %d %b' 2>/dev/null || echo "just now"; }
+failed=0
+
+# 1. Local backup: ask, then wait for the answer.
+start=$(date +%s)
+rm -f "$req/result"
+: > "$req/now"
+i=0; res=""
+while [ "$i" -lt "$wait_s" ]; do
+  if [ -f "$req/result" ] && [ "$(kv "$req/result" done)" -ge "$start" ] 2>/dev/null; then res="$req/result"; break; fi
+  sleep 2; i=$((i + 2))
+done
+if [ -z "$res" ]; then
+  echo "Local backup: no answer within $wait_s seconds. It may still be running; ask the administrator to check."
+  failed=1
+elif [ "$(kv "$res" rc)" != "0" ]; then
+  echo "Local backup: FAILED. Tell the administrator."
+  failed=1
+elif [ "$(kv "$res" prep)" = "1" ]; then
+  echo "Local backup: saved at $(when "$(kv "$res" snapshot)"), but some databases could not be copied. Tell the administrator."
+  failed=1
+elif [ "$(kv "$res" ran)" = "recent" ]; then
+  echo "Local backup: already up to date (saved at $(when "$(kv "$res" snapshot)"))."
+else
+  echo "Local backup: saved at $(when "$(kv "$res" snapshot)")."
+fi
+
+# 2. Off-site backup, only if the owner has set one up.
+if [ -f "$home/.config/hive-backup/remote.env" ]; then
+  if XDG_RUNTIME_DIR=/run/user/$uid timeout 300 systemctl --user start hive-restic-remote.service >/dev/null 2>&1; then
+    echo "Off-site backup: saved at $(when "$(kv "$home/.local/state/hive-backup/status.env" last_success)")."
+  else
+    echo "Off-site backup: FAILED or timed out. The local backup is unaffected. Tell the administrator."
+    failed=1
+  fi
+else
+  echo "Off-site backup: not set up (the local backup is on this machine only)."
+fi
+exit "$failed"

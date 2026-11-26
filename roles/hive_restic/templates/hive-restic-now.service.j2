@@ -1,0 +1,9 @@
+# Managed by hive-infra (hive_restic). Answers an on-demand backup request from {{ dep.name }} (as root; see hive-restic-now).
+[Unit]
+Description=On-demand backup for {{ dep.name }}
+
+[Service]
+Type=oneshot
+ExecStart={{ hive_restic_now_bin }} {{ dep.name }}
+NoNewPrivileges=yes
+PrivateTmp=yes

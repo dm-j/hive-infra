@@ -173,7 +173,10 @@ hive_deployments:
     linger: true
     rootless_docker: true
     nanoclaw: true
-    restic: {}
+    restic: {adhoc: true}
+    # The concierge may take a backup on demand (system shim backup/now: it can only ask a root unit for a backup; nothing else).
+    nanoclaw_shims:
+      ceiling: [backup/now]
     home_timezone: America/Chicago
     # The concierge (system template hive/concierge): requests only; no CLI scope inside its container. It owns the CLI channel here, so
     # `ssh` chat with a `chat` key (when one is declared) reaches it.
@@ -181,6 +184,7 @@ hive_deployments:
       - folder: concierge
         name: Concierge
         template: hive/concierge
+        shims: [backup/now]
         config:
           cli_scope: disabled
           provider: pi

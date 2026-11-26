@@ -458,6 +458,36 @@
       loop_control:
         label: "{{ item.item.name }}"
 
+    - name: On-demand backup (the request directory belongs to the tenant, its parent to root, the path unit is on)
+      ansible.builtin.shell: |
+        t={{ item.name }}
+        echo "parent=$(stat -c '%U %a' {{ hive_restic_request_root }} 2>/dev/null || echo missing)"
+        echo "dir=$(stat -c '%U %a' {{ hive_restic_request_root }}/$t 2>/dev/null || echo missing)"
+        echo "path=$(systemctl is-enabled hive-restic-now-$t.path 2>&1 | head -1) $(systemctl is-active hive-restic-now-$t.path 2>&1 | head -1)"
+        echo "bin=$(stat -c '%U %a' {{ hive_restic_now_bin }} 2>/dev/null || echo missing)"
+      args:
+        executable: /bin/bash
+      loop: "{{ vr_deps | selectattr('restic.adhoc', 'defined') | selectattr('restic.adhoc') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: vr_now
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: On-demand backup is wired as declared
+      ansible.builtin.assert:
+        that:
+          - "'parent=root 711' in item.stdout_lines"
+          - "('dir=' ~ item.item.name ~ ' 700') in item.stdout_lines"
+          - "'path=enabled active' in item.stdout_lines"
+          - "'bin=root 755' in item.stdout_lines"
+        fail_msg: "{{ item.item.name }}: on-demand backup deviates: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: on-demand backup wired (tenant can only create the request file; root answers)."
+      loop: "{{ vr_now.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
     - name: "PENDING: copy the restic password off this machine"
       ansible.builtin.debug:
         msg: >-
@@ -1261,6 +1291,10 @@
         echo "ceilingids=$(python3 -c "$py" $d/ceiling.json 2>/dev/null || echo none)"
         echo "loose=$(find $d/pool \( -perm -g+w -o -perm -o+w -o -perm -o+r \) 2>/dev/null | wc -l)"
         echo "env=$(grep -c '^Environment=NANOCLAW_SHIMS_DIR=' $u 2>/dev/null)"
+        {% for sid in ((item.nanoclaw_shims.ceiling | default([])) if item.nanoclaw_shims is defined else []) | intersect(hive_system_shims) %}
+        f=$d/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "sys={{ sid }} $(stat -c '%U %a' $f 2>/dev/null || echo missing) $(sha256sum $f 2>/dev/null | cut -c1-12)"
+        {% endfor %}
       args:
         executable: /bin/bash
       register: verify_shims
@@ -1290,6 +1324,22 @@
       loop: "{{ verify_shims.results }}"
       loop_control:
         label: "{{ item.item.name }}"
+
+    - name: Each system shim named by a ceiling is in the pool, owned by the account, private and byte-identical to hive-infra's copy
+      vars:
+        sid: "{{ item.1 }}"
+        want: >-
+          sys={{ sid }} {{ item.0.item.name }} 700
+          {{ (lookup('ansible.builtin.file', playbook_dir ~ '/../roles/hive_nanoclaw/files/system-shims/pool/' ~ sid.split('/')[0] ~ '/'
+              ~ sid.split('/')[1] ~ '_host') | hash('sha256'))[:12] }}
+      ansible.builtin.assert:
+        that: want | trim in item.0.stdout_lines
+        fail_msg: "{{ item.0.item.name }}: the system shim {{ sid }} in the pool deviates from hive-infra's copy or is missing: {{ item.0.stdout_lines }}"
+        quiet: true
+      loop: "{{ verify_shims.results | subelements('item.nanoclaw_shims.ceiling', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+      when: item.1 in hive_system_shims
 
 - name: Verify per-deployment scratch space (dormant unless a deployment declares `scratch:`)
   hosts: hive_hosts

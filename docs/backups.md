@@ -57,6 +57,26 @@ whether the repository is new (it is created on the first run, only because you 
 settings such as `RESTIC_REST_USERNAME` or `AWS_SECRET_ACCESS_KEY` (hidden). It writes `~/.config/hive-backup/remote.env` (0600, the tenant's
 own), starts the first run, and from then on the timer keeps it fresh. Verify checks that a configured remote is fresh.
 
+## A backup on demand (the concierge's `backup_now` tool)
+
+A deployment with `restic: {adhoc: true}`, `nanoclaw_shims: {ceiling: [backup/now]}` and `shims: [backup/now]` on an agent lets that agent take a
+backup right now. It is a **system shim** (`roles/hive_nanoclaw/files/system-shims/pool/backup/now_host`, copied into the tenant's pool only when
+the ceiling names it, granted by the reconcile like any grant). The agent sees one tool, `backup_now`, with no arguments.
+
+What happens: the shim creates one file in a request directory the tenant owns (`/var/lib/hive-restic-request/<tenant>/now`); a root path unit
+sees it and runs `hive-restic-now`, which starts the tenant's local backup service, waits, and writes `result` (done, exit code, snapshot time)
+for the shim to read; then, if the tenant has configured a remote, the shim starts the tenant's own `hive-restic-remote.service` and reports
+that too. The reply to the agent is plain text, for example `Local backup: saved at 14:02 on 25 Nov.` and `Off-site backup: not set up`.
+
+What the tenant (and so the agent) can and cannot do: it can ask for a backup, nothing more. It cannot choose paths, the repository or the
+password, cannot read or delete the local repository, and cannot make root run anything but the fixed backup unit. The helper never follows
+a link planted in the request directory (it renames a root-made file over the answer), and ignores the request file's contents entirely. A
+second request less than a minute after a successful backup returns "already up to date" instead of running again.
+
+Failure is always said aloud (`FAILED`, `could not be copied`, `no answer within N seconds`), and the concierge's instructions tell it to repeat
+the tool's words and to offer an off-site setup request when none exists. A running agent container picks the new tool up when its group is
+restarted (`ncl groups restart`).
+
 ## Checks
 
 * `scripts/hive verify`: pinned binary, root-only password and repository, timer on, at least one snapshot, newest younger than 36 hours, last

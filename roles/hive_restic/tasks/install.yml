@@ -70,6 +70,7 @@
   loop:
     - {src: hive-restic-run, dest: "{{ hive_restic_run_bin }}"}
     - {src: hive-restic-prep, dest: "{{ hive_restic_prep_bin }}"}
+    - {src: hive-restic-now, dest: "{{ hive_restic_now_bin }}"}
 
 - name: Root-only parents of the repositories and status files
   ansible.builtin.file:

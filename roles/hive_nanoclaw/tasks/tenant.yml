@@ -226,6 +226,26 @@
     directory_mode: "0700"
   when: nc_shims and (hive_nanoclaw_shims_src | length) > 0
 
+- name: "{{ dep.name }} | server folders of the system shims in the pool"
+  ansible.builtin.file:
+    path: "{{ nc_shims_dir }}/pool/{{ item.split('/')[0] }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  loop: "{{ (dep.nanoclaw_shims.ceiling | default([])) | intersect(hive_system_shims) }}"
+  when: nc_shims
+
+- name: "{{ dep.name }} | system shims named by the ceiling (shipped with hive-infra, root-reviewed, owned by the account like the rest of the pool)"
+  ansible.builtin.copy:
+    src: "system-shims/pool/{{ item.split('/')[0] }}/{{ item.split('/')[1] }}_host"
+    dest: "{{ nc_shims_dir }}/pool/{{ item.split('/')[0] }}/{{ item.split('/')[1] }}_host"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  loop: "{{ (dep.nanoclaw_shims.ceiling | default([])) | intersect(hive_system_shims) }}"
+  when: nc_shims
+
 - name: "{{ dep.name }} | shim ceiling (the operator's list; the management page can only grant within it)"
   ansible.builtin.copy:
     content: "{{ {'shims': dep.nanoclaw_shims.ceiling | unique | sort} | to_nice_json }}\n"

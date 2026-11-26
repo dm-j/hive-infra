@@ -336,3 +336,8 @@ hive_restic_max_age_seconds: 129600
 hive_restic_paths: [nanoclaw/data, nanoclaw/groups, nanoclaw/.env, prefixrouter-data, prefixrouter-user, prefixrouter-user.json]
 hive_restic_snapshot_dirs: [nanoclaw/data, prefixrouter-data]
 hive_restic_exclude: ["*.db", "*.db-shm", "*.db-wal", "*.db-journal", "*.sock", "*.lock", ".stfolder", ".stversions"]
+# System shims shipped with hive-infra (roles/hive_nanoclaw/files/system-shims/pool/<server>/<name>_host). One is copied into a deployment's pool
+# only when its `nanoclaw_shims.ceiling` names it; granting it to an agent is `shims:` on that agent (reconciled additively).
+hive_system_shims: [backup/now]
+hive_restic_request_root: /var/lib/hive-restic-request
+hive_restic_now_bin: /opt/hive/bin/hive-restic-now

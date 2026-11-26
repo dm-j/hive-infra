@@ -35,7 +35,9 @@ hive_deployments:
     linger: true
     rootless_docker: true
     nanoclaw: true
-    restic: {}
+    restic: {adhoc: true}
+    nanoclaw_shims:
+      ceiling: [backup/now]
     home_timezone: "{{ hive_home_timezone | default('UTC') }}"
     # The concierge is the first and only agent: it helps the owner set up, by conversation, and writes requests; it changes nothing itself.
     # `ssh_keys` is empty: add the owner's `chat` key (a public key, not a secret) to reach it by `ssh testowner@<host>`; until then use
@@ -45,6 +47,7 @@ hive_deployments:
       - folder: concierge
         name: Concierge
         template: hive/concierge
+        shims: [backup/now]
         config:
           cli_scope: disabled
           provider: pi

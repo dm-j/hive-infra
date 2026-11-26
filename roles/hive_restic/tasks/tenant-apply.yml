@@ -135,3 +135,45 @@
       `scripts/hive backup-key {{ dep.name }}` in your own terminal, store the password in your password manager, then run
       `scripts/hive backup-key {{ dep.name }} --acknowledge`.
   when: not rs_escrow.stat.exists and not ansible_check_mode
+
+# --- On-demand backup (the `backup/now` shim): the tenant can ONLY ask, by creating one file; root does the work -----------------
+- name: "{{ dep.name }} | the parent of the request directories (root-owned; a tenant cannot rename or replace its own directory)"
+  ansible.builtin.file:
+    path: "{{ hive_restic_request_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+  when: dep.restic.adhoc | default(false)
+
+- name: "{{ dep.name }} | the request directory (the tenant writes `now` here and reads `result`)"
+  ansible.builtin.file:
+    path: "{{ hive_restic_request_root }}/{{ dep.name }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  when: dep.restic.adhoc | default(false)
+
+- name: "{{ dep.name }} | on-demand backup path unit and service"
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item | replace('hive-restic-now', 'hive-restic-now-' ~ dep.name) }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [hive-restic-now.path, hive-restic-now.service]
+  register: rs_now_units
+  when: dep.restic.adhoc | default(false)
+
+- name: "{{ dep.name }} | reload systemd after on-demand unit changes"
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: (dep.restic.adhoc | default(false)) and rs_now_units is changed and not ansible_check_mode
+
+- name: "{{ dep.name }} | on-demand backup path unit enabled"
+  ansible.builtin.systemd:
+    name: "hive-restic-now-{{ dep.name }}.path"
+    enabled: true
+    state: started
+  when: (dep.restic.adhoc | default(false)) and not ansible_check_mode

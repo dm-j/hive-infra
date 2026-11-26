@@ -26,7 +26,7 @@ const out = (data) => { console.log(JSON.stringify({ ok: true, data })); };
 const fail = (m) => { console.log(JSON.stringify({ ok: false, error: { code: 'handler-error', message: m } })); };
 const cmd = a.slice(0, 2).join(' ');
 const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s));
-if (['groups create', 'messaging-groups create', 'wirings create'].includes(cmd) || a.slice(0, 3).join(' ') === 'groups config update') fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
+if (['groups create', 'messaging-groups create', 'wirings create', 'shims grant'].includes(cmd) || a.slice(0, 3).join(' ') === 'groups config update') fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
 if (cmd === 'groups list') out(get('folder') ? s.groups.filter((g) => g.folder === get('folder')) : s.groups);
 else if (a.slice(0, 3).join(' ') === 'groups config get') out({ timezone: (s.tz || {})[get('id')] ?? null, ...((s.cfg || {})[get('id')] || {}) });
 else if (a.slice(0, 3).join(' ') === 'groups config update') { s.cfg = s.cfg || {}; const c = (s.cfg[get('id')] = s.cfg[get('id')] || {}); if (get('cli-scope') !== undefined) c.cli_scope = get('cli-scope'); if (get('provider') !== undefined) c.provider = get('provider'); if (get('model') !== undefined) c.model = get('model'); save(); out({}); }
@@ -40,6 +40,10 @@ else if (cmd === 'wirings create') {
   if (!mg || !g) { fail('not found'); process.exit(0); }
   s.wirings.push({ id: 'w' + s.wirings.length, messaging_group_id: mg.id, agent_group_id: g.id, engage_mode: get('engage-mode') || 'pattern', engage_pattern: get('engage-pattern') ?? null, sender_scope: get('sender-scope') || 'all', ignored_message_policy: get('ignored-message-policy') || 'drop', session_mode: get('session-mode') || 'shared', threads: null, priority: Number(get('priority') || 0) });
   save(); out({});
+} else if (cmd === 'shims list') out(s.shims || []);
+else if (cmd === 'shims grant') {
+  const g = s.groups.find((x) => x.folder === get('group')); if (!g) { fail('group not found'); process.exit(0); }
+  s.shims = s.shims || []; s.shims.push({ agent_group_id: g.id, shim_id: get('shim'), state: 'active', env_keys: [] }); save(); out({ granted: true });
 } else fail('unknown ' + cmd);
 `);
   chmodSync(bin, 0o755);
@@ -153,4 +157,24 @@ test('unset config is filled in on an existing group; a set but different value 
   assert.ok(f.calls().some((c) => c.includes('--provider pi')));
   assert.ok(!f.calls().some((c) => c.includes('--model')), 'a set value is never overwritten');
   assert.ok(!l.some((x) => x.startsWith('config-unset')), 'the unset one is filled and gone from the final report');
+});
+
+test('declared shims are granted (additive), re-run is clean, undeclared grants are only reported', () => {
+  const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], shims: [{ agent_group_id: 'ag-1', shim_id: 'old/thing', state: 'active', env_keys: [] }] });
+  const decl = [{ folder: 'concierge', name: 'Concierge', shims: ['backup/now'] }];
+  const lines = []; const rc = mod.run({ mode: 'apply', decl, dir: '.' }, (l) => lines.push(l));
+  assert.deepEqual(f.calls().filter((c) => c.startsWith('shims grant')), ['shims grant --group concierge --shim backup/now']);
+  assert.ok(f.state().shims.some((r) => r.shim_id === 'old/thing'), 'nothing is revoked');
+  assert.equal(rc, 1, 'the undeclared grant is drift');
+  assert.ok(lines.some((l) => /drift: concierge shim old\/thing is granted but not declared/.test(l)));
+  const again = []; mod.run({ mode: 'apply', decl, dir: '.' }, (l) => again.push(l));
+  assert.equal(f.calls().filter((c) => c.startsWith('shims grant')).length, 1, 'no second grant');
+});
+
+test('an inactive grant is reported as drift; a bad shim id is an invalid declaration', () => {
+  const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], shims: [{ agent_group_id: 'ag-1', shim_id: 'backup/now', state: 'inactive: not in the pool', env_keys: [] }] });
+  const lines = []; const rc = mod.run({ mode: 'check', decl: [{ folder: 'concierge', name: 'Concierge', shims: ['backup/now'] }], dir: '.' }, (l) => lines.push(l));
+  assert.equal(rc, 1);
+  assert.ok(lines.some((l) => /inactive: not in the pool/.test(l)));
+  assert.equal(mod.run({ mode: 'check', decl: [{ folder: 'concierge', name: 'C', shims: ['../etc/passwd'] }], dir: '.' }, () => {}), 2);
 });

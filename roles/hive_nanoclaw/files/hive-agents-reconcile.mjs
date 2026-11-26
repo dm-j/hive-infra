@@ -18,6 +18,7 @@ const WIRING_FIELDS = ['engage_mode', 'engage_pattern', 'sender_scope', 'ignored
 const MG_FIELDS = ['unknown_sender_policy'];
 const CONFIG_FIELDS = { cli_scope: ['disabled', 'group', 'global'], model: /^[A-Za-z0-9._/-]{1,80}$/, provider: /^[a-z0-9][a-z0-9_-]{0,31}$/ };
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const SHIM_RE = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export function validateDecl(decl) {
   const errors = [];
@@ -39,6 +40,7 @@ export function validateDecl(decl) {
         else if (Array.isArray(rule) ? !rule.includes(v) : !(typeof v === 'string' && rule.test(v))) errors.push(`${at}.config.${k}: not an allowed value`);
       }
     }
+    if (a.shims !== undefined && !(Array.isArray(a.shims) && a.shims.every((x) => typeof x === 'string' && SHIM_RE.test(x)))) errors.push(`${at}: shims must be a list of ids written server/name`);
     // A template ref is a path relative to the templates directory (hive/concierge, sales/sdr): plain segments, no `.`/`..`, no absolute path.
     if (a.template !== undefined && !(typeof a.template === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(a.template))) errors.push(`${at}: template must be a relative reference such as hive/concierge`);
     for (const [j, w] of (a.wirings || []).entries()) {
@@ -83,6 +85,15 @@ export function diff(decl, state) {
       if (cfg[k] === null || cfg[k] === undefined) findings.push({ kind: 'config-unset', folder: a.folder, what: `config ${k} is unset, declared ${v}`, config: k });
       else findings.push({ kind: 'drift', folder: a.folder, what: `config ${k} is ${cfg[k]}, declared ${v}`, config: k });
     }
+    if (g && Array.isArray(a.shims)) {
+      const rows = (state.shims || []).filter((r) => r.agent_group_id === g.id);
+      for (const id of a.shims) {
+        const row = rows.find((r) => r.shim_id === id);
+        if (!row) findings.push({ kind: 'missing-grant', folder: a.folder, shim: id });
+        else if (String(row.state).startsWith('inactive')) findings.push({ kind: 'drift', folder: a.folder, what: `shim ${id} is granted but ${row.state}` });
+      }
+      for (const r of rows) if (!a.shims.includes(r.shim_id)) findings.push({ kind: 'drift', folder: a.folder, what: `shim ${r.shim_id} is granted but not declared` });
+    }
     for (const w of a.wirings || []) {
       const mg = state.messagingGroups.find((m) => m.channel_type === w.channel_type && m.platform_id === w.platform_id
         && (w.instance === undefined || m.instance === w.instance));
@@ -110,7 +121,8 @@ function readState(ncl, decl) {
     if (!declaredFolders.has(g.folder)) continue;
     configs[g.id] = ncl(['groups', 'config', 'get', '--id', g.id]);
   }
-  return { groups, configs, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
+  const shims = decl.some((a) => Array.isArray(a.shims)) ? ncl(['shims', 'list']) : [];
+  return { groups, configs, shims, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
 }
 
 const flag = (k) => `--${k.replaceAll('_', '-')}`;
@@ -139,6 +151,11 @@ function applyOne(ncl, decl, findings, log) {
     ncl(['groups', 'config', 'update', '--id', g.id, flag(f.config), a.config[f.config]]);
     log(`configured ${f.folder}: ${f.config}=${a.config[f.config]} (was unset; takes effect when the group restarts)`);
   }
+  // Grants are additive: declared and missing are granted; a grant that is not declared is only reported, never revoked.
+  for (const f of by('missing-grant')) {
+    ncl(['shims', 'grant', '--group', f.folder, '--shim', f.shim]);
+    log(`granted ${f.shim} to ${f.folder}`);
+  }
   for (const f of by('missing-messaging-group')) {
     const w = decl.find((x) => x.folder === f.folder).wirings.find((x) => x.channel_type === f.channel_type && x.platform_id === f.platform_id);
     const args = ['messaging-groups', 'create', '--channel-type', w.channel_type, '--platform-id', w.platform_id];
@@ -166,7 +183,7 @@ export function run({ mode, decl, dir }, log = console.log) {
     applyOne(ncl, decl, findings, log);
     findings = diff(decl, readState(ncl, decl));
   }
-  for (const f of findings) log(`${f.kind}: ${f.folder}${f.what ? ' ' + f.what : ''}${f.channel_type ? ` ${f.channel_type}/${f.platform_id}` : ''}`);
+  for (const f of findings) log(`${f.kind}: ${f.folder}${f.what ? ' ' + f.what : ''}${f.shim ? ' ' + f.shim : ''}${f.channel_type ? ` ${f.channel_type}/${f.platform_id}` : ''}`);
   const bad = findings.filter((f) => f.kind !== 'undeclared');
   log(`agents: declared=${decl.length} problems=${bad.length} undeclared=${findings.length - bad.length}`);
   return bad.length ? 1 : 0;
