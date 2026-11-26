@@ -30,6 +30,7 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 |---|---|---|
 | OneCLI host (holds your provider keys), digest-pinned | Live | Reached by SSH tunnel as operator only. |
 | PrefixRouter (inference proxy, per-deployment tokens, usage records) | Live | Roles such as `cheap-worker` and `conversational-agent` are the contract the agents use. |
+| restic backups per tenant (root-owned local repository, tenant-configured remote; `docs/backups.md`) | Built, not applied | Dry-run clean; scripts tested with a stub restic and real SQLite; never run against the real binary. |
 | Encrypted backups of OneCLI state (age) | Live | Restore proven once, 2026-11-16. Off-machine copy not decided. |
 | Off-box embedding worker | Designed, partly built | CPU worker is Live; remote fallback needs the same model or it is refused. |
 | Images (a `look` tool with a sandbox and a multimodal role) | Designed | Agreed 2026-11-19 (`operator-todo.md` B3). Not built. |
