@@ -24,6 +24,7 @@ Do not reinvent these procedures, and do not use upstream's `add-<channel>` / `u
 * Git pushes (operator, 2026-11-24): push freely to any branch that is not a main line (`main` in hive-infra and hive-vault-tools, `hive` in the fork);
   branch when work would otherwise sit on a main line; merging or pushing a main line needs the operator's go-ahead; remind the operator of
   unmerged branches. Never force-push.
+* **`docs/my-todo.md` is the operator's action list and must stay current** (operator, 2026-11-26): whenever work leaves something only the operator can do or decide, add it there in the same session with the exact steps and a "done when" check; tick it off or delete it when it is done; then copy the file to the Syncthing root (`/home/nanotest/Hive/my-todo.md`). Never let a to-do live only in chat.
 * Each release is logged in `docs/release-log.md` (append only).
 * Debug capture of inference traffic (`debug_inference`) is for looking, not for production; check it is off when a task ends.
 
