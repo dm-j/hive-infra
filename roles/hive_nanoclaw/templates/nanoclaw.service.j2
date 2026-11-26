@@ -48,6 +48,10 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ReadWritePaths=%h/{{ hive_nanoclaw_dir_name }}
+{% if dep.restic is defined and dep.restic.adhoc | default(false) %}
+# The one place the on-demand backup shim may write (it creates `now` here; root answers). The `-` keeps the unit startable before it exists.
+ReadWritePaths=-{{ hive_restic_request_root }}/{{ dep.name }}
+{% endif %}
 InaccessiblePaths=-%h/.ssh -%h/hive-private
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

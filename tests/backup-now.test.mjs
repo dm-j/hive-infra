@@ -130,3 +130,14 @@ test('shim: --help is the self-description (a Use-when sentence, no arguments)',
   assert.deepEqual(j.inputSchema.properties, {});
   assert.ok(j.timeoutMs >= 300000 && j.timeoutMs <= 600000);
 });
+
+test('shim: if the request cannot be written it fails at once instead of waiting', async () => {
+  const w = world(); const env = shimRun(w, { HIVE_NOW_WAIT_SECONDS: '30' });
+  chmodSync(join(w.req, user), 0o500); // a read-only request directory, as under a sandboxed service
+  const t0 = Date.now();
+  const r = await runShim(env);
+  chmodSync(join(w.req, user), 0o700);
+  assert.notEqual(r.code, 0);
+  assert.ok(Date.now() - t0 < 5000, 'returned quickly');
+  rmSync(w.d, { recursive: true, force: true });
+});

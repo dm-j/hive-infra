@@ -173,6 +173,8 @@ hive_deployments:
     linger: true
     rootless_docker: true
     nanoclaw: true
+    # Inference capture on, as on nanotest (operator, 2026-11-23): used to see what the concierge's model is sent.
+    debug_inference: true
     restic: {adhoc: true}
     # The concierge may take a backup on demand (system shim backup/now: it can only ask a root unit for a backup; nothing else).
     nanoclaw_shims:
