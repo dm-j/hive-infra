@@ -80,6 +80,7 @@ This is where most of the recent work went. The vault is a Syncthing-synced Obsi
 | Importing the existing curated vault into the new compiled model | Not started | The Option A/B decision is open. |
 | Citation-support verifier (does the cited text support the claim) | Not started | Citations resolve; support is not checked. |
 | Attention file (Now / Soon / Back Burner) | Designed | |
+| Privacy page (`docs/privacy.md`) and the split-vault design (`docs/split-vault.md`: the vault on the owner's own machine behind a scoped, logged, revocable API) | Written (2026-11-26); split vault not built | Tenant-held backup keys, per-tenant capture and guard exceptions, audit trail and encrypted volumes are listed there with their status. |
 | Management page (`hive-console`) | Built, not deployed | Local repo only; independent security review due before real use. |
 
 ## 5. Operations
