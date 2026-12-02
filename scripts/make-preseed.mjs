@@ -6,13 +6,14 @@
 //   node scripts/make-preseed.mjs --user NAME ... any setting given as a flag is not asked: --user --hostname --timezone --locale --keymap
 //                                 --ssh-key-file FILE (repeatable) --ssh-key "ssh-ed25519 AAAA..." --out DIR --port 8000 --no-serve
 //                                 --serve-minutes 30 --serve-grace 300 (seconds it keeps serving the installer that fetched it) --non-interactive (never ask; needs --user and HIVE_PRESEED_HASH)
+//                                 --usb E:\ (put the answers on the Debian installer USB stick: it must be a writable stick made with Rufus in ISO Image mode)
 //
 //   The admin PASSWORD is mandatory: typed twice at a hidden prompt (at least 8 characters), stored only as a SHA-512 crypt hash.
 //   SSH public keys are optional; with none, you log in by password. Private keys are refused.
 //   Unless --no-serve (or you answer no), it then serves the file to the first private-network installer that fetches it (and keeps serving only that machine for a short grace period) and stops itself.
 //   HIVE_PRESEED_HASH supplies an existing $6$ hash instead of the prompt (scripted use; implies no questions).
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir, networkInterfaces, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -171,6 +172,90 @@ export function serveOnce({ content, port = 8000, host = '0.0.0.0', minutes = 30
   });
 }
 
+// --- the answers on the installer USB stick itself (no network, no second computer)
+// A stick made with Rufus in ISO Image mode (or the ISO extracted onto a FAT32 stick) is an ordinary writable drive. The installer mounts the stick as
+// /cdrom, so the preseed sits at its root and the two install entries of its boot menus are told where to find it. Only those two entries (Graphical
+// install, Install) change; rescue, expert and the rest do not. A stick written in DD mode (Etcher, Rufus DD mode) is read-only to Windows: not supported.
+export const PRESEED_NAME = 'hive.preseed.cfg';
+export const bootArgs = (host) => `auto=true preseed/file=/cdrom/${PRESEED_NAME} cdrom-detect/try-usb=true hostname=${host} domain=`;
+// what bootArgs() added, in any earlier run (so patching again replaces it instead of stacking a second copy)
+const OUR_ARGS = /\s+auto=true preseed\/file=\/cdrom\/hive\.preseed\.cfg cdrom-detect\/try-usb=true hostname=\S+ domain=(?=\s|$)/;
+const withArgs = (line, args) => {
+  const clean = line.replace(OUR_ARGS, '');
+  return /\s---(\s|$)/.test(clean) ? clean.replace(/\s---(\s|$)/, ` ${args} ---$1`) : `${clean} ${args}`;
+};
+const GRUB_ENTRIES = new Set(['Graphical install', 'Install']);
+
+// boot/grub/grub.cfg (UEFI): the `linux` line inside menuentry 'Graphical install' and 'Install'. Returns { text, patched }.
+export function patchGrubCfg(text, args) {
+  const lines = text.split('\n'); let want = false; let patched = 0;
+  lines.forEach((l, i) => {
+    const entry = /^\s*menuentry\b[^']*'([^']*)'/.exec(l);
+    if (entry) { want = GRUB_ENTRIES.has(entry[1]); return; }
+    if (/^\s*(submenu|\})/.test(l)) { if (/^\s*submenu/.test(l)) want = false; return; }
+    if (want && /^\s*linux\s+\S*vmlinuz\b/.test(l)) { lines[i] = withArgs(l, args); patched++; want = false; }
+  });
+  return { text: lines.join('\n'), patched };
+}
+
+// isolinux/gtk.cfg and txt.cfg (BIOS): the `append` line under label installgui / install. Returns { text, patched }.
+export function patchIsolinuxCfg(text, args) {
+  const lines = text.split('\n'); let want = false; let patched = 0;
+  lines.forEach((l, i) => {
+    const label = /^\s*label\s+(\S+)/.exec(l);
+    if (label) { want = label[1] === 'install' || label[1] === 'installgui'; return; }
+    if (want && /^\s*append\b/.test(l) && /initrd=/.test(l)) { lines[i] = withArgs(l, args); patched++; want = false; }
+  });
+  return { text: lines.join('\n'), patched };
+}
+
+// Is `root` a Debian 13 installer stick we can write to? null when it is, otherwise what is wrong (in words the operator can act on).
+export function checkStick(root) {
+  const info = join(root, '.disk', 'info');
+  if (!existsSync(info)) return `${root} is not a Debian installer stick: it has no .disk/info. A stick written in DD mode (balenaEtcher, or Rufus's DD mode) cannot be changed from Windows: write it again with Rufus in "ISO Image mode".`;
+  const label = readFileSync(info, 'utf8').trim();
+  if (!/^Debian GNU\/Linux 13\b/.test(label)) return `${root} holds "${label}", not a Debian 13 installer.`;
+  for (const f of ['install.amd/vmlinuz', 'boot/grub/grub.cfg']) if (!existsSync(join(root, f))) return `${root} is missing ${f}: it does not look like a complete Debian 64-bit installer.`;
+  return null;
+}
+
+// Debian installer sticks already plugged in: Windows drive letters, or the usual mount points elsewhere.
+export function findInstallerSticks(roots) {
+  if (!roots) {
+    if (process.platform === 'win32') roots = 'DEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `${l}:\\`);
+    else {
+      roots = [];
+      for (const base of ['/media', '/run/media', '/Volumes', '/mnt']) {
+        try { for (const d of readdirSync(base)) { roots.push(join(base, d)); try { for (const e of readdirSync(join(base, d))) roots.push(join(base, d, e)); } catch { /* not a directory of mounts */ } } } catch { /* base absent */ }
+      }
+    }
+  }
+  return roots.filter((r) => { try { return checkStick(r) === null; } catch { return false; } });
+}
+
+// Puts the preseed on the stick and points the install entries at it. Everything is checked and computed BEFORE the first write, so a refusal
+// leaves the stick untouched; each boot file it changes is first copied once to <name>.hive-orig.
+export function prepareUsb(root, presseed, host) {
+  const problem = checkStick(root); if (problem) refuse(problem);
+  const args = bootArgs(host);
+  const plan = [];
+  const grub = join(root, 'boot', 'grub', 'grub.cfg');
+  const g = patchGrubCfg(readFileSync(grub, 'utf8'), args);
+  if (!g.patched) refuse('the UEFI boot menu (boot/grub/grub.cfg) has no "Install" or "Graphical install" entry I recognise: this Debian image is laid out differently. Nothing was changed on the stick; use the boot line printed by --no-serve instead.');
+  plan.push({ file: grub, text: g.text });
+  let bios = 0;
+  for (const name of ['gtk.cfg', 'txt.cfg']) {
+    const f = join(root, 'isolinux', name);
+    if (!existsSync(f)) continue;
+    const r = patchIsolinuxCfg(readFileSync(f, 'utf8'), args);
+    if (r.patched) { plan.push({ file: f, text: r.text }); bios += r.patched; }
+  }
+  for (const p of plan) { const orig = `${p.file}.hive-orig`; if (!existsSync(orig)) copyFileSync(p.file, orig); }
+  for (const p of plan) writeFileSync(p.file, p.text);
+  writeFileSync(join(root, PRESEED_NAME), presseed);
+  return { uefiEntries: g.patched, biosEntries: bios, files: plan.map((p) => p.file) };
+}
+
 // --- terminal input: one line, optionally hidden (works in cmd, PowerShell, Windows Terminal, and POSIX terminals)
 // Applies one chunk of raw keystrokes to the line being typed (pure, so it is tested without a terminal). Returns { buf, echo, done?, cancel?, skipLF? }:
 // `echo` is what to print (nothing for a hidden prompt); `skipLF` says the line ended with a CR, so an LF straight after it (a pasted CRLF) is not an Enter.
@@ -272,13 +357,30 @@ export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDi
         password = p1; break;
       }
     }
-    const serve = preset.serve === false ? false
+    // Where the installer finds the answers: on the installer USB stick itself (no network, no second computer), or served from this computer.
+    let usb;
+    if (preset.usb !== undefined) { usb = preset.usb || undefined; if (usb) say(`  USB stick: ${usb}   (given as a flag)`); }
+    else {
+      const found = defaults.sticks ?? [];
+      say('\n  The answers can go on the Debian installer USB stick itself, so the server needs no network to fetch them. The stick must have been written with Rufus in "ISO Image mode".');
+      found.forEach((f, i) => say(`    ${i + 1}) ${f}   (a Debian 13 installer)`));
+      for (;;) {
+        const a = (await io.line(`USB stick: ${found.length ? 'number, ' : ''}drive or folder path, or ${found.length === 1 ? 'Enter for 1' : 'Enter to skip and serve over the network instead'}${found.length === 1 ? ', "no" to serve over the network' : ''}: `)).trim().replace(/^"(.*)"$/, '$1');
+        if (!a) { usb = found.length === 1 ? found[0] : undefined; break; }
+        if (/^(no|n|skip|none)$/i.test(a)) { usb = undefined; break; }
+        const path = /^\d+$/.test(a) ? found[Number(a) - 1] : a;
+        const problem = path ? checkStick(path) : `no entry ${a} in the list`;
+        if (problem) { say(`  ${problem}`); continue; }
+        usb = path; break;
+      }
+    }
+    const serve = usb ? false : preset.serve === false ? false
       : ['', 'y', 'yes'].includes((await io.line('\nServe the file to the installer from this computer now? [Y/n]: ')).trim().toLowerCase());
 
-    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  serve now     : ${serve ? 'yes (to the first installer that asks, then stops)' : 'no'}`);
+    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  answers go to : ${usb ? `the USB stick ${usb} (its boot menu is changed; originals are kept as *.hive-orig)` : serve ? 'the installer, served from this computer (to the first installer that asks, then stops)' : 'a file only (you hand it over yourself)'}`);
     say('  Not preseeded, by design: which disk is erased, and the final "write the changes" confirmation. You answer those.');
     const c = (await io.line('\nWrite it? [Y]es / [n]o, start over: ')).trim().toLowerCase();
-    if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve };
+    if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve, usb };
     say('\nStarting over.');
   }
 }
@@ -292,6 +394,7 @@ async function main(argv) {
       case '--locale': o.locale = val(i++); break; case '--keymap': o.keymap = val(i++); break; case '--out': o.out = val(i++); break;
       case '--port': o.port = Number(val(i++)); break; case '--serve-minutes': o.minutes = Number(val(i++)); break;
       case '--no-serve': o.serve = false; break; case '--serve-grace': o.grace = Number(val(i++)); break;
+      case '--usb': o.usb = val(i++); break;
       case '--non-interactive': o.nonInteractive = true; break;
       case '--ssh-key-file': { const f = val(i++); if (!existsSync(f)) refuse(`no such key file: ${f}`); o.keys.push(...parseKeys(readFileSync(f, 'utf8'), f)); break; }
       case '--ssh-key': o.keys.push(...parseKeys(val(i++), '--ssh-key')); break;
@@ -307,9 +410,9 @@ async function main(argv) {
   if (process.env.HIVE_PRESEED_HASH) o.hash = process.env.HIVE_PRESEED_HASH;
   else if (process.stdin.isTTY && !o.nonInteractive) {
     const io = { say: (t) => console.error(t), line: (p) => readLine(p, false), hidden: (p) => readLine(p, true) };
-    const preset = { user: o.user, host: hostGiven ? o.host : undefined, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false };
-    const w = await wizard(io, preset, { ...detectDefaults({ login: userInfo().username }), host: o.host });
-    Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve });
+    const preset = { user: o.user, host: hostGiven ? o.host : undefined, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false, usb: o.usb };
+    const w = await wizard(io, preset, { ...detectDefaults({ login: userInfo().username }), host: o.host, sticks: findInstallerSticks() });
+    Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve, usb: w.usb });
     o.hash = sha512crypt(w.password);
   } else {
     if (!o.user) refuse('--user is required when not asking questions (the admin account; it gets sudo)');
@@ -320,6 +423,17 @@ async function main(argv) {
   const file = join(o.out, 'hive.preseed.cfg');
   writeFileSync(file, text, { mode: 0o600 });
   console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash: do not publish it)`);
+  if (o.usb) {
+    const r = prepareUsb(o.usb, text, o.host);
+    console.log(`
+The USB stick ${o.usb} is ready: ${PRESEED_NAME} is on it, and ${r.uefiEntries} UEFI and ${r.biosEntries} BIOS menu entr${r.uefiEntries + r.biosEntries === 1 ? 'y' : 'ies'} (Install, Graphical install) now point at it. Originals are kept as *.hive-orig.
+Plug it into the server and boot from it. Choose "Graphical install" or "Install": there is nothing to type, and this computer is not needed again.
+Do NOT use the other menu entries (Advanced options, Automated install): they are not set up for this.
+Everything is answered except which disk to erase and the final "write the changes" confirmation: you do those.
+After the reboot, ssh in as ${o.user} and follow docs/blank-to-agent.md Part 2 (the file ~/START-HERE.txt says what to type).
+The stick now holds your password hash in ${PRESEED_NAME}: when the install is done, delete that file (or reformat the stick), and do not leave the stick lying around.`);
+    return 0;
+  }
   const grace = Number.isFinite(o.grace) && o.grace >= 0 ? o.grace : GRACE_SECONDS;
   const addrs = lanAddresses();
   const ip = addrs[0]?.address ?? 'THIS-COMPUTERS-IP';

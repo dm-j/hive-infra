@@ -88,10 +88,24 @@ It asks one question at a time and shows the default in `[brackets]`; **Enter ac
 | Time zone, locale, keyboard layout | Defaults: your PC's time zone, `en_GB.UTF-8`, `gb`. |
 | SSH public key (optional) | Lists the `.pub` files in `~\.ssh`; give a number or a path, repeat for more, Enter to skip or finish. Private keys are refused. With a key you can log in without the password. |
 | Password (**required**) | Hidden, typed twice, at least 8 characters. Stored only as a hash. |
-| Serve it now? | Default yes. |
+| USB stick | If a Debian 13 installer stick is plugged in (made with Rufus in **ISO Image mode**, step 2 above), it is offered: Enter puts the answers on the stick (see below). Say `no` to serve them over the network instead. |
+| Serve it now? | Only asked when no stick was chosen. Default yes. |
 
 Then it shows a summary and asks **Write it? [Y]es / [n]o, start over**. Ctrl+C at any point cancels and writes nothing.
-Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--no-serve`; see `--help`) is not asked.
+Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--usb`, `--no-serve`; see `--help`) is not asked.
+
+**Putting the answers on the USB stick (no network, no second computer needed while installing).** A stick written by Rufus in ISO Image mode is an ordinary
+writable drive. With the stick plugged in (and only then; **balenaEtcher or Rufus's DD mode will not do**, they leave the stick read-only to Windows), choose it at the
+USB question or run `node scripts\make-preseed.mjs --usb E:\`. The generator checks it is a Debian 13 64-bit installer and then:
+
+* writes `hive.preseed.cfg` at the stick's top level (the installer sees the stick as `/cdrom`);
+* adds `auto=true preseed/file=/cdrom/hive.preseed.cfg cdrom-detect/try-usb=true hostname=... domain=` to the **Install** and **Graphical install** entries of the UEFI
+  and BIOS boot menus only (rescue, expert and the automated entries are left alone), after copying each changed file once to `<name>.hive-orig`.
+
+It refuses, and changes nothing, if the stick is not a Debian 13 installer or its menus look different. Boot the stick and choose **Install** or **Graphical install**
+(not "Advanced options"). If the installer cannot find the file it simply asks the questions as usual: nothing is lost, and you can use the network route instead.
+The stick now holds your password hash: **delete `hive.preseed.cfg` from the stick when the install is done**, or reformat it. The stick's `md5sum.txt` no longer matches
+the two menu files, which only matters if you run the installer's "verify media" check.
 
 It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot line of the Debian 13 netinst USB
 (`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive-3fa9 domain=`, with your machine's name), and then **serves the file to the installer** and stops by itself
@@ -104,7 +118,7 @@ In the questions, arrow keys do nothing (use Backspace to correct); the password
 Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
 (do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
-**Status: the generator and its guided flow are tested with scripted answers; the preseed has not yet been run through a real Debian 13 installer.**
+**Status: the generator, its guided flow and the stick preparation are tested (the stick patching also against the real 13.7 menu files); the preseed has not yet been run through a real Debian 13 installer, so whether the installer finds the file on an extracted stick is unconfirmed.**
 
 ## Part 2. Admin: run the installer
 

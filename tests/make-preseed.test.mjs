@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -235,25 +235,25 @@ function scripted(lines, hidden = []) {
 const DEF = { user: undefined, host: 'hive', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb' };
 
 test('wizard: Enter accepts every default; the password is asked twice; serving defaults to yes', async () => {
-  const s = scripted(['dave', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  const s = scripted(['dave', '', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
   const r = await m.wizard(s.io, {}, DEF, tmp());
-  assert.deepEqual(r, { user: 'dave', host: 'hive', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [], password: 'longenough1', serve: true });
+  assert.deepEqual(r, { user: 'dave', host: 'hive', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [], password: 'longenough1', serve: true, usb: undefined });
   assert.ok(s.asked.some((p) => /Admin account name \(required\)/.test(p)), 'the account has no default and says so');
   assert.ok(s.asked.some((p) => /Machine hostname \[hive\]/.test(p)), 'defaults are shown in brackets');
   assert.ok(s.said.join('\n').includes('which disk is erased'), 'the summary says what is left to the human');
 });
 
 test('wizard: a suggested account name from the login is offered as the default', async () => {
-  const s = scripted(['', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  const s = scripted(['', '', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
   const r = await m.wizard(s.io, {}, m.detectDefaults({ login: 'Sming' }), tmp());
   assert.equal(r.user, 'sming');
 });
 
 test('wizard: bad answers are explained and re-asked, never accepted and never fatal', async () => {
-  const s = scripted(['root', 'dave', 'Bad_Host', 'nas', 'not a zone', '', 'en_GB', '', 'GB', 'us', '', 'no', 'y'],
+  const s = scripted(['root', 'dave', 'Bad_Host', 'nas', 'not a zone', '', 'en_GB', '', 'GB', 'us', '', '', 'no', 'y'],
     ['short', 'longenough1', 'different1', 'longenough1', 'longenough1']);
   const r = await m.wizard(s.io, {}, DEF, tmp());
-  assert.deepEqual({ ...r, password: '-' }, { user: 'dave', host: 'nas', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'us', keys: [], password: '-', serve: false });
+  assert.deepEqual({ ...r, password: '-' }, { user: 'dave', host: 'nas', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'us', keys: [], password: '-', serve: false, usb: undefined });
   assert.equal(r.password, 'longenough1');
   const said = s.said.join('\n');
   for (const re of [/not root/, /lowercase letters, digits and hyphens/, /IANA time zone/, /form like en_GB\.UTF-8/, /keyboard layout code/, /at least 8 characters/, /They differ/]) assert.match(said, re);
@@ -265,7 +265,7 @@ test('wizard: SSH keys are optional, offered by number, validated, repeatable; p
   writeFileSync(join(dir, 'junk.pub'), 'hello\n');
   writeFileSync(join(dir, 'id_a'), '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n');
   const other = join(dir, 'other.txt'); writeFileSync(other, `${second}\n`);
-  const s = scripted(['dave', '', '', '', '', '1', '/no/such/file', join(dir, 'id_a'), '2', `"${other}"`, '', '', ''], ['longenough1', 'longenough1']);
+  const s = scripted(['dave', '', '', '', '', '1', '/no/such/file', join(dir, 'id_a'), '2', `"${other}"`, '', '', '', ''], ['longenough1', 'longenough1']);
   const r = await m.wizard(s.io, {}, DEF, dir);
   assert.deepEqual(r.keys, [KEY, second]);
   const said = s.said.join('\n');
@@ -278,9 +278,9 @@ test('wizard: SSH keys are optional, offered by number, validated, repeatable; p
 test('wizard: settings given as flags are not asked; "n" at the summary starts the questions again', async () => {
   const preset = { user: 'dave', host: 'nas', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [KEY], serve: false };
   // round 1: time zone, confirm "n"; round 2: time zone, confirm
-  const s = scripted(['', 'n', '', ''], ['longenough1', 'longenough1', 'longenough1', 'longenough1']);
+  const s = scripted(['', '', 'n', '', '', ''], ['longenough1', 'longenough1', 'longenough1', 'longenough1']);
   const r = await m.wizard(s.io, preset, DEF, tmp());
-  assert.deepEqual({ ...r, password: '-' }, { user: 'dave', host: 'nas', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [KEY], password: '-', serve: false });
+  assert.deepEqual({ ...r, password: '-' }, { user: 'dave', host: 'nas', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [KEY], password: '-', serve: false, usb: undefined });
   assert.ok(!s.asked.some((p) => /Admin account|Machine hostname|Keyboard|Locale|SSH key|Serve the file/.test(p)), 'flagged settings are not asked');
   assert.equal(s.asked.filter((p) => /Time zone/.test(p)).length, 2, 'asked again after starting over');
   assert.ok(s.said.join('\n').includes('Starting over'));
@@ -307,7 +307,7 @@ test('CLI: the file and the printed boot line carry the SAME random hostname; --
 });
 
 test('wizard: the offered hostname default is the random one, and flagged host is honoured', async () => {
-  const s = scripted(['dave', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  const s = scripted(['dave', '', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
   const r = await m.wizard(s.io, {}, { ...DEF, host: 'hive-ab12' }, tmp());
   assert.equal(r.host, 'hive-ab12');
   assert.ok(s.asked.some((p) => p.includes('Machine hostname [hive-ab12]')));
@@ -327,4 +327,132 @@ test('CLI: --help shows the whole header; with no terminal and no hash it refuse
   const r = run(['--user', 'dave', '--out', out]);
   assert.equal(r.status, 2); assert.match(r.stderr, /password is mandatory/);
   assert.ok(!existsSync(join(out, 'hive.preseed.cfg')), 'nothing written without a password');
+});
+
+// ---------- the answers on the installer USB stick (menus as shipped on the Debian 13.7 netinst ISO)
+const GRUB = `menuentry --hotkey=g 'Graphical install' {
+    set background_color=black
+    linux    /install.amd/vmlinuz vga=788 --- quiet
+    initrd   /install.amd/gtk/initrd.gz
+}
+menuentry --hotkey=i 'Install' {
+    set background_color=black
+    linux    /install.amd/vmlinuz vga=788 --- quiet
+    initrd   /install.amd/initrd.gz
+}
+submenu --hotkey=a 'Advanced options ...' {
+    menuentry '... Expert install' {
+        linux    /install.amd/vmlinuz priority=low vga=788 ---
+        initrd   /install.amd/initrd.gz
+    }
+    menuentry '... Rescue mode' {
+        linux    /install.amd/vmlinuz vga=788 rescue/enable=true --- quiet
+        initrd   /install.amd/initrd.gz
+    }
+    menuentry '... Automated install' {
+        linux    /install.amd/vmlinuz auto=true priority=critical vga=788 --- quiet
+        initrd   /install.amd/initrd.gz
+    }
+}
+`;
+const GTK = 'default installgui\nlabel installgui\n\tmenu label ^Graphical install\n\tmenu default\n\tkernel /install.amd/vmlinuz\n\tappend vga=788 initrd=/install.amd/gtk/initrd.gz --- quiet\n';
+const TXT = 'label install\n\tmenu label ^Install\n\tkernel /install.amd/vmlinuz\n\tappend vga=788 initrd=/install.amd/initrd.gz --- quiet \nlabel rescue\n\tkernel /install.amd/vmlinuz\n\tappend vga=788 initrd=/install.amd/initrd.gz rescue/enable=true --- quiet\n';
+
+test('bootArgs: points the installer at the file on the stick, with the hostname', () => {
+  assert.equal(m.bootArgs('nas'), 'auto=true preseed/file=/cdrom/hive.preseed.cfg cdrom-detect/try-usb=true hostname=nas domain=');
+});
+
+test('patchGrubCfg: only Install and Graphical install change; arguments go before "---"; patching again replaces, not stacks', () => {
+  const a = m.patchGrubCfg(GRUB, m.bootArgs('nas'));
+  assert.equal(a.patched, 2);
+  const orig = GRUB.split('\n');
+  const changed = a.text.split('\n').filter((l, i) => l !== orig[i]);
+  assert.equal(changed.length, 2);
+  for (const l of changed) assert.match(l, /vga=788 auto=true preseed\/file=\/cdrom\/hive\.preseed\.cfg cdrom-detect\/try-usb=true hostname=nas domain= --- quiet/);
+  assert.ok(a.text.includes('rescue/enable=true --- quiet') && a.text.includes('priority=low vga=788 ---\n') && a.text.includes('auto=true priority=critical vga=788'), 'expert, rescue and automated entries are untouched');
+  const b = m.patchGrubCfg(a.text, m.bootArgs('other'));
+  assert.equal(b.patched, 2);
+  assert.equal(b.text.split('hostname=').length - 1, 2, 'two entries, one hostname each');
+  assert.ok(b.text.includes('hostname=other') && !b.text.includes('hostname=nas'));
+  assert.equal(m.patchGrubCfg("menuentry 'Something else' {\n linux /vmlinuz\n}\n", 'x').patched, 0);
+});
+
+test('patchIsolinuxCfg: the install labels change; rescue does not; no "---" means the arguments are appended', () => {
+  const g = m.patchIsolinuxCfg(GTK, m.bootArgs('nas'));
+  assert.equal(g.patched, 1); assert.match(g.text, /append vga=788 initrd=\/install\.amd\/gtk\/initrd\.gz auto=true .* domain= --- quiet/);
+  const t = m.patchIsolinuxCfg(TXT, m.bootArgs('nas'));
+  assert.equal(t.patched, 1);
+  assert.ok(t.text.includes('initrd=/install.amd/initrd.gz rescue/enable=true --- quiet'), 'rescue untouched');
+  const bare = m.patchIsolinuxCfg('label install\n\tappend initrd=/i.gz\n', 'ARGS');
+  assert.equal(bare.text, 'label install\n\tappend initrd=/i.gz ARGS\n');
+  assert.equal(m.patchIsolinuxCfg(t.text, m.bootArgs('x')).text.split('auto=true').length - 1, 1);
+});
+
+function fakeStick({ label = 'Debian GNU/Linux 13.7.0 "Trixie" - Official amd64 NETINST', kernel = true, grub = GRUB } = {}) {
+  const root = tmp();
+  mkdirSync(join(root, '.disk'), { recursive: true }); writeFileSync(join(root, '.disk', 'info'), `${label}\n`);
+  mkdirSync(join(root, 'install.amd'), { recursive: true }); if (kernel) writeFileSync(join(root, 'install.amd', 'vmlinuz'), 'k');
+  mkdirSync(join(root, 'boot', 'grub'), { recursive: true }); writeFileSync(join(root, 'boot', 'grub', 'grub.cfg'), grub);
+  mkdirSync(join(root, 'isolinux'), { recursive: true });
+  writeFileSync(join(root, 'isolinux', 'gtk.cfg'), GTK); writeFileSync(join(root, 'isolinux', 'txt.cfg'), TXT);
+  return root;
+}
+
+test('checkStick: accepts a Debian 13 installer tree; refuses others in words (DD-mode stick, Debian 12, missing kernel)', () => {
+  assert.equal(m.checkStick(fakeStick()), null);
+  assert.match(m.checkStick(tmp()), /ISO Image mode/);
+  assert.match(m.checkStick(fakeStick({ label: 'Debian GNU/Linux 12.5.0 "Bookworm"' })), /not a Debian 13/);
+  assert.match(m.checkStick(fakeStick({ kernel: false })), /install\.amd\/vmlinuz/);
+});
+
+test('findInstallerSticks: only roots that pass checkStick', () => {
+  const good = fakeStick(); const bad = tmp();
+  assert.deepEqual(m.findInstallerSticks([bad, good, join(bad, 'nope')]), [good]);
+});
+
+test('prepareUsb: writes the preseed, patches both menus, keeps the originals once; a repeat run keeps the FIRST original', () => {
+  const root = fakeStick();
+  const r = m.prepareUsb(root, 'PRESEED-1', 'nas');
+  assert.deepEqual([r.uefiEntries, r.biosEntries], [2, 2]);
+  assert.equal(readFileSync(join(root, 'hive.preseed.cfg'), 'utf8'), 'PRESEED-1');
+  assert.equal(readFileSync(join(root, 'boot', 'grub', 'grub.cfg.hive-orig'), 'utf8'), GRUB);
+  assert.equal(readFileSync(join(root, 'isolinux', 'gtk.cfg.hive-orig'), 'utf8'), GTK);
+  assert.match(readFileSync(join(root, 'isolinux', 'txt.cfg'), 'utf8'), /hostname=nas/);
+  m.prepareUsb(root, 'PRESEED-2', 'other');
+  assert.equal(readFileSync(join(root, 'boot', 'grub', 'grub.cfg.hive-orig'), 'utf8'), GRUB, 'original not overwritten by the patched one');
+  assert.equal(readFileSync(join(root, 'hive.preseed.cfg'), 'utf8'), 'PRESEED-2');
+  assert.ok(!readFileSync(join(root, 'boot', 'grub', 'grub.cfg'), 'utf8').includes('hostname=nas'));
+});
+
+test('prepareUsb: a stick it cannot understand is refused with nothing written', () => {
+  const root = fakeStick({ grub: "menuentry 'Other' {\n linux /vmlinuz\n}\n" });
+  assert.throws(() => m.prepareUsb(root, 'P', 'nas'), /no "Install" or "Graphical install" entry/);
+  assert.ok(!existsSync(join(root, 'hive.preseed.cfg')) && !existsSync(join(root, 'isolinux', 'gtk.cfg.hive-orig')) && !readFileSync(join(root, 'isolinux', 'gtk.cfg'), 'utf8').includes('auto=true'));
+  assert.throws(() => m.prepareUsb(tmp(), 'P', 'nas'), /not a Debian installer stick/);
+});
+
+test('CLI --usb: writes the stick, starts no server, says to delete the file afterwards; a bad path fails clearly', () => {
+  const root = fakeStick();
+  const r = run(['--user', 'dave', '--hostname', 'nas', '--usb', root, '--out', tmp()], { HIVE_PRESEED_HASH: HASH });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /is ready/); assert.match(r.stdout, /delete that file/);
+  const cfg = readFileSync(join(root, 'hive.preseed.cfg'), 'utf8');
+  assert.ok(cfg.includes('d-i passwd/username string dave') && cfg.includes('d-i netcfg/get_hostname string nas'));
+  const bad = run(['--user', 'dave', '--usb', tmp(), '--out', tmp()], { HIVE_PRESEED_HASH: HASH });
+  assert.notEqual(bad.status, 0); assert.match(bad.stderr + bad.stdout, /not a Debian installer stick/);
+});
+
+test('wizard: a stick found is offered and Enter takes it (no serve question); "no" serves instead; a bad path is explained and re-asked', async () => {
+  const stick = fakeStick();
+  let s = scripted(['dave', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  let r = await m.wizard(s.io, {}, { ...DEF, sticks: [stick] }, tmp());
+  assert.equal(r.usb, stick); assert.equal(r.serve, false);
+  assert.ok(!s.asked.some((p) => /Serve the file/.test(p)));
+  s = scripted(['dave', '', '', '', '', '', 'no', '', ''], ['longenough1', 'longenough1']);
+  r = await m.wizard(s.io, {}, { ...DEF, sticks: [stick] }, tmp());
+  assert.equal(r.usb, undefined); assert.equal(r.serve, true);
+  s = scripted(['dave', '', '', '', '', '', tmp(), '2', stick, ''], ['longenough1', 'longenough1']);
+  r = await m.wizard(s.io, {}, DEF, tmp());
+  assert.equal(r.usb, stick);
+  assert.match(s.said.join('\n'), /ISO Image mode/);
 });
