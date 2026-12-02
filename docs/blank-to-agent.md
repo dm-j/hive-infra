@@ -94,8 +94,12 @@ Then it shows a summary and asks **Write it? [Y]es / [n]o, start over**. Ctrl+C 
 Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--no-serve`; see `--help`) is not asked.
 
 It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot line of the Debian 13 netinst USB
-(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive-3fa9 domain=`, with your machine's name), and then **serves the file once** to the installer and stops by itself
+(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive-3fa9 domain=`, with your machine's name), and then **serves the file to the installer** and stops by itself
 (only to home-network addresses; allow Node.js through the Windows firewall on *private* networks if asked). Leave that window open until it says the installer fetched it.
+After the first fetch it serves **only that machine** for 5 more minutes (`--serve-grace`), because the Debian installer may ask for the file more than once, and then stops.
+The address in the boot line is your PC's home-network address (a `192.168.x.x`, `10.x.x.x` or `172.16-31.x.x` one on a real adapter). Addresses from Tailscale, WSL, Hyper-V
+and Docker are listed afterwards as "probably not the server's network", because the server cannot reach them; if the line it printed is not the one the server's network uses, replace it.
+In the questions, arrow keys do nothing (use Backspace to correct); the password prompt shows nothing as you type.
 
 Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
 (do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.

@@ -5,11 +5,11 @@
 //   node scripts/make-preseed.mjs                 guided: asks each setting in turn (Enter accepts the default), then a summary to confirm
 //   node scripts/make-preseed.mjs --user NAME ... any setting given as a flag is not asked: --user --hostname --timezone --locale --keymap
 //                                 --ssh-key-file FILE (repeatable) --ssh-key "ssh-ed25519 AAAA..." --out DIR --port 8000 --no-serve
-//                                 --serve-minutes 30 --non-interactive (never ask; needs --user and HIVE_PRESEED_HASH)
+//                                 --serve-minutes 30 --serve-grace 300 (seconds it keeps serving the installer that fetched it) --non-interactive (never ask; needs --user and HIVE_PRESEED_HASH)
 //
 //   The admin PASSWORD is mandatory: typed twice at a hidden prompt (at least 8 characters), stored only as a SHA-512 crypt hash.
 //   SSH public keys are optional; with none, you log in by password. Private keys are refused.
-//   Unless --no-serve (or you answer no), it then serves the file ONCE to a private-network address and stops itself.
+//   Unless --no-serve (or you answer no), it then serves the file to the first private-network installer that fetches it (and keeps serving only that machine for a short grace period) and stops itself.
 //   HIVE_PRESEED_HASH supplies an existing $6$ hash instead of the prompt (scripted use; implies no questions).
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
@@ -114,7 +114,8 @@ export function render(o, template = readFileSync(TEMPLATE, 'utf8')) {
   return { text: out.replace(/\r\n/g, '\n'), late: values.LATE };
 }
 
-// --- serving: once, to private addresses only, then stop
+// --- serving: to private addresses only, to the first installer that fetches it, then stop
+const GRACE_SECONDS = 300;
 export function isPrivateAddress(a = '') {
   a = a.replace(/^::ffff:/, '');
   if (a === '::1' || /^fe80:/i.test(a) || /^f[cd][0-9a-f]{2}:/i.test(a)) return true;
@@ -123,15 +124,46 @@ export function isPrivateAddress(a = '') {
   return x === 10 || x === 127 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 169 && y === 254);
 }
 
-export function serveOnce({ content, port = 8000, host = '0.0.0.0', minutes = 30, name = 'hive.preseed.cfg', log = () => {} }) {
+// Which of this computer's addresses to put on the boot line. The installer is a NEW machine on the home network, so the right one is a home-network
+// address on a real adapter. A Tailscale address (100.64.0.0/10) is not reachable from it, and the virtual adapters of WSL, Hyper-V, Docker and VMs
+// are not on the home network either; they are listed last, never first. Best first.
+const VIRTUAL_ADAPTER = /vethernet|wsl|hyper-v|docker|vbox|virtualbox|vmware|vmnet|veth|virbr|br-|tailscale|zerotier|utun|bluetooth|loopback/i;
+export function lanAddresses(ifaces = networkInterfaces()) {
+  const found = [];
+  for (const [name, list] of Object.entries(ifaces)) for (const n of list || []) {
+    if (!n || n.internal || !(n.family === 'IPv4' || n.family === 4)) continue;
+    const [a, b] = n.address.split('.').map(Number);
+    let score;
+    if (a === 169 && b === 254) continue;                       // link-local: no address was given
+    else if (a === 192 && b === 168) score = 0;
+    else if (a === 10) score = 1;
+    else if (a === 172 && b >= 16 && b <= 31) score = 2;
+    else if (a === 100 && b >= 64 && b <= 127) score = 8;       // carrier-grade NAT range: Tailscale
+    else score = 9;                                             // anything else is not a home network
+    if (VIRTUAL_ADAPTER.test(name)) score += 20;
+    found.push({ address: n.address, adapter: name, score });
+  }
+  return found.sort((x, y) => x.score - y.score);
+}
+
+// Serves `content` to private-network addresses only. After the first successful fetch it keeps serving THAT SAME address for `graceMs` after its
+// last fetch (the Debian installer may ask for the file more than once) and then stops; any other address is refused from then on.
+export function serveOnce({ content, port = 8000, host = '0.0.0.0', minutes = 30, graceMs = 0, name = 'hive.preseed.cfg', log = () => {} }) {
   return new Promise((resolveServe) => {
-    let done = false;
-    const finish = (how) => { if (done) return; done = true; clearTimeout(timer); server.close(); server.closeAllConnections?.(); resolveServe(how); };
+    let done = false, owner = null, graceTimer = null, fetches = 0;
+    const finish = (how) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(graceTimer); server.close(); server.closeAllConnections?.(); resolveServe(how); };
     const server = createServer((req, res) => {
-      if (!isPrivateAddress(req.socket.remoteAddress)) { log(`refused ${req.socket.remoteAddress} (not a private network address)`); res.writeHead(403).end(); return; }
+      const from = req.socket.remoteAddress;
+      if (!isPrivateAddress(from)) { log(`refused ${from} (not a private network address)`); res.writeHead(403).end(); return; }
       if (req.method !== 'GET' || req.url.split('?')[0] !== `/${name}`) { res.writeHead(404).end(); return; }
+      if (owner && from !== owner) { log(`refused ${from} (the file was already fetched by ${owner})`); res.writeHead(403).end(); return; }
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(content), connection: 'close' });
-      res.end(content, () => { log(`served to ${req.socket.remoteAddress}`); finish('served'); });
+      res.end(content, () => {
+        owner = from; fetches++;
+        log(`served to ${from}${fetches > 1 ? ` (fetch ${fetches})` : ''}`);
+        clearTimeout(graceTimer);
+        if (graceMs > 0) graceTimer = setTimeout(() => finish('served'), graceMs); else finish('served');
+      });
     });
     const timer = setTimeout(() => finish('timeout'), minutes * 60000);
     server.listen(port, host, () => log(`listening on port ${server.address().port}`, server.address().port));
@@ -140,6 +172,26 @@ export function serveOnce({ content, port = 8000, host = '0.0.0.0', minutes = 30
 }
 
 // --- terminal input: one line, optionally hidden (works in cmd, PowerShell, Windows Terminal, and POSIX terminals)
+// Applies one chunk of raw keystrokes to the line being typed (pure, so it is tested without a terminal). Returns { buf, echo, done?, cancel?, skipLF? }:
+// `echo` is what to print (nothing for a hidden prompt); `skipLF` says the line ended with a CR, so an LF straight after it (a pasted CRLF) is not an Enter.
+export function applyKeys(buf, chunk, hidden = false, skipLF = false) {
+  // Arrow keys, Home/End/Delete and function keys arrive as escape sequences; they are not text and must never end up in the line (or the password).
+  chunk = chunk.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001bO[@-~]|\u001b./g, '');
+  let echo = '';
+  for (const ch of Array.from(chunk)) {
+    if (ch === '\n' && skipLF) { skipLF = false; continue; }
+    skipLF = false;
+    if (ch === '\r' || ch === '\n') return { buf, echo, done: true, skipLF: ch === '\r' };
+    if (ch === '\u0003' || ch === '\u0004') return { buf, echo, cancel: true };
+    if (ch === '\u007f' || ch === '\b') {
+      const chars = Array.from(buf);   // a whole character, not half of a surrogate pair
+      if (chars.length) { chars.pop(); buf = chars.join(''); if (!hidden) echo += '\b \b'; }
+    } else if (ch >= ' ') { buf += ch; if (!hidden) echo += ch; }
+  }
+  return { buf, echo };
+}
+
+let pendingLF = false;   // the previous line ended with a CR: swallow an LF that follows it
 function readLine(prompt, hidden = false) {
   return new Promise((res, rej) => {
     if (!process.stdin.isTTY) return rej(new Refusal('no terminal to ask questions on (give the options as flags and set HIVE_PRESEED_HASH for scripted use)'));
@@ -148,12 +200,12 @@ function readLine(prompt, hidden = false) {
     process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncoding('utf8');
     const stop = () => { process.stdin.setRawMode(false); process.stdin.pause(); process.stdin.off('data', onData); };
     const onData = (chunk) => {
-      for (const ch of chunk) {
-        if (ch === '\r' || ch === '\n') { stop(); process.stderr.write('\n'); return res(buf); }
-        if (ch === '\u0003' || ch === '\u0004') { stop(); process.stderr.write('\n(cancelled: nothing was written)\n'); process.exit(130); }
-        if (ch === '\u007f' || ch === '\b') { if (buf) { buf = buf.slice(0, -1); if (!hidden) process.stderr.write('\b \b'); } }
-        else if (ch >= ' ') { buf += ch; if (!hidden) process.stderr.write(ch); }
-      }
+      const r = applyKeys(buf, chunk, hidden, pendingLF);
+      pendingLF = false;
+      buf = r.buf;
+      if (r.echo) process.stderr.write(r.echo);
+      if (r.cancel) { stop(); process.stderr.write('\n(cancelled: nothing was written)\n'); process.exit(130); }
+      if (r.done) { pendingLF = r.skipLF; stop(); process.stderr.write('\n'); res(buf); }
     };
     process.stdin.on('data', onData);
   });
@@ -212,7 +264,7 @@ export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDi
     let password;
     if (preset.password !== undefined) password = preset.password;
     else {
-      say('\n  The admin password is required (it is what sudo asks for). Stored only as a hash.');
+      say('\n  The admin password is required (it is what sudo asks for). Stored only as a hash. Nothing shows as you type.');
       for (;;) {
         const p1 = await io.hidden(`Password for ${user}: `);
         const err = CHECK.password(p1); if (err) { say(`  ${err}`); continue; }
@@ -223,7 +275,7 @@ export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDi
     const serve = preset.serve === false ? false
       : ['', 'y', 'yes'].includes((await io.line('\nServe the file to the installer from this computer now? [Y/n]: ')).trim().toLowerCase());
 
-    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  serve now     : ${serve ? 'yes (once, then stops)' : 'no'}`);
+    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  serve now     : ${serve ? 'yes (to the first installer that asks, then stops)' : 'no'}`);
     say('  Not preseeded, by design: which disk is erased, and the final "write the changes" confirmation. You answer those.');
     const c = (await io.line('\nWrite it? [Y]es / [n]o, start over: ')).trim().toLowerCase();
     if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve };
@@ -239,7 +291,7 @@ async function main(argv) {
       case '--user': o.user = val(i++); break; case '--hostname': o.host = val(i++); break; case '--timezone': o.tz = val(i++); break;
       case '--locale': o.locale = val(i++); break; case '--keymap': o.keymap = val(i++); break; case '--out': o.out = val(i++); break;
       case '--port': o.port = Number(val(i++)); break; case '--serve-minutes': o.minutes = Number(val(i++)); break;
-      case '--no-serve': o.serve = false; break;
+      case '--no-serve': o.serve = false; break; case '--serve-grace': o.grace = Number(val(i++)); break;
       case '--non-interactive': o.nonInteractive = true; break;
       case '--ssh-key-file': { const f = val(i++); if (!existsSync(f)) refuse(`no such key file: ${f}`); o.keys.push(...parseKeys(readFileSync(f, 'utf8'), f)); break; }
       case '--ssh-key': o.keys.push(...parseKeys(val(i++), '--ssh-key')); break;
@@ -268,18 +320,21 @@ async function main(argv) {
   const file = join(o.out, 'hive.preseed.cfg');
   writeFileSync(file, text, { mode: 0o600 });
   console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash: do not publish it)`);
-  const ips = Object.values(networkInterfaces()).flat().filter((n) => n && n.family === 'IPv4' && !n.internal).map((n) => n.address);
-  const ip = ips[0] ?? 'THIS-COMPUTERS-IP';
+  const grace = Number.isFinite(o.grace) && o.grace >= 0 ? o.grace : GRACE_SECONDS;
+  const addrs = lanAddresses();
+  const ip = addrs[0]?.address ?? 'THIS-COMPUTERS-IP';
   console.log(`
 Boot the Debian 13 netinst USB on the server. At its boot menu press Esc (UEFI menu: 'e') and add this to the boot line:
     auto=true url=http://${ip}:${o.port || 8000}/hive.preseed.cfg hostname=${o.host} domain=
 Do NOT add priority=critical. Everything is answered except which disk to erase and the final "write the changes" confirmation: you do those.
 After the reboot, ssh in as ${o.user} and follow docs/blank-to-agent.md Part 2 (the file ~/START-HERE.txt says what to type).`);
-  if (ips.length > 1) console.log(`(This computer has several addresses; use the one on the server's network: ${ips.join(', ')})`);
+  if (addrs.length === 0) console.log('(No network address found: connect this computer to the home network, then run it again.)');
+  else if (addrs[0].score >= 8) console.log(`(Warning: none of this computer's addresses looks like a home network address, so ${ip} may not be reachable from the server. Check you are on the same network.)`);
+  if (addrs.length > 1) console.log(`(Other addresses on this computer, probably not the server's network: ${addrs.slice(1).map((a) => `${a.address} [${a.adapter}]`).join(', ')})`);
   if (!o.serve) { console.log('\n--no-serve: serve the folder yourself, or copy the file somewhere the installer can fetch it.'); return 0; }
-  console.log(`\nServing it now (once, to private-network addresses only; it stops by itself after the installer has fetched it or after ${o.minutes} minutes).`
+  console.log(`\nServing it now (to private-network addresses only). Once the installer has fetched it, only that machine is served, for ${grace} more seconds in case it asks again, then it stops; it also stops after ${o.minutes} minutes.`
     + '\nIf Windows asks about allowing Node.js through the firewall, allow it on PRIVATE networks.\nWaiting for the installer...');
-  const how = await serveOnce({ content: text, port: o.port, minutes: o.minutes, log: (m) => console.log(`  ${m}`) });
+  const how = await serveOnce({ content: text, port: o.port, minutes: o.minutes, graceMs: grace * 1000, log: (m) => console.log(`  ${m}`) });
   console.log(how === 'served' ? 'Done: the installer fetched the preseed. Server stopped.' : `Server stopped (${how}). Run it again to serve again.`);
   return how === 'served' ? 0 : 1;
 }

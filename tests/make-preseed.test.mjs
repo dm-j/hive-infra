@@ -1,6 +1,7 @@
 // Run: node --test tests/make-preseed.test.mjs   (Windows, Linux or macOS)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,6 +99,94 @@ test('serveOnce: gives up after its time limit', async () => {
   assert.equal(await s.done, 'timeout');
 });
 
+// The Debian installer may ask for the preseed file more than once. After the first fetch the same address is still served for a grace period
+// (restarted by each fetch); then the server stops.
+test('serveOnce: with a grace period the same installer can fetch again, then it stops', async () => {
+  const s = await listen({ content: 'PRESEED\n', minutes: 1, graceMs: 400 });
+  const url = `http://127.0.0.1:${s.port}/hive.preseed.cfg`;
+  assert.equal(await (await fetch(url)).text(), 'PRESEED\n');
+  assert.equal((await fetch(url)).status, 200, 'a second fetch from the same address is served');
+  assert.equal(await s.done, 'served');
+  await assert.rejects(fetch(url), 'the server stopped after the grace period');
+});
+
+test('serveOnce: after the first fetch a different address is refused', async (t) => {
+  const s = await listen({ content: 'SECRET-HASH', minutes: 1, graceMs: 2000 });
+  const url = `http://127.0.0.1:${s.port}/hive.preseed.cfg`;
+  assert.equal((await fetch(url)).status, 200);
+  // Same machine, another source address (127.0.0.2): not every system allows it.
+  const other = await new Promise((resolve) => {
+    const req = http.get(url, { localAddress: '127.0.0.2', agent: false, timeout: 1500 }, (r) => { r.resume(); resolve(r.statusCode); });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+  if (other === null) t.skip('this system cannot connect from 127.0.0.2');
+  else assert.equal(other, 403);
+  assert.equal((await fetch(url)).status, 200, 'the original address is still served');
+  s.done.then(() => {}); // the grace timer ends it; the test does not need to wait
+});
+
+// The live terminal reader feeds raw keystrokes through applyKeys; a test cannot open a real terminal, so the key handling is tested directly.
+test('applyKeys: typing, backspace and Enter; a hidden prompt echoes nothing', () => {
+  let r = m.applyKeys('', 'abc');
+  assert.deepEqual([r.buf, r.echo, r.done], ['abc', 'abc', undefined]);
+  r = m.applyKeys('abc', '\u007f');
+  assert.deepEqual([r.buf, r.echo], ['ab', '\b \b']);
+  assert.equal(m.applyKeys('', '\u007f').echo, '', 'backspace on an empty line does nothing');
+  r = m.applyKeys('ab', 'c\r');
+  assert.deepEqual([r.buf, r.done], ['abc', true]);
+  r = m.applyKeys('', 'sEcret', true);
+  assert.deepEqual([r.buf, r.echo], ['sEcret', ''], 'hidden: kept but never echoed');
+});
+
+test('applyKeys: arrow keys, Delete and Home never become part of the line (they would silently corrupt a password)', () => {
+  for (const key of ['\u001b[A', '\u001b[B', '\u001b[C', '\u001b[D', '\u001b[3~', '\u001b[H', '\u001b[1;5C', '\u001bOP', '\u001bx']) {
+    const r = m.applyKeys('pa', key + 'ss', true);
+    assert.equal(r.buf, 'pass', `escape sequence ${JSON.stringify(key)} must be ignored`);
+  }
+  assert.equal(m.applyKeys('', 'a\u001b[Ab').buf, 'ab');
+});
+
+test('applyKeys: Ctrl+C and Ctrl+D cancel; a pasted CRLF is one Enter, not two', () => {
+  assert.equal(m.applyKeys('x', '\u0003').cancel, true);
+  assert.equal(m.applyKeys('x', '\u0004').cancel, true);
+  const first = m.applyKeys('', 'name\r\n');
+  assert.deepEqual([first.buf, first.done], ['name', true]);
+  // the LF arrived in a later chunk: with skipLF it is swallowed, so the next prompt is not answered with an empty line
+  const next = m.applyKeys('', '\nmore', false, first.skipLF);
+  assert.deepEqual([next.buf, next.done], ['more', undefined]);
+  assert.equal(m.applyKeys('', '\n').done, true, 'a bare LF still ends a line (some terminals send it)');
+});
+
+test('applyKeys: backspace removes a whole character, including an emoji', () => {
+  assert.equal(m.applyKeys('a\u{1F600}', '\u007f').buf, 'a');
+  assert.equal(m.applyKeys('', 'café').buf, 'café');
+});
+
+test('lanAddresses: a home network address on a real adapter comes first; Tailscale, WSL and Docker adapters never do', () => {
+  const nic = (address, family = 'IPv4') => [{ address, family, internal: false }];
+  const r = m.lanAddresses({
+    Tailscale: nic('100.126.58.46'),
+    'vEthernet (WSL)': nic('172.25.208.1'),
+    'vEthernet (Default Switch)': nic('172.29.0.1'),
+    'Wi-Fi': nic('192.168.0.102'),
+    Loopback: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+    Link: nic('169.254.10.2'),
+    V6: nic('fe80::1', 'IPv6'),
+  });
+  assert.equal(r[0].address, '192.168.0.102');
+  assert.equal(r.at(-1).address, '100.126.58.46', 'a Tailscale address is the last resort: nothing on the home network can reach it');
+  assert.deepEqual(r.map((x) => x.address).sort(), ['100.126.58.46', '172.25.208.1', '172.29.0.1', '192.168.0.102'], 'link-local, loopback and IPv6 are never offered');
+});
+
+test('lanAddresses: private ranges rank 192.168, then 10, then 172.16/12; other addresses last; nothing found is an empty list', () => {
+  const nic = (address) => [{ address, family: 'IPv4', internal: false }];
+  assert.deepEqual(m.lanAddresses({ a: nic('172.20.0.5'), b: nic('10.0.0.7'), c: nic('192.168.5.5'), d: nic('8.8.4.4') }).map((x) => x.address),
+    ['192.168.5.5', '10.0.0.7', '172.20.0.5', '8.8.4.4']);
+  assert.deepEqual(m.lanAddresses({}), []);
+  assert.equal(m.lanAddresses({ e: [{ address: '10.1.1.1', family: 4, internal: false }] })[0].address, '10.1.1.1', 'old Node reports the family as a number');
+});
+
 const run = (args, env = {}) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, HIVE_PRESEED_HASH: '', ...env }, input: '' });
 
 test('CLI: writes the file, prints the boot line, and no password means refusal', () => {
@@ -115,9 +204,9 @@ test('CLI: writes the file, prints the boot line, and no password means refusal'
   assert.equal(run(['--user', 'dave', '--bogus'], { HIVE_PRESEED_HASH: HASH }).status, 2);
 });
 
-test('CLI: serves once and exits 0 when the installer fetches it', async () => {
+test('CLI: serves the installer that fetches it, then exits 0 after the grace period', async () => {
   const out = tmp();
-  const child = spawn(process.execPath, [script, '--user', 'dave', '--out', out, '--port', '18741'], { env: { ...process.env, HIVE_PRESEED_HASH: HASH } });
+  const child = spawn(process.execPath, [script, '--user', 'dave', '--out', out, '--port', '18741', '--serve-grace', '1'], { env: { ...process.env, HIVE_PRESEED_HASH: HASH } });
   let stdout = ''; child.stdout.on('data', (d) => { stdout += d; });
   const exited = new Promise((res) => child.on('close', res));
   let body;
