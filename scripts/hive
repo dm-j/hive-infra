@@ -15,6 +15,9 @@
 #                          with the personal API key (read silently, used once, never
 #                          stored or on a command line), then recreates the PrefixRouter
 #                          container so it picks up the new credential
+#   scripts/hive inference-check <account> [model]
+#                          one tiny real request through that account's PrefixRouter; says whether DNS, the
+#                          credential, the provider or the router failed (spends a few tokens)
 #   scripts/hive vault-peer <deployment> add|remove <device-id> [name]
 #                          pair (or unpair) another Syncthing device with the vault folder;
 #                          shows what it will do and asks first
@@ -400,6 +403,34 @@ PY
     trap 'rm -rf "$tmp"' EXIT
     while IFS= read -r f; do as_root cat "$f" > "$tmp/$(basename "$f")"; done <<<"$files"
     "$node" "$REPO/scripts/hive-requests.mjs" "$tmp"/*.json
+    ;;
+
+  inference-check)
+    # One tiny real request through the tenant's PrefixRouter (about 8 tokens of the provider quota). Says which layer failed.
+    user=${1:?usage: scripts/hive inference-check <account> [model]}
+    model=${2:-role/cheap-worker}
+    id -u "$user" >/dev/null 2>&1 || { echo "unknown user: $user" >&2; exit 1; }
+    port=$(ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(next(s for s in d.get("hive_inference_stacks", []) if s["account"] == sys.argv[1])["prefixrouter_port"])' "$user" 2>/dev/null)       || { echo "no inference stack for $user in the inventory (hive_inference_stacks)" >&2; exit 1; }
+    need_sudo
+    node=/opt/hive/node/current/bin/node
+    set +e
+    cd / && sudo -n -u "$user" "$node" "$REPO/scripts/hive-inference-probe.mjs" --port "$port" --model "$model"
+    rc=$?
+    set -e
+    if [[ $rc -ne 0 ]]; then
+      cat <<HINT
+What to check, by category:
+  dns         The tenant's rootless Docker keeps the resolver it started with. After the host's DNS changed (Tailscale enrolment), restart it:
+              sudo -u $user XDG_RUNTIME_DIR=/run/user/$(id -u "$user") systemctl --user restart docker   then: scripts/hive apply --tags onecli,prefixrouter
+  credential  In the OneCLI dashboard: the secret's host pattern must be exactly  ollama.com  (not *.ollama.com), and the agent named PrefixRouter must be granted it.
+  provider    The provider refused: key, spending limit, model name (check role aliases) or an outage.
+  delivery    PrefixRouter is not answering: scripts/hive verify, and the prefixrouter service on the host.
+HINT
+    fi
+    exit $rc
     ;;
 
   setup-status)

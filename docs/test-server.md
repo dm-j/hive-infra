@@ -54,3 +54,15 @@ templates (the `hive/concierge` template ships with the system), no shims, no co
 
 The playbooks never delete users. As the proof run was removed (`docs/setup-walkthrough.md`, 8b): stop the user services,
 `loginctl disable-linger`, `loginctl terminate-user`, `userdel -r`. Or reinstall the machine, which is the point of a test server.
+
+## Fixes made on the test server
+
+The server's GitHub token is read-only on purpose, so a fix made there cannot be pushed from there. Collect it instead, on the server:
+
+```
+cd ~/hive-infra && bash scripts/export-local-changes.sh . ~/local-changes
+```
+
+It writes `uncommitted.patch` (edits and new files), `commits/*.patch` (local commits not upstream) and `STATUS.txt`, changes nothing in the checkout, and warns if the
+patch looks like it holds a secret (read it first). Copy the folder to a development checkout, then `git am commits/*.patch` and `git apply --index uncommitted.patch`,
+review, commit on a branch and push.

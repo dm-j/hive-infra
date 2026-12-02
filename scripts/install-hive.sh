@@ -26,15 +26,34 @@ ok()   { printf '   ok: %s\n' "$*"; }
 die()  { printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run this script again: it carries on where it stopped.\n' "$*" "$LOG" >&2; exit 1; }
 warn() { printf '   WARNING: %s
 ' "$*" >&2; }
+# >>> progress (tests/progress.test.sh extracts this block)
+# Long steps show a heartbeat every HB_INTERVAL seconds, so a quiet download or build is never mistaken for a hang.
+HB_INTERVAL=${HB_INTERVAL:-30}
+hb_start() {
+  local t0=$SECONDS p=$$
+  ( while kill -0 "$p" 2>/dev/null; do
+      sleep "$HB_INTERVAL" >/dev/null 2>&1 </dev/null
+      kill -0 "$p" 2>/dev/null || break
+      e=$((SECONDS - t0)); printf '   ... still working (%dm%02ds so far)\n' $((e / 60)) $((e % 60))
+    done ) &
+  HB_PID=$!
+}
+hb_stop() { if [[ -n ${HB_PID:-} ]]; then kill "$HB_PID" 2>/dev/null; wait "$HB_PID" 2>/dev/null; HB_PID=; fi; return 0; }
 # Runs a long command with its full output kept in the log and a live progress view on screen: one line per PLAY/TASK and any error.
 # pipefail (set above) keeps the command's own exit status through the pipe.
 export ANSIBLE_NOCOLOR=1 PYTHONUNBUFFERED=1
 stream() {
+  local rc=0 t0=$SECONDS
+  hb_start
   "$@" 2>&1 | tee -a "$LOG" | awk '/^(PLAY|TASK) / {sub(/ +[*]+ *$/, ""); print "   ... " $0; fflush()}
-    index($0,"[ERROR]:")>0 {print "   ERROR: " substr($0,index($0,"[ERROR]:")+9); fflush()}'
+    index($0,"[ERROR]:")>0 {print "   ERROR: " substr($0,index($0,"[ERROR]:")+9); fflush()}' || rc=$?
+  hb_stop
+  printf '   ... finished after %dm%02ds (exit %d)\n' $(((SECONDS - t0) / 60)) $(((SECONDS - t0) % 60)) "$rc"
+  return $rc
 }
+run() { local what=$1; shift; printf '   ... %s\n' "$what"; hb_start; if "$@" >>"$LOG" 2>&1; then hb_stop; ok "$what"; else hb_stop; die "$what failed"; fi; }
+# <<< progress
 ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
-run()  { local what=$1; shift; printf '   ... %s\n' "$what"; if "$@" >>"$LOG" 2>&1; then ok "$what"; else die "$what failed"; fi; }
 
 [[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh chat    # only talk to the agent (after a finished install)"; exit 0; }
 MODE=${1:-install}
@@ -49,6 +68,8 @@ start_chat() {
 [[ $MODE == chat ]] && start_chat
 
 say "Checking this machine"
+[[ -t 0 && -t 1 ]] || die "this needs an interactive terminal (it asks questions). Run it in a normal login or SSH session, not piped or from a script."
+export GIT_TERMINAL_PROMPT=0   # git must fail with a message, never wait on a hidden password prompt
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
 . /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
@@ -66,16 +87,23 @@ else ok "git and ansible are already installed"; fi
 
 # --- Private test: the repositories may be private. Then a read-only GitHub token (a "fine-grained personal access token", see the guide) is
 # needed. It is typed at a hidden prompt, kept in two root-only files, and REMOVED again when the install finishes.
+# >>> gitcred (tests/gitcred.test.sh extracts this block)
+# A credential helper that can only ANSWER, never store. git's own "store" helper rewrites its file (taking a .lock) after every successful
+# login, which fails for any account that cannot write there; this one answers `get` for github.com and ignores everything else.
+gitcred_helper() { printf '!f() { [ "$1" = get ] || exit 0; while IFS= read -r l; do [ "$l" = host=github.com ] && h=1; done; [ -n "$h" ] && cat %s; }; f' "$1"; }
+gitcred_body() { printf 'username=x-access-token\npassword=%s\n' "$1"; }
+# <<< gitcred
 can_read() { GIT_TERMINAL_PROMPT=0 git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
 CRED_SYS=/etc/hive-install-git-credentials
+CRED_USER="$HOME/.hive-install-git-credentials"
 if ! { can_read hive-infra && can_read hive-nanoclaw && can_read PrefixRouter; }; then
   say "These repositories are private: a read-only GitHub token is needed"
   tok=""; read -r -s -p "   Paste the GitHub token you were given (nothing shows), then Enter: " tok; echo
   [[ -n $tok ]] || die "no token given."
-  ( umask 077; printf 'https://x-access-token:%s@github.com\n' "$tok" >"$HOME/.git-credentials" )
-  git config --global credential.helper store
-  printf 'https://x-access-token:%s@github.com\n' "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
-  sudo git config --system credential.helper "store --file $CRED_SYS"
+  ( umask 077; gitcred_body "$tok" >"$CRED_USER" )
+  git config --global credential.helper "$(gitcred_helper "$CRED_USER")"
+  gitcred_body "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
+  sudo git config --system credential.helper "$(gitcred_helper "$CRED_SYS")"
   unset tok
   for r in hive-infra hive-nanoclaw PrefixRouter; do can_read "$r" || die "the token cannot read $r. Ask whoever gave it to you to check it covers that repository (read-only)."; done
   ok "the token can read all three repositories"
@@ -83,7 +111,7 @@ if ! { can_read hive-infra && can_read hive-nanoclaw && can_read PrefixRouter; }
 fi
 remove_token() {
   [[ -f $CFG/used-token ]] || return 0
-  rm -f "$HOME/.git-credentials"; git config --global --unset-all credential.helper 2>/dev/null || true
+  rm -f "$HOME/.git-credentials" "$CRED_USER"; git config --global --unset-all credential.helper 2>/dev/null || true
   sudo rm -f "$CRED_SYS"; sudo git config --system --unset-all credential.helper 2>/dev/null || true
   rm -f "$CFG/used-token"; ok "the GitHub token was removed from this machine"
 }
@@ -130,10 +158,10 @@ else
   cp_write build "$BUILD_FP"; ok "machine built"
 fi
 
-# Honest limit: this records that YOU confirmed the key steps for this tenant; it does not prove inference works (that is the real-inference check).
-KEY_FP=$(cp_fingerprint key/2 "tenant=$TENANT")
+# Written only after a real request through the router succeeded (scripts/hive inference-check), never on the operator's word alone.
+KEY_FP=$(cp_fingerprint key/3 "tenant=$TENANT")
 if cp_check key "$KEY_FP"; then
-  say "Provider key"; ok "you already confirmed the key steps for $TENANT (to do them again: rm $CP_DIR/key)"
+  say "Provider key"; ok "a real request already succeeded for $TENANT (to check again: rm $CP_DIR/key)"
 else
 say "The one secret: your model provider key"
 IP=$(hostname -I | awk '{print $1}')
@@ -153,13 +181,20 @@ ask "   Press Enter when the web page is open and you have copied the personal A
 "${H[@]}" prefixrouter-proxy "$TENANT" || die "could not register the inference agent"
 ok "inference connected"
 ask "   Press Enter when the provider key is added in the web page:" >/dev/null
-cp_write key "$KEY_FP"
+say "Checking the model really answers (one tiny request, a few tokens of your quota)"
+skipped=""
+until "${H[@]}" inference-check "$TENANT" 2>&1 | tee -a "$LOG"; do
+  [[ $(ask "   Fix what it says above, then press Enter to try again (or type 'skip' to carry on without a working model):") == skip ]] && { skipped=1; break; }
+done
+if [[ -n $skipped ]]; then warn "no working model yet: the agent will not answer. Later run:  scripts/hive inference-check $TENANT"
+else ok "the model answered a real request"; cp_write key "$KEY_FP"; fi
 fi
 
 say "Checking everything"
 stream "${H[@]}" verify "${EV[@]}" && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
-echo "   Publishing the setup status for $TENANT (it may ask you to confirm; answer on this terminal)."
-if ! "${H[@]}" setup-status "$TENANT" --publish 2>&1 | tee -a "$LOG"; then
+# The publication is only the generated owner summary, written into the tenant's concierge workspace (no secrets), so the installer confirms it itself.
+echo "   Publishing the setup status for $TENANT into its concierge workspace."
+if ! HIVE_YES=1 "${H[@]}" setup-status "$TENANT" --publish 2>&1 | tee -a "$LOG"; then
   warn "publishing the setup status failed (output above and in $LOG). Run it again later:  scripts/hive setup-status $TENANT --publish"
 fi
 # What verify says is still yours to do (it passes with these pending): shown now so it is not lost in the log.

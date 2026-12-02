@@ -124,7 +124,9 @@ reach it without ever being written in a file.
 
    Save. Then open **Agents**, open the agent named **PrefixRouter**, and make sure it has access to this secret (grant it if the page offers a
    choice; leave "all secrets" if that is what it shows). A secret the agent cannot see is not used.
-6. Back in the installer window, press Enter. It runs the final check. You want `ok: VERIFY: PASS`.
+6. Back in the installer window, press Enter. It first sends **one tiny real request** to the model (a few tokens of your quota) and tells you which layer
+   failed if it does not answer: `dns`, `credential`, `provider` or `delivery` (see the table below). Fix it and press Enter to try again. Then it runs the final
+   check. You want `ok: the model answered a real request`, then `ok: VERIFY: PASS`.
 
 Your key is now stored only inside the server's safe box. It is in no file you can read and not in the Hive code.
 
@@ -164,6 +166,10 @@ machine**: it writes down what you ask for, and the admin decides.
 | The tunnel window says `Permission denied` or `Connection refused` | Check the username, the address (`hostname -I` on the server), and that the server is on. Check that you opened `http://127.0.0.1:10254`, not the server's address. |
 | The web page does not load | The tunnel window must still be open and logged in. |
 | `VERIFY: FAIL` | Read `tail -60 ~/hive-infra/logs/*-verify.log` for the first line saying `FAILED` or `PENDING`. A `PENDING` line says what is yours to do. Then run the installer again. |
+| `inference: FAILED category=dns` | The agent's private Docker kept an old DNS setting (this happens after Tailscale changes the machine's DNS). Restart it: `sudo -u TENANT XDG_RUNTIME_DIR=/run/user/$(id -u TENANT) systemctl --user restart docker`, then `scripts/hive apply --tags onecli,prefixrouter`, then try again. |
+| `inference: FAILED category=credential` | In the web page, the secret's host pattern must be exactly `ollama.com` (not `*.ollama.com`) and the agent **PrefixRouter** must be granted that secret. Check the key itself too. |
+| `inference: FAILED category=provider` | Ollama refused: the key, a spending limit, or an outage. Check your account, then try again. |
+| `inference: FAILED category=delivery` | The router is not answering. Run `scripts/hive verify` and read the first failing line. |
 | The chat answers with an error about a model or `401` or `403` | The provider key is wrong or the secret is not granted to PrefixRouter (Part 3, step 5). Fix it in the web page; no rebuild needed. |
 | The concierge says a backup FAILED, or "could not be copied" | Run `scripts/hive backup-status` and `tail -40 ~/hive-infra/logs/*-verify.log`, then `scripts/hive verify`. A restore test (`backup-restore-test testowner`) tells you whether earlier backups are intact. |
 | `VERIFY` passes but lists "the restic password exists only on this machine" | That is step 7 of Part 3: run `scripts/hive backup-key testowner`, store the password, then `--acknowledge`. |
