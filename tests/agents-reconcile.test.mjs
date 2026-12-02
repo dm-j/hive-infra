@@ -205,3 +205,16 @@ test('a restamp that would overwrite local customisations is reported, never app
   assert.equal(f.calls().filter((c) => c.includes('--yes')).length, 0);
   assert.ok(lines.some((l) => /overwrite local customisations/.test(l)));
 });
+
+test('a fresh agent with declared shims: check reports the grant missing, one apply creates the group AND grants, second apply is clean', () => {
+  const f = fake({ groups: [], messagingGroups: [], wirings: [], shims: [] });
+  const decl = [{ folder: 'concierge', name: 'Concierge', shims: ['backup/now'] }];
+  const lines = [];
+  assert.equal(mod.run({ mode: 'check', decl, dir: '.' }, (l) => lines.push(l)), 1);
+  assert.ok(lines.some((l) => l.startsWith('missing-group: concierge')));
+  assert.ok(lines.some((l) => l.startsWith('missing-grant: concierge backup/now')), 'the grant is owed before the group exists');
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, () => {}), 0, 'first apply converges');
+  assert.deepEqual(f.calls().filter((c) => c.startsWith('shims grant')), ['shims grant --group concierge --shim backup/now']);
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, () => {}), 0);
+  assert.equal(f.calls().filter((c) => c.startsWith('shims grant')).length, 1, 'no second grant');
+});

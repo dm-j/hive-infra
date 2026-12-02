@@ -1553,7 +1553,7 @@
           {%- endif -%}
           {%- endfor -%}
           {{ ns.l | sort }}
-        want_sha: "{{ ((expected_lines | join('\n')) ~ '\n') | hash('sha256') }}"
+        want_sha: "{{ ((expected_lines | join('\n')) ~ ('\n' if dep.ssh_keys else '')) | hash('sha256') }}"
       ansible.builtin.assert:
         that:
           - "('akf=' ~ ssh_dir ~ '/%u') in o"

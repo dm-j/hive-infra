@@ -24,6 +24,15 @@ mkdir -p "$CFG"; : >>"$LOG"
 say()  { printf '\n== %s\n' "$*"; }
 ok()   { printf '   ok: %s\n' "$*"; }
 die()  { printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run this script again: it carries on where it stopped.\n' "$*" "$LOG" >&2; exit 1; }
+warn() { printf '   WARNING: %s
+' "$*" >&2; }
+# Runs a long command with its full output kept in the log and a live progress view on screen: one line per PLAY/TASK and any error.
+# pipefail (set above) keeps the command's own exit status through the pipe.
+export ANSIBLE_NOCOLOR=1 PYTHONUNBUFFERED=1
+stream() {
+  "$@" 2>&1 | tee -a "$LOG" | awk '/^(PLAY|TASK) / {sub(/ +[*]+ *$/, ""); print "   ... " $0; fflush()}
+    index($0,"[ERROR]:")>0 {print "   ERROR: " substr($0,index($0,"[ERROR]:")+9); fflush()}'
+}
 ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
 run()  { local what=$1; shift; printf '   ... %s\n' "$what"; if "$@" >>"$LOG" 2>&1; then ok "$what"; else die "$what failed"; fi; }
 
@@ -105,13 +114,13 @@ if done_marker build; then
   say "Build"; ok "already built (delete $CFG/done-build to build again)"
 else
   say "Dry run: showing what would change (nothing is changed yet)"
-  "${H[@]}" dryrun "${EV[@]}" >>"$LOG" 2>&1 || die "the dry run failed"
+  stream "${H[@]}" dryrun "${EV[@]}" || die "the dry run failed"
   tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
   ok "dry run clean"
   say "Building the machine (10 to 30 minutes the first time: it downloads and builds)"
   echo "   This installs system packages, a private Docker for the agent, and the agent software."
   [[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
-  HIVE_YES=1 "${H[@]}" apply "${EV[@]}" >>"$LOG" 2>&1 || die "the build failed (a download may have stalled: running this script again is safe)"
+  HIVE_YES=1 stream "${H[@]}" apply "${EV[@]}" || die "the build failed (a download may have stalled: running this script again is safe)"
   mark_done build; ok "machine built"
 fi
 
@@ -140,8 +149,11 @@ mark_done key
 fi
 
 say "Checking everything"
-"${H[@]}" verify "${EV[@]}" >>"$LOG" 2>&1 && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
-"${H[@]}" setup-status "$TENANT" --publish >>"$LOG" 2>&1 || true
+stream "${H[@]}" verify "${EV[@]}" && ok "VERIFY: PASS" || die "verify did not pass (see the log for the first failing check)"
+echo "   Publishing the setup status for $TENANT (it may ask you to confirm; answer on this terminal)."
+if ! "${H[@]}" setup-status "$TENANT" --publish 2>&1 | tee -a "$LOG"; then
+  warn "publishing the setup status failed (output above and in $LOG). Run it again later:  scripts/hive setup-status $TENANT --publish"
+fi
 # What verify says is still yours to do (it passes with these pending): shown now so it is not lost in the log.
 pending=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" | awk '/Operator steps still pending:/{f=1;next} f&&/^  - /{print} f&&!/^  /{f=0}' | tail -n 6)
 if [[ -n $pending ]]; then

@@ -92,7 +92,11 @@ need_sudo() {
   local dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
   PWFILE=$(umask 077; mktemp "$dir/hive-infra.XXXXXX")
   local pw
-  read -r -s -p "[sudo] password for $USER: " pw; echo
+  # Prompt and password go through the terminal itself, so a caller that redirects stdout/stderr to a log (install-hive.sh) cannot hide it.
+  if ! read -r -s -p "[sudo] password for $USER: " pw </dev/tty 2>/dev/tty; then
+    echo "Cannot read the sudo password from a terminal (no tty). Run from an interactive terminal, or enable passwordless sudo for this run." >&2; exit 1
+  fi
+  echo >/dev/tty
   printf '%s\n' "$pw" > "$PWFILE"; unset pw
   sudo -k
   if ! sudo -S -p '' -v < "$PWFILE" 2>/dev/null; then

@@ -450,7 +450,8 @@
   environment: "{{ nc_env }}"
   check_mode: false
   register: nc_agents
-  changed_when: "nc_agents.stdout is search('^(created|wired|missing-)', multiline=True)"
+  # Every mutation the reconciler logs starts a line with one of these verbs (see applyOne); `missing-` is what a dry run would create.
+  changed_when: "nc_agents.stdout is search('^(created|wired|granted|configured|restamped|missing-)', multiline=True)"
   # rc 1 means drift or pending creation (reported, not a failure); a crashed script also exits 1, so the summary line must be there.
   # A dry run before the first apply has no script on the host yet, so it cannot demand the line.
   failed_when: >-

@@ -91,8 +91,9 @@ export function diff(decl, state) {
       if (behind.length && (plan.report || []).length) findings.push({ kind: 'drift', folder: a.folder, what: `template ${a.template} has changes but applying them would overwrite local customisations (${plan.report.length} noted): not applied` });
       else if (behind.length) findings.push({ kind: 'template-stale', folder: a.folder, what: `is behind its template ${a.template} (${behind.map((c) => c.name).join(', ')})`, template: a.template });
     }
-    if (g && Array.isArray(a.shims)) {
-      const rows = (state.shims || []).filter((r) => r.agent_group_id === g.id);
+    // A group that does not exist yet still owes its declared grants: report them missing so the first apply (create, then grant) converges.
+    if (Array.isArray(a.shims)) {
+      const rows = g ? (state.shims || []).filter((r) => r.agent_group_id === g.id) : [];
       for (const id of a.shims) {
         const row = rows.find((r) => r.shim_id === id);
         if (!row) findings.push({ kind: 'missing-grant', folder: a.folder, shim: id });
