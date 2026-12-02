@@ -18,7 +18,6 @@ SRC_BASE="${HIVE_SOURCE_BASE:-https://github.com/dm-j}"
 DEST="${HIVE_DEST:-$HOME/hive-infra}"
 CFG="$HOME/.config/hive-install"
 LOG="$CFG/install.log"
-TENANT=testowner
 mkdir -p "$CFG"; : >>"$LOG"
 
 say()  { printf '\n== %s\n' "$*"; }
@@ -55,8 +54,26 @@ run() { local what=$1; shift; printf '   ... %s\n' "$what"; hb_start; if "$@" >>
 # <<< progress
 ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
 
-[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh chat    # only talk to the agent (after a finished install)"; exit 0; }
-MODE=${1:-install}
+[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh chat [tenant]       # only talk to a tenant's agent (after a finished install)"; echo "   bash install-hive.sh onboard <tenant>    # a tenant's model key and first chat (scripts/hive tenant add offers this)"; exit 0; }
+MODE=${1:-install}; TENANT=${2:-}
+CRED_SYS=/etc/hive-install-git-credentials
+CRED_USER="$HOME/.hive-install-git-credentials"
+remove_token() {
+  [[ -f $CFG/used-token ]] || return 0
+  rm -f "$HOME/.git-credentials" "$CRED_USER"; git config --global --unset-all credential.helper 2>/dev/null || true
+  sudo rm -f "$CRED_SYS"; sudo git config --system --unset-all credential.helper 2>/dev/null || true
+  rm -f "$CFG/used-token"; ok "the GitHub token was removed from this machine"
+}
+
+# Tenants are not part of the install: they are made on the running host (scripts/hive tenant add) and declared in /etc/hive/tenants.d.
+tenants_declared() { local f; for f in /etc/hive/tenants.d/*.json; do [[ -e $f ]] && basename "$f" .json; done; return 0; }
+resolve_tenant() {
+  [[ -z $TENANT ]] || return 0
+  local t n; t=$(tenants_declared); n=$(wc -w <<<"$t")
+  if [[ $n == 0 ]]; then echo "There is no tenant on this machine yet. Create one with:  scripts/hive tenant add" >&2; exit 1
+  elif [[ $n == 1 ]]; then TENANT=$t
+  else TENANT=$(ask "Which tenant ($(echo $t))?"); fi
+}
 
 start_chat() {
   cd /
@@ -65,99 +82,8 @@ start_chat() {
   fi
   exec sudo -u "$TENANT" -H bash -c 'cd ~/nanoclaw && PATH=/opt/hive/node/current/bin:$PATH corepack pnpm run chat "hello"'
 }
-[[ $MODE == chat ]] && start_chat
 
-say "Checking this machine"
-[[ -t 0 && -t 1 ]] || die "this needs an interactive terminal (it asks questions). Run it in a normal login or SSH session, not piped or from a script."
-export GIT_TERMINAL_PROMPT=0   # git must fail with a message, never wait on a hidden password prompt
-[[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
-. /etc/os-release
-[[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
-sudo -v || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
-getent hosts github.com >/dev/null || die "cannot reach github.com: check the network cable and the internet connection."
-ok "Debian 13, sudo works, internet works (user: $USER)"
-# Keep sudo's password cached for the whole run, so the later steps (whose output goes to the log) never stop on a hidden prompt.
-( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
-
-say "Installing the two tools the rest needs"
-if ! command -v git >/dev/null || ! command -v ansible-playbook >/dev/null; then
-  run "apt: git and ansible-core" sudo apt-get install -y git ansible-core
-else ok "git and ansible are already installed"; fi
-
-
-# --- Private test: the repositories may be private. Then a read-only GitHub token (a "fine-grained personal access token", see the guide) is
-# needed. It is typed at a hidden prompt, kept in two root-only files, and REMOVED again when the install finishes.
-# >>> gitcred (tests/gitcred.test.sh extracts this block)
-# A credential helper that can only ANSWER, never store. git's own "store" helper rewrites its file (taking a .lock) after every successful
-# login, which fails for any account that cannot write there; this one answers `get` for github.com and ignores everything else.
-gitcred_helper() { printf '!f() { [ "$1" = get ] || exit 0; while IFS= read -r l; do [ "$l" = host=github.com ] && h=1; done; [ -n "$h" ] && cat %s; }; f' "$1"; }
-gitcred_body() { printf 'username=x-access-token\npassword=%s\n' "$1"; }
-# <<< gitcred
-can_read() { GIT_TERMINAL_PROMPT=0 git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
-CRED_SYS=/etc/hive-install-git-credentials
-CRED_USER="$HOME/.hive-install-git-credentials"
-if ! { can_read hive-infra && can_read hive-nanoclaw && can_read PrefixRouter; }; then
-  say "These repositories are private: a read-only GitHub token is needed"
-  tok=""; read -r -s -p "   Paste the GitHub token you were given (nothing shows), then Enter: " tok; echo
-  [[ -n $tok ]] || die "no token given."
-  ( umask 077; gitcred_body "$tok" >"$CRED_USER" )
-  git config --global credential.helper "$(gitcred_helper "$CRED_USER")"
-  gitcred_body "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
-  sudo git config --system credential.helper "$(gitcred_helper "$CRED_SYS")"
-  unset tok
-  for r in hive-infra hive-nanoclaw PrefixRouter; do can_read "$r" || die "the token cannot read $r. Ask whoever gave it to you to check it covers that repository (read-only)."; done
-  ok "the token can read all three repositories"
-  touch "$CFG/used-token"
-fi
-remove_token() {
-  [[ -f $CFG/used-token ]] || return 0
-  rm -f "$HOME/.git-credentials" "$CRED_USER"; git config --global --unset-all credential.helper 2>/dev/null || true
-  sudo rm -f "$CRED_SYS"; sudo git config --system --unset-all credential.helper 2>/dev/null || true
-  rm -f "$CFG/used-token"; ok "the GitHub token was removed from this machine"
-}
-
-say "Getting the Hive code"
-if [[ -d $DEST/.git ]]; then
-  run "updating $DEST" git -C "$DEST" pull --ff-only
-else
-  run "cloning into $DEST" git clone "$REPO_URL" "$DEST"
-fi
-cd "$DEST"
-. "$DEST/scripts/lib/checkpoint.sh"
-CP_DIR="$CFG/checkpoints"
-cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
-
-say "Writing this machine's settings (outside the repository)"
-cat >"$CFG/extra-vars.yml" <<YAML
-# Written by install-hive.sh. Your account is the admin; sources come from the public repositories over HTTPS (no keys needed).
-hive_operator_users: ["$USER"]
-hive_source_base: "$SRC_BASE"
-hive_home_timezone: "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
-YAML
-ok "$CFG/extra-vars.yml"
-export HIVE_INVENTORY=inventories/test-server/hosts.yml
-H=(scripts/hive)
-EV=(-e "@$CFG/extra-vars.yml")
-
-# A checkpoint is done only for the inputs it was done with: this code (commit plus any uncommitted change), these settings, this inventory
-# and tenant. Anything else changing makes the step run again, which is safe because the build is idempotent.
-BUILD_FP=$(cp_fingerprint build/2 "tenant=$TENANT" "inventory=$HIVE_INVENTORY" "commit=$(git rev-parse HEAD)"   "dirty=$(git diff HEAD | sha256sum | cut -d' ' -f1)" "extra-vars=$(cp_file_hash "$CFG/extra-vars.yml")")
-cp_check build "$BUILD_FP" && build_state=0 || build_state=$?
-if [[ $build_state == 0 ]]; then
-  say "Build"; ok "already built for this code and these settings (to build again: rm $CP_DIR/build)"
-else
-  [[ $build_state == 2 ]] && say "The code or settings changed since the last build: reconciling the machine again"
-  say "Dry run: showing what would change (nothing is changed yet)"
-  stream "${H[@]}" dryrun "${EV[@]}" || die "the dry run failed"
-  tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
-  ok "dry run clean"
-  say "Building the machine (10 to 30 minutes the first time: it downloads and builds)"
-  echo "   This installs system packages, a private Docker for the agent, and the agent software."
-  [[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
-  HIVE_YES=1 stream "${H[@]}" apply "${EV[@]}" || die "the build failed (a download may have stalled: running this script again is safe)"
-  cp_write build "$BUILD_FP"; ok "machine built"
-fi
-
+onboard_tenant() {
 # Written only after a real request through the router succeeded (scripts/hive inference-check), never on the operator's word alone.
 KEY_FP=$(cp_fingerprint key/3 "tenant=$TENANT")
 if cp_check key "$KEY_FP"; then
@@ -214,3 +140,127 @@ remove_token
 
 say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+D to leave; to talk again later run:  bash $DEST/scripts/install-hive.sh chat"
 start_chat
+}
+
+if [[ $MODE == chat ]]; then resolve_tenant; start_chat; fi
+if [[ $MODE == onboard ]]; then
+  [[ -n $TENANT ]] || die "usage: bash install-hive.sh onboard <tenant>"
+  [[ -t 0 && -t 1 ]] || die "this needs an interactive terminal (it asks questions)."
+  [[ -d $DEST/.git ]] || die "there is no Hive code at $DEST: run the installer first."
+  cd "$DEST"
+  . "$DEST/scripts/lib/checkpoint.sh"
+  CP_DIR="$CFG/checkpoints"
+  export HIVE_INVENTORY=inventories/test-server/hosts.yml
+  H=(scripts/hive)
+  EV=(-e "@$CFG/extra-vars.yml")
+  onboard_tenant
+fi
+[[ $MODE == install ]] || die "unknown mode '$MODE' (use install, chat or onboard)"
+
+say "Checking this machine"
+[[ -t 0 && -t 1 ]] || die "this needs an interactive terminal (it asks questions). Run it in a normal login or SSH session, not piped or from a script."
+export GIT_TERMINAL_PROMPT=0   # git must fail with a message, never wait on a hidden password prompt
+[[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
+. /etc/os-release
+[[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
+sudo -v || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
+getent hosts github.com >/dev/null || die "cannot reach github.com: check the network cable and the internet connection."
+ok "Debian 13, sudo works, internet works (user: $USER)"
+# Keep sudo's password cached for the whole run, so the later steps (whose output goes to the log) never stop on a hidden prompt.
+( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
+
+say "Installing the two tools the rest needs"
+if ! command -v git >/dev/null || ! command -v ansible-playbook >/dev/null; then
+  run "apt: git and ansible-core" sudo apt-get install -y git ansible-core
+else ok "git and ansible are already installed"; fi
+
+
+# --- Private test: the repositories may be private. Then a read-only GitHub token (a "fine-grained personal access token", see the guide) is
+# needed. It is typed at a hidden prompt, kept in two root-only files, and REMOVED again when the install finishes.
+# >>> gitcred (tests/gitcred.test.sh extracts this block)
+# A credential helper that can only ANSWER, never store. git's own "store" helper rewrites its file (taking a .lock) after every successful
+# login, which fails for any account that cannot write there; this one answers `get` for github.com and ignores everything else.
+gitcred_helper() { printf '!f() { [ "$1" = get ] || exit 0; while IFS= read -r l; do [ "$l" = host=github.com ] && h=1; done; [ -n "$h" ] && cat %s; }; f' "$1"; }
+gitcred_body() { printf 'username=x-access-token\npassword=%s\n' "$1"; }
+# <<< gitcred
+can_read() { GIT_TERMINAL_PROMPT=0 git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
+if ! { can_read hive-infra && can_read hive-nanoclaw && can_read hive-vault-tools && can_read PrefixRouter; }; then
+  say "These repositories are private: a read-only GitHub token is needed"
+  tok=""; read -r -s -p "   Paste the GitHub token you were given (nothing shows), then Enter: " tok; echo
+  [[ -n $tok ]] || die "no token given."
+  ( umask 077; gitcred_body "$tok" >"$CRED_USER" )
+  git config --global credential.helper "$(gitcred_helper "$CRED_USER")"
+  gitcred_body "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
+  sudo git config --system credential.helper "$(gitcred_helper "$CRED_SYS")"
+  unset tok
+  for r in hive-infra hive-nanoclaw hive-vault-tools PrefixRouter; do can_read "$r" || die "the token cannot read $r. Ask whoever gave it to you to check it covers that repository (read-only)."; done
+  ok "the token can read all four repositories"
+  touch "$CFG/used-token"
+fi
+
+say "Getting the Hive code"
+if [[ -d $DEST/.git ]]; then
+  run "updating $DEST" git -C "$DEST" pull --ff-only
+else
+  run "cloning into $DEST" git clone "$REPO_URL" "$DEST"
+fi
+cd "$DEST"
+. "$DEST/scripts/lib/checkpoint.sh"
+CP_DIR="$CFG/checkpoints"
+cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
+
+say "Writing this machine's settings (outside the repository)"
+cat >"$CFG/extra-vars.yml" <<YAML
+# Written by install-hive.sh. Your account is the admin; sources come from the public repositories over HTTPS (no keys needed).
+hive_operator_users: ["$USER"]
+hive_source_base: "$SRC_BASE"
+hive_home_timezone: "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
+YAML
+ok "$CFG/extra-vars.yml"
+export HIVE_INVENTORY=inventories/test-server/hosts.yml
+H=(scripts/hive)
+EV=(-e "@$CFG/extra-vars.yml")
+printf 'HIVE_INVENTORY=%s\nHIVE_EXTRA_VARS=%s\n' "$HIVE_INVENTORY" "$CFG/extra-vars.yml" >"$CFG/hive.env"   # so later scripts/hive commands need no export
+
+# A checkpoint is done only for the inputs it was done with: this code (commit plus any uncommitted change), these settings, this inventory
+# and the declared tenants. Anything else changing makes the step run again, which is safe because the build is idempotent.
+BUILD_FP=$(cp_fingerprint build/3 "tenants=$(cat /etc/hive/tenants.d/*.json 2>/dev/null | sha256sum | cut -d' ' -f1)" "inventory=$HIVE_INVENTORY" "commit=$(git rev-parse HEAD)"   "dirty=$(git diff HEAD | sha256sum | cut -d' ' -f1)" "extra-vars=$(cp_file_hash "$CFG/extra-vars.yml")")
+cp_check build "$BUILD_FP" && build_state=0 || build_state=$?
+if [[ $build_state == 0 ]]; then
+  say "Build"; ok "already built for this code and these settings (to build again: rm $CP_DIR/build)"
+else
+  [[ $build_state == 2 ]] && say "The code or settings changed since the last build: reconciling the machine again"
+  say "Dry run: showing what would change (nothing is changed yet)"
+  stream "${H[@]}" dryrun "${EV[@]}" || die "the dry run failed"
+  tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
+  ok "dry run clean"
+  say "Building the machine (10 to 30 minutes the first time: it downloads and builds)"
+  echo "   This installs system packages, a private Docker for the agent, and the agent software."
+  [[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
+  HIVE_YES=1 stream "${H[@]}" apply "${EV[@]}" || die "the build failed (a download may have stalled: running this script again is safe)"
+  cp_write build "$BUILD_FP"; ok "machine built"
+fi
+
+say "Checking the host"
+stream "${H[@]}" verify "${EV[@]}" && ok "VERIFY: PASS (the host, with no tenant yet)" || die "verify did not pass (see the log for the first failing check)"
+
+if [[ -n $(tenants_declared) ]]; then
+  remove_token
+  say "Done. This machine already has tenant(s): $(tenants_declared | tr '\n' ' '). Another:  cd $DEST && scripts/hive tenant add     To talk to one:  bash $DEST/scripts/install-hive.sh chat"
+  exit 0
+fi
+say "Your first tenant"
+cat <<MSG
+   The machine is built and checked. It has no tenant yet. A tenant is one owner's agent space: its own account and private Docker, its own
+   model key, the concierge agent, and its Hive folder (the Syncthing folder holding the agent's files, transcripts and memory).
+   Tenants are made on the running machine, now or any time later, with:   cd $DEST && scripts/hive tenant add
+MSG
+if [[ $(ask "   Create the first tenant now? [Y/n]") == [nN]* ]]; then
+  remove_token
+  say "Done. When you are ready:  cd $DEST && scripts/hive tenant add"
+  exit 0
+fi
+# tenant add asks its own questions, builds the tenant and offers its model key and a first chat (which replaces this process when taken).
+"$DEST/scripts/hive" tenant add || warn "tenant add did not finish (its messages are above). Run it again:  cd $DEST && scripts/hive tenant add"
+remove_token
+say "Done. Another tenant later:  cd $DEST && scripts/hive tenant add     To talk to one:  bash $DEST/scripts/install-hive.sh chat"

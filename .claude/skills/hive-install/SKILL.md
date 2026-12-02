@@ -24,7 +24,7 @@ Ask once at the start which roles the operator is playing today; do not assume.
    guide or script in the repo (branch, push, never `main` without go-ahead); do not patch the test machine by hand and move on.
 
 ## Procedure
-1. **Where are they?** Ask which Part of the guide (1 OS install, 2 installer, 3 provider key, 4 chat). If Part 2 or later,
+1. **Where are they?** Ask which Part of the guide (1 OS install, 2 installer = the host only, 3 create the tenant and its provider key, 4 chat). If Part 2 or later,
    ask them for the last 30 lines of `~/.config/hive-install/install.log` (it holds no secrets) and for `hostname -I`.
 2. **Read the failure** in the log: the first failing task. Match it against the traps in `docs/test-server.md` ("What to look for") and
    `docs/nanoclaw-release-process.md` (Known traps). Common ones: no network or DNS; a stalled image pull (run the script again); the
@@ -32,9 +32,12 @@ Ask once at the start which roles the operator is playing today; do not assume.
    `hive_operator_users` account missing.
 3. **One next step** for the operator, stated plainly. After a fix in the repo, tell them to `git -C ~/hive-infra pull` and run
    `bash ~/hive-infra/scripts/install-hive.sh` again (it resumes).
-4. **Provider key step**: walk the dashboard fields (`docs/blank-to-agent.md`, Part 3). If a screen differs, record the real labels in the guide.
-5. **Done means**: `scripts/hive verify` ends `VERIFY: PASS` (with `HIVE_INVENTORY=inventories/test-server/hosts.yml`), and the concierge answered a real
-   message. Then run `scripts/hive setup-status testowner --publish`.
+4. **Tenant step** (`scripts/hive tenant add`; Part 3): the tenant is a file in `/etc/hive/tenants.d/`, not in the repo. It declares the Hive folder (the Syncthing
+   folder holding vault/, agents/, .hive/), and the Syncthing admin password must exist before the first apply. Nothing is paired with any device unless the
+   admin does it (`vault-peer`).
+   **Provider key step**: walk the dashboard fields (`docs/blank-to-agent.md`, Part 3). If a screen differs, record the real labels in the guide.
+5. **Done means**: `scripts/hive verify` ends `VERIFY: PASS`, and the concierge answered a real message. Then run `scripts/hive setup-status NAME --publish`
+   (NAME is the tenant, see `scripts/hive tenant list`).
 6. **Record**: add what was learnt (every deviation, every fix) to `docs/test-server.md` and `docs/decisions.md`, flip the "untested" labels
    only for steps that really ran, and tell the operator which branch holds the fixes.
 

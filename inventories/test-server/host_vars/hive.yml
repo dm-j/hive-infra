@@ -1,10 +1,15 @@
 # Desired state for a blank TEST server (Debian 13). Group defaults and every pin come from ../group_vars (shared with inventories/hive), so a
-# test server builds exactly what the live host runs. Nothing private is needed: no persona templates, no vault, no Syncthing, no backups.
+# test server builds exactly what the live host runs. Nothing private is needed: no persona templates, no backup recipients.
+#
+# This file describes the HOST only. It declares no tenant: tenants are made on the running host with `scripts/hive tenant add`, which writes
+# one declaration per tenant into /etc/hive/tenants.d (hosts.yml: hive_tenants_dir; vars_plugins/hive_tenants.py supplies hive_deployments and
+# hive_inference_stacks from them). A tenant gets its own account, rootless Docker, inference stack, NanoClaw with the concierge, and its Hive
+# root: the Syncthing folder holding vault/, agents/ and .hive/.
 #
 # Before the first apply read docs/test-server.md. Changing a value here changes the machine: review with `scripts/hive dryrun` first.
 
-# The portable defaults apply: sources are fetched over SSH with deploy keys the host generates (role hive_source_access prints the public keys).
-# hive-console has no remote yet and no deployment here uses it.
+# The portable defaults apply: sources are fetched with deploy keys the host generates (role hive_source_access prints the public keys), or
+# over HTTPS when install-hive.sh sets hive_source_base. hive-console has no remote yet and no tenant here uses it.
 
 # REQUIRED: the Linux account of the person who runs this machine (the one you log in as and run scripts/hive from). It may reach the
 # loopback-only services (admin pages) over an SSH tunnel. The apply stops with "Unable to find" until this names a real account.
@@ -14,56 +19,6 @@ hive_operator_users: [REPLACE-WITH-YOUR-ACCOUNT]
 hive_nanoclaw_templates_src: ""
 hive_nanoclaw_shims_src: ""
 hive_backup_age_recipients: []
-
-# This machine's own inference stack for its one tenant: its own OneCLI (the owner's provider key goes in through the dashboard) and PrefixRouter.
-hive_inference_stacks:
-  - account: testowner
-    onecli_dashboard_port: 10254
-    onecli_gateway_port: 10255
-    prefixrouter_port: 8787
-
-hive_deployments:
-  - name: testowner
-    uid: 1001
-    gid: 1001
-    home: /home/testowner
-    shell: /bin/bash
-    groups: [users]
-    # Never change once applied: rootless Docker's files are owned by ids in this range.
-    subid_start: 165536
-    subid_count: 65536
-    linger: true
-    rootless_docker: true
-    nanoclaw: true
-    restic: {adhoc: true}
-    nanoclaw_shims:
-      ceiling: [backup/now]
-    home_timezone: "{{ hive_home_timezone | default('UTC') }}"
-    # The concierge is the first and only agent: it helps the owner set up, by conversation, and writes requests; it changes nothing itself.
-    # `ssh_keys` is empty: add the owner's `chat` key (a public key, not a secret) to reach it by `ssh testowner@<host>`; until then use
-    # `pnpm run chat "hello"` as the account (docs/test-server.md).
-    ssh_keys: []
-    agents:
-      - folder: concierge
-        name: Concierge
-        template: hive/concierge
-        shims: [backup/now]
-        config:
-          cli_scope: disabled
-          provider: pi
-          model: role/medium-worker
-        wirings:
-          - channel_type: cli
-            platform_id: local
-            instance: cli
-            name: CLI
-            unknown_sender_policy: public
-            engage_mode: pattern
-            engage_pattern: "."
-            sender_scope: all
-            ignored_message_policy: drop
-            session_mode: shared
-            priority: 0
 
 # Platform services account: the PrefixRouter code is installed from its own private repository with its own deploy key (role
 # hive_prefixrouter_code prints the public key on the first apply).

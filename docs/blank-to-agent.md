@@ -121,20 +121,44 @@ normal; the installer asks for the same token once more at a hidden prompt, stor
 **deletes it again when the install finishes**. When you are done, tell whoever gave you the token so they can revoke it.
 
 What it does, in order: checks this is Debian 13 with working sudo and internet; installs `ansible`; shows a **rehearsal** (a dry run that
-changes nothing); then asks you to type `build` and builds the machine (10 to 30 minutes: downloads, container images, the agent software).
+changes nothing); then asks you to type `build` and builds the **host**: the system settings, Node and the platform services (a few minutes).
+It creates **no tenant**: that is a separate step on the running machine (Part 3), which the installer offers at the end ("Create the first tenant now? [Y/n]").
 Every step prints `ok:` when it works. If it prints `STOPPED:` read that one line; it tells you what to fix.
 
 **If it stops, or you close the window, or the machine restarts: run the last command again.** It resumes where it stopped and never redoes
 finished work. The full detail is always in `~/.config/hive-install/install.log`.
 
-Finished steps are remembered in `~/.config/hive-install/checkpoints/`, together with what they were done with (the code version, your settings, the tenant). 
+Finished steps are remembered in `~/.config/hive-install/checkpoints/`, together with what they were done with (the code version, your settings, the declared tenants). 
 If you update the code or change a setting, the build step runs again on the next run (it is safe to repeat); otherwise it is skipped. To force a step, delete its file there. 
 The key step records only that *you* confirmed it, not that the provider works; the real check is the chat at the end.
 
-## Part 3. Admin: give the agent a model
+## Part 3. Admin: create the first tenant, and give it a model
 
-The installer pauses here and prints the same instructions in short form. The agent thinks by calling your model provider, and your key must
-reach it without ever being written in a file.
+The install builds the **host**. It creates no tenant. A **tenant** is one owner's agent space, and you create it on the running machine, now or any
+time later, with `scripts/hive tenant add` (the installer offers to run it for you). It asks for the tenant's **name** (a Linux account: lower-case letters
+and digits, for example `maple`) and **who it is for**, shows what it will create, and writes nothing until you type `create`. A tenant is:
+
+| Part | What it is |
+|---|---|
+| Account | Its own Linux account and private Docker. Isolation between tenants is at operating-system level. |
+| **Hive folder** | `~/Hive` in the tenant's home: **one Syncthing folder** (id `hive-NAME`) and the heart of the tenant. `vault/` is the memory (transcripts of every conversation, entity records, notes), `agents/` holds the agents' own files, `.hive/` records who owns the folder and which machines use it. |
+| Syncthing | Runs as the tenant. Its admin page is reachable only on this machine (through an SSH tunnel) and is protected by a password you choose. **`tenant add` asks for it before the build, because the build refuses an unprotected admin page.** |
+| Memory services | Search, the briefing service and transcript recording are on. The vault **manager**, the only part allowed to write knowledge into the vault, is created **paused** and writes nothing until you decide. |
+| Model access | Its own OneCLI (holds the provider key) and PrefixRouter, on ports chosen so tenants never collide. |
+| Agent | The concierge, answering in a terminal. |
+
+After you type `create` it asks for the Syncthing password (hidden, twice, 12 or more characters; only a hash is kept), shows a rehearsal, and builds when you type
+`apply` (10 to 30 minutes). Then it offers to carry on with the model key below. Everything about the tenant is declared in one small file in
+`/etc/hive/tenants.d/` (readable, no secrets; not in the repository), and `scripts/hive tenant list` shows them.
+
+**While the repositories are private a tenant needs read access to four of them**: `hive-infra`, `hive-nanoclaw`, `hive-vault-tools` (the vault services come
+from it) and `PrefixRouter`. The installer takes the token once and removes it when it finishes. To add a tenant **later** on a machine whose repositories are
+still private, run `bash ~/hive-infra/scripts/install-hive.sh` again first: it asks for the token, skips finished work and offers `tenant add`.
+
+### The model key
+
+After the tenant is built, the installer (or `bash ~/hive-infra/scripts/install-hive.sh onboard YOURTENANT`) pauses here and prints the same instructions in short form.
+The agent thinks by calling your model provider, and your key must reach it without ever being written in a file.
 
 1. **On your Windows PC**, open a *second* PowerShell window and run the tunnel line the installer shows, which looks like
    `ssh -L 10254:127.0.0.1:10254 YOURUSERNAME@192.168.1.50`. Log in and **leave this window open**. It makes a private door from your PC to a web page that is
@@ -166,12 +190,19 @@ Your key is now stored only inside the server's safe box. It is in no file you c
    open those backups, and only if you keep that password **off this machine**. After the final check the installer prints a "Still to do" box. In a
    terminal on the server (not pasted anywhere else):
    ```
-   cd ~/hive-infra && export HIVE_INVENTORY=inventories/test-server/hosts.yml
-   scripts/hive backup-key testowner
+   cd ~/hive-infra
+   scripts/hive backup-key YOURTENANT
    ```
    Copy the password it prints into your password manager (and, if you like, a printed copy in a drawer). Then run
-   `scripts/hive backup-key testowner --acknowledge` so the reminder goes away. Skipping this does not stop anything working, but a backup you
+   `scripts/hive backup-key YOURTENANT --acknowledge` so the reminder goes away. Skipping this does not stop anything working, but a backup you
    cannot open is no backup.
+8. **Pair the Hive folder with your own device (admin, optional, any time).** The folder holds the agent's memory. Syncthing copies it only between devices you
+   approve; until you pair one, nothing leaves the machine.
+   * On your device install Syncthing and copy its **Device ID** (Actions, Show ID).
+   * On the server: `scripts/hive vault-peer YOURTENANT add DEVICE-ID "my laptop"`. It shows what it will change and asks first.
+   * On your device accept the folder `hive-YOURTENANT`: **Send & Receive** if you will add notes, **Receive Only** if you only want to watch.
+   * The tenant's own Syncthing admin page (user = the tenant name, the password you chose): `ssh -L 8384:127.0.0.1:8384 YOURUSERNAME@SERVER-ADDRESS`, then open
+     http://127.0.0.1:8384. Use the port `tenant add` printed if this is not the machine's first tenant (8384 plus one for each earlier tenant).
 
 ## Part 4. Tenant owner: talk to your agent
 
@@ -183,7 +214,7 @@ machine**: it writes down what you ask for, and the admin decides.
   first time.
 * **A backup on request:** say "make a backup now" (or "before I change anything, back things up"). The concierge takes one and tells you the result in
   plain words. It says honestly when the backup is only on this machine, which is the case until you set up an off-site one (see "Afterwards").
-* **See what the owner asked for (admin):** `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive requests testowner`
+* **See what the owner asked for (admin):** `cd ~/hive-infra && scripts/hive requests YOURTENANT`
 * **A different person on a different computer** cannot reach the concierge yet (that needs their SSH key added by the admin; not automated). Until
   then the admin lets them use the server's keyboard, or logs in for them.
 
@@ -203,8 +234,8 @@ machine**: it writes down what you ask for, and the admin decides.
 | `inference: FAILED category=provider` | Ollama refused: the key, a spending limit, or an outage. Check your account, then try again. |
 | `inference: FAILED category=delivery` | The router is not answering. Run `scripts/hive verify` and read the first failing line. |
 | The chat answers with an error about a model or `401` or `403` | The provider key is wrong or the secret is not granted to PrefixRouter (Part 3, step 5). Fix it in the web page; no rebuild needed. |
-| The concierge says a backup FAILED, or "could not be copied" | Run `scripts/hive backup-status` and `tail -40 ~/hive-infra/logs/*-verify.log`, then `scripts/hive verify`. A restore test (`backup-restore-test testowner`) tells you whether earlier backups are intact. |
-| `VERIFY` passes but lists "the restic password exists only on this machine" | That is step 7 of Part 3: run `scripts/hive backup-key testowner`, store the password, then `--acknowledge`. |
+| The concierge says a backup FAILED, or "could not be copied" | Run `scripts/hive backup-status` and `tail -40 ~/hive-infra/logs/*-verify.log`, then `scripts/hive verify`. A restore test (`backup-restore-test YOURTENANT`) tells you whether earlier backups are intact. |
+| `VERIFY` passes but lists "the restic password exists only on this machine" | That is step 7 of Part 3: run `scripts/hive backup-key YOURTENANT`, store the password, then `--acknowledge`. |
 | The agent does not answer within two minutes | Run `bash ~/hive-infra/scripts/install-hive.sh chat` again and send a short message. If it still fails, see "Reporting a problem". |
 
 **Reporting a problem.** `~/.config/hive-install/install.log` and `~/hive-infra/logs/` contain no secrets (your key is never in them). Open an
@@ -214,20 +245,20 @@ into any AI assistant and ask what the first error means. **Start over** any tim
 ## Afterwards (the admin's habits)
 
 Read `docs/owner-guide.md`: reach the machine through Tailscale and never open ports on the router; set spending limits; and once a month run
-`cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive verify` (the last line should say `VERIFY: PASS`) and restart the machine.
+`cd ~/hive-infra && scripts/hive verify` (the last line should say `VERIFY: PASS`) and restart the machine.
 
 **Backups** (`docs/backups.md` has the whole story). Every night at about 04:15 the machine saves the agent's state (its conversations, workspace and
 settings) into a protected repository on its own disk, keeping 14 daily, 8 weekly and 12 monthly copies and checking them weekly. The agent cannot
 change or delete it. Useful commands, in the terminal described in step 7:
 * `scripts/hive backup-status` shows the newest copies.
-* `scripts/hive backup-restore-test testowner` proves a restore works (do it once now, and then every few months).
+* `scripts/hive backup-restore-test YOURTENANT` proves a restore works (do it once now, and then every few months).
 
 A backup on the same disk does not survive losing the machine. For that, the owner can set up an **off-site** copy to their own restic server or storage
-account: `scripts/hive backup-remote testowner` asks for the details at hidden prompts. Until then, say so honestly: the backups are on this machine only.
+account: `scripts/hive backup-remote YOURTENANT` asks for the details at hidden prompts. Until then, say so honestly: the backups are on this machine only.
 
 ## What is not built yet
 
 Answering the Debian installer questions automatically from the USB drive (so Part 1 shrinks to "boot from it"); setting the model provider key
 without the web page; a chat channel such as Telegram at install time; the owner's own key for reaching the concierge from another computer;
 automatic nightly updates; an off-site backup chosen at install time (it is optional and set up afterwards); semantic search of notes through a separate
-embedding machine (dormant, `docs/embeddings-via-router.md`; the test install has no vault).
+embedding machine (dormant, `docs/embeddings-via-router.md`); turning the vault manager on (it is created paused) and the compiled-memory features, each a deliberate step by the admin.

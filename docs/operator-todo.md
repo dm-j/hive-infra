@@ -279,7 +279,7 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
 
 ## Install and test roadmap (added 2026-11-25)
 
-* **First supervised blank-machine run** of `docs/blank-to-agent.md` (the operator's spare computer, then a friend). Needs: `hive-infra`, `hive-nanoclaw` and `PrefixRouter` public, or a fine-grained GitHub token (read-only Contents, only those three repos, short expiry, made by the operator, revoked afterwards; the installer prompts for it and removes it at the end). Before making any repo public: scan its full git history for personal details; `hive-vault-tools` needs the anonymising pass first.
+* **First supervised blank-machine run** of `docs/blank-to-agent.md` (the operator's spare computer, then a friend). Needs: `hive-infra`, `hive-nanoclaw`, `hive-vault-tools` and `PrefixRouter` public, or a fine-grained GitHub token (read-only Contents, only those four repos, short expiry, made by the operator, revoked afterwards; the installer prompts for it and removes it at the end). Before making any repo public: scan its full git history for personal details; `hive-vault-tools` needs the anonymising pass first.
 * **Unattended install** (estimates): `--yes` flag (minutes); Debian preseed served from a URL, typed as `auto url=...` at the installer menu (about a day; leave the disk-erase confirmation to a human) **[BUILT 2026-12-02: `scripts/make-preseed.mjs`, `installer/preseed/`, blank-to-agent Part 1; generator tested, not yet run through a real installer]**; fetch OneCLI's personal API key and create/grant the Ollama secret through its local API (1 to 2 days, unverified: test on staging's OneCLI first, since the labels and routes were read from the pinned v1.45.0 image, not exercised). No hypervisor on the host (no KVM), so the spare machine is the test bed.
 * **Owner access from another computer** (a `chat` SSH key added by the admin) and a chat channel at install time are not built.
 * `scripts/fork-test` is the way to run the fork's suites; hand runs with the corepack pnpm shim give spurious failures.
@@ -289,5 +289,5 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
 Follow `docs/blank-to-agent.md` on the sacrificial desktop, as a newcomer would, and write down every place it was wrong or unclear. Before you start:
 `hive-infra`, `hive-nanoclaw` and `PrefixRouter` must be public, or you make a read-only fine-grained GitHub token for those three repositories (Contents:
 read-only, short expiry) and paste it when the installer asks. Have an Ollama Cloud API key (with a spending limit) ready. Afterwards: copy the backup
-password off the machine (`scripts/hive backup-key testowner`, then `--acknowledge`), run `scripts/hive backup-restore-test testowner`, revoke the token,
+password off the machine (`scripts/hive backup-key NAME`, then `--acknowledge`), run `scripts/hive backup-restore-test NAME`, revoke the token,
 and send the failures to Claude (the last 60 lines of `~/.config/hive-install/install.log`; the `hive-install` skill knows the traps).
