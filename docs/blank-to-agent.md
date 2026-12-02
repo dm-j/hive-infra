@@ -95,6 +95,10 @@ Every step prints `ok:` when it works. If it prints `STOPPED:` read that one lin
 **If it stops, or you close the window, or the machine restarts: run the last command again.** It resumes where it stopped and never redoes
 finished work. The full detail is always in `~/.config/hive-install/install.log`.
 
+Finished steps are remembered in `~/.config/hive-install/checkpoints/`, together with what they were done with (the code version, your settings, the tenant). 
+If you update the code or change a setting, the build step runs again on the next run (it is safe to repeat); otherwise it is skipped. To force a step, delete its file there. 
+The key step records only that *you* confirmed it, not that the provider works; the real check is the chat at the end.
+
 ## Part 3. Admin: give the agent a model
 
 The installer pauses here and prints the same instructions in short form. The agent thinks by calling your model provider, and your key must

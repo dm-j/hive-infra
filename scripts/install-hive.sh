@@ -38,8 +38,6 @@ run()  { local what=$1; shift; printf '   ... %s\n' "$what"; if "$@" >>"$LOG" 2>
 
 [[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh chat    # only talk to the agent (after a finished install)"; exit 0; }
 MODE=${1:-install}
-done_marker() { [[ -f $CFG/done-$1 ]]; }
-mark_done()   { : >"$CFG/done-$1"; }
 
 start_chat() {
   cd /
@@ -97,6 +95,9 @@ else
   run "cloning into $DEST" git clone "$REPO_URL" "$DEST"
 fi
 cd "$DEST"
+. "$DEST/scripts/lib/checkpoint.sh"
+CP_DIR="$CFG/checkpoints"
+cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
 
 say "Writing this machine's settings (outside the repository)"
 cat >"$CFG/extra-vars.yml" <<YAML
@@ -110,9 +111,14 @@ export HIVE_INVENTORY=inventories/test-server/hosts.yml
 H=(scripts/hive)
 EV=(-e "@$CFG/extra-vars.yml")
 
-if done_marker build; then
-  say "Build"; ok "already built (delete $CFG/done-build to build again)"
+# A checkpoint is done only for the inputs it was done with: this code (commit plus any uncommitted change), these settings, this inventory
+# and tenant. Anything else changing makes the step run again, which is safe because the build is idempotent.
+BUILD_FP=$(cp_fingerprint build/2 "tenant=$TENANT" "inventory=$HIVE_INVENTORY" "commit=$(git rev-parse HEAD)"   "dirty=$(git diff HEAD | sha256sum | cut -d' ' -f1)" "extra-vars=$(cp_file_hash "$CFG/extra-vars.yml")")
+cp_check build "$BUILD_FP" && build_state=0 || build_state=$?
+if [[ $build_state == 0 ]]; then
+  say "Build"; ok "already built for this code and these settings (to build again: rm $CP_DIR/build)"
 else
+  [[ $build_state == 2 ]] && say "The code or settings changed since the last build: reconciling the machine again"
   say "Dry run: showing what would change (nothing is changed yet)"
   stream "${H[@]}" dryrun "${EV[@]}" || die "the dry run failed"
   tail -1 "$LOG" | grep -q "failures: 0" || die "the dry run reported failures"
@@ -121,11 +127,13 @@ else
   echo "   This installs system packages, a private Docker for the agent, and the agent software."
   [[ $(ask "   Type 'build' to go ahead:") == build ]] || { echo "Nothing was changed."; exit 0; }
   HIVE_YES=1 stream "${H[@]}" apply "${EV[@]}" || die "the build failed (a download may have stalled: running this script again is safe)"
-  mark_done build; ok "machine built"
+  cp_write build "$BUILD_FP"; ok "machine built"
 fi
 
-if done_marker key; then
-  say "Provider key"; ok "already connected (delete $CFG/done-key to do it again)"
+# Honest limit: this records that YOU confirmed the key steps for this tenant; it does not prove inference works (that is the real-inference check).
+KEY_FP=$(cp_fingerprint key/2 "tenant=$TENANT")
+if cp_check key "$KEY_FP"; then
+  say "Provider key"; ok "you already confirmed the key steps for $TENANT (to do them again: rm $CP_DIR/key)"
 else
 say "The one secret: your model provider key"
 IP=$(hostname -I | awk '{print $1}')
@@ -145,7 +153,7 @@ ask "   Press Enter when the web page is open and you have copied the personal A
 "${H[@]}" prefixrouter-proxy "$TENANT" || die "could not register the inference agent"
 ok "inference connected"
 ask "   Press Enter when the provider key is added in the web page:" >/dev/null
-mark_done key
+cp_write key "$KEY_FP"
 fi
 
 say "Checking everything"
