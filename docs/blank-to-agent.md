@@ -13,7 +13,7 @@ This guide is meant to be followed alone. Nothing here needs anyone else's help 
 |---|---|
 | A Windows PC | Windows 10 or 11 (it already has the `ssh` command) |
 | A USB drive | 4 GB or more. **It will be erased.** |
-| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is strongly recommended. |
+| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is the most reliable. Wi-Fi works if the standard installer finds your card: it asks for the network name and passphrase on the server's screen (they are never put in the preseed), and this PC must be on the same Wi-Fi network with no client isolation (guest networks usually isolate). |
 | Internet | Both machines on the same home network |
 | A model provider account | This guide uses **Ollama Cloud** (ollama.com). Create an **API key**, and set a **spending limit** if your plan offers one. Have the key ready; do not save it in a file. |
 | A pen and paper | Write down the server's username and password |
