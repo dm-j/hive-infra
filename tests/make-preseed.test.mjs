@@ -1,0 +1,130 @@
+// Run: node --test tests/make-preseed.test.mjs   (Windows, Linux or macOS)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const script = fileURLToPath(new URL('../scripts/make-preseed.mjs', import.meta.url));
+const m = await import(pathToFileURL(script).href);
+const HASH = `$6$saltsalt$${'A'.repeat(86)}`;
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl dave@pc';
+const tmp = () => mkdtempSync(join(tmpdir(), 'preseed-'));
+
+test('sha512crypt matches Drepper\'s published vectors and openssl', () => {
+  assert.equal(m.sha512crypt('Hello world!', 'saltstring'), '$6$saltstring$svn8UoSVapNtMuq1ukKS4tPQd8iKwSMHWjl/O817G3uBnIFNjnQJuesI68u4OTLiBFdcbYEdFCoEOfaS35inz1');
+  assert.equal(m.sha512crypt('Hello world!', 'saltstringsaltstring', 10000), '$6$rounds=10000$saltstringsaltst$OW1/O6BYHV6BcXZu8QVeXbDWra3Oeqh0sbHbbMCVNSnCM/UrjmM0Dp8vOuZeHBy/YTBmSK6H9qs/y3RnOaw5v.');
+  // values produced by `openssl passwd -6`: a long salt, a 100-character password (more than one block), and non-ASCII (UTF-8)
+  assert.equal(m.sha512crypt('correct horse battery staple', 'abcdefghijklmnop'), '$6$abcdefghijklmnop$UY4jc6.rVibJ9tqDqiG0GMdZRHkv1j4sPRRH2eUSo3Kszltzbk30CmYcWPNRTD/KsYFHF7WTtNkAxF3dZ3zPE.');
+  assert.equal(m.sha512crypt('x'.repeat(100), 'Zz9./'), '$6$Zz9./$7y82eBe466M9F7KetL8Bzof88o3RCd4SYI6.mkbXvno9oy6k4jqMavOvhVwh7FDMLXRUOJOXrIyl1n8dHIAee0');
+  assert.equal(m.sha512crypt('é ünïcode ✓ pass', 's4lt'), '$6$s4lt$FAHm9980q0thO3QoR.OwBThbNHvzjj1I0UpFPoeJ.M2TOL7DHjqktnM/NIPv8trjNyYuJ8QdzHR/2F.bLMnfx.');
+});
+
+test('default salt is random, 16 characters, and the result is accepted by the renderer', () => {
+  const a = m.sha512crypt('password123'), b = m.sha512crypt('password123');
+  assert.notEqual(a, b);
+  assert.match(a, /^\$6\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$/);
+  assert.doesNotThrow(() => m.render({ user: 'dave', hash: a }));
+});
+
+test('render: defaults, accounts, software, and what is deliberately NOT preseeded', () => {
+  const { text } = m.render({ user: 'dave', hash: HASH, keys: [KEY] });
+  const lines = text.split('\n');
+  const has = (l) => assert.ok(lines.includes(l), `missing line: ${l}`);
+  has('d-i passwd/username string dave'); has('d-i netcfg/get_hostname string hive'); has('d-i passwd/root-login boolean false');
+  has(`d-i passwd/user-password-crypted password ${HASH}`); has('d-i debian-installer/locale string en_GB.UTF-8'); has('d-i debian-installer/country string GB');
+  has('tasksel tasksel/first multiselect ssh-server, standard');
+  assert.ok(!/@[A-Z]+@/.test(text), 'no placeholder left');
+  assert.ok(!/passwd\/user-password password/.test(text), 'never a plain-text password');
+  const active = lines.filter((l) => !l.startsWith('#')).join('\n');
+  assert.ok(!/partman\/confirm|confirm_write_new_label|partman-auto\/disk|partman\/choose_partition|priority/.test(active), 'disk choice and erase confirmation are left to a human');
+  assert.ok(!/PRIVATE|BEGIN/.test(text));
+});
+
+test('render: late_command installs the public key for the admin, locked down; no keys means no key step', () => {
+  const withKey = m.render({ user: 'dave', hash: HASH, keys: [KEY] }).late;
+  assert.ok(withKey.includes(`echo '${KEY}' >> /target/home/dave/.ssh/authorized_keys`));
+  assert.ok(withKey.includes('chmod 600 /home/dave/.ssh/authorized_keys') && withKey.includes('install -d -m 700 -o dave -g dave /home/dave/.ssh'));
+  assert.ok(!m.render({ user: 'dave', hash: HASH }).late.includes('authorized_keys'));
+  const sh = spawnSync('sh', ['-n'], { input: withKey, encoding: 'utf8' });
+  if (!sh.error) assert.equal(sh.status, 0, `late_command must be valid shell: ${sh.stderr}`);
+});
+
+test('render: the password is mandatory, and bad or hostile inputs are refused', () => {
+  const bad = (o) => assert.throws(() => m.render({ user: 'dave', hash: HASH, ...o }), m.Refusal);
+  assert.throws(() => m.render({ user: 'dave' }), m.Refusal);
+  assert.throws(() => m.render({ user: 'dave', hash: '' }), m.Refusal);
+  bad({ hash: 'plaintext' }); bad({ hash: '$1$abc$xyz' });
+  assert.throws(() => m.render({ hash: HASH }), m.Refusal);
+  bad({ user: 'root' }); bad({ user: 'dave;reboot' }); bad({ user: 'Dave' });
+  bad({ host: 'Bad_Host' }); bad({ tz: '../etc' }); bad({ locale: 'en_GB' }); bad({ keymap: 'GB' });
+  bad({ keys: ["ssh-ed25519 AAAA' ; reboot ; echo '"] }); bad({ keys: ['ssh-ed25519 AAAAC3Nza dave@pc $(reboot)'] });
+});
+
+test('parseKeys: comments, blank lines, CRLF; refuses private keys and junk', () => {
+  assert.deepEqual(m.parseKeys(`# mine\r\n\r\n${KEY}\r\n`, 'k.pub'), [KEY]);
+  assert.throws(() => m.parseKeys('-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n', 'id'), /PRIVATE key/);
+  assert.throws(() => m.parseKeys('not a key\n', 'x'), m.Refusal);
+  assert.deepEqual(m.parseKeys('', 'empty'), []);
+});
+
+test('isPrivateAddress: LAN yes, internet no', () => {
+  for (const a of ['192.168.1.5', '10.1.2.3', '172.16.0.1', '172.31.255.1', '127.0.0.1', '::1', '::ffff:192.168.0.9', '169.254.1.1', 'fd12::1']) assert.ok(m.isPrivateAddress(a), a);
+  for (const a of ['8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.0.1', '2001:db8::1', '', undefined]) assert.ok(!m.isPrivateAddress(a), String(a));
+});
+
+function listen(opts) {
+  return new Promise((resolve) => {
+    let port; let result;
+    const done = m.serveOnce({ ...opts, host: '127.0.0.1', port: 0, log: (msg, p) => { if (p) { port = p; resolve({ get port() { return port; }, done }); } } });
+    done.then((r) => { result = r; });
+  });
+}
+
+test('serveOnce: serves the file once, ignores wrong paths, then stops', async () => {
+  const s = await listen({ content: 'PRESEED\n', minutes: 1 });
+  assert.equal((await fetch(`http://127.0.0.1:${s.port}/other`)).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${s.port}/hive.preseed.cfg`, { method: 'POST' })).status, 404);
+  const r = await fetch(`http://127.0.0.1:${s.port}/hive.preseed.cfg`);
+  assert.equal(r.status, 200); assert.equal(await r.text(), 'PRESEED\n');
+  assert.equal(await s.done, 'served');
+  await assert.rejects(fetch(`http://127.0.0.1:${s.port}/hive.preseed.cfg`), 'the server has stopped');
+});
+
+test('serveOnce: gives up after its time limit', async () => {
+  const s = await listen({ content: 'x', minutes: 0.002 });
+  assert.equal(await s.done, 'timeout');
+});
+
+const run = (args, env = {}) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, HIVE_PRESEED_HASH: '', ...env }, input: '' });
+
+test('CLI: writes the file, prints the boot line, and no password means refusal', () => {
+  const out = tmp(); const keyf = join(out, 'a.pub'); writeFileSync(keyf, `${KEY}\r\n`);
+  const r = run(['--user', 'dave', '--ssh-key-file', keyf, '--out', out, '--no-serve'], { HIVE_PRESEED_HASH: HASH });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /auto=true url=http:\/\/[^ ]+:8000\/hive\.preseed\.cfg hostname=hive domain=/);
+  assert.match(r.stdout, /Do NOT add priority=critical/);
+  assert.ok(readFileSync(join(out, 'hive.preseed.cfg'), 'utf8').includes(`password ${HASH}`));
+  const np = run(['--user', 'dave', '--out', join(out, 'none'), '--no-serve']);   // no hash, no terminal
+  assert.equal(np.status, 2); assert.match(np.stderr, /no terminal|password/);
+  assert.ok(!existsSync(join(out, 'none', 'hive.preseed.cfg')), 'nothing is written without a password');
+  assert.equal(run(['--out', out, '--no-serve'], { HIVE_PRESEED_HASH: HASH }).status, 2, '--user required');
+  assert.equal(run(['--user', 'root', '--out', out, '--no-serve'], { HIVE_PRESEED_HASH: HASH }).status, 2);
+  assert.equal(run(['--user', 'dave', '--bogus'], { HIVE_PRESEED_HASH: HASH }).status, 2);
+});
+
+test('CLI: serves once and exits 0 when the installer fetches it', async () => {
+  const out = tmp();
+  const child = spawn(process.execPath, [script, '--user', 'dave', '--out', out, '--port', '18741'], { env: { ...process.env, HIVE_PRESEED_HASH: HASH } });
+  let stdout = ''; child.stdout.on('data', (d) => { stdout += d; });
+  const exited = new Promise((res) => child.on('close', res));
+  let body;
+  for (let i = 0; i < 50 && body === undefined; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    try { const r = await fetch('http://127.0.0.1:18741/hive.preseed.cfg'); if (r.status === 200) body = await r.text(); } catch { /* not listening yet */ }
+  }
+  assert.ok(body && body.includes('d-i passwd/username string dave'), `served body missing; output: ${stdout}`);
+  assert.equal(await exited, 0); assert.match(stdout, /installer fetched the preseed/);
+});
