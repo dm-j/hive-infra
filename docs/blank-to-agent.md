@@ -70,6 +70,22 @@ so when it needs you. The machine also makes a **daily local backup** of the age
    Log in with your username and password.
 6. Run `hostname -I` and write down the address it prints (for example `192.168.1.50`). This is the server's address on your home network.
 
+### Optional: skip the questions in Part 1 (preseed)
+
+Instead of answering the installer by hand, you can have it answer for you. On a computer on the same network (Git Bash, WSL or Linux), in a clone of this repository:
+
+```
+bash scripts/make-preseed.sh --user YOURUSERNAME --ssh-key-file ~/.ssh/id_ed25519.pub
+```
+
+(`--ssh-key-file` is optional, repeatable, public keys only. Defaults: host `hive`, `Europe/London`, `en_GB.UTF-8`, keymap `gb`; see `--help`.) It asks for the admin password
+twice and stores only a hash. It writes `preseed-out/hive.preseed.cfg` and prints two things to do: serve the folder (`python -m http.server 8000`) and add
+`auto=true url=http://THIS-COMPUTERS-IP:8000/hive.preseed.cfg hostname=hive domain=` to the boot line of the Debian 13 netinst USB.
+Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
+(do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
+The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
+**Status: the generator is tested; the preseed has not yet been run through a real Debian 13 installer.**
+
 ## Part 2. Admin: run the installer
 
 You can type on the server's own keyboard, or (nicer, because you can copy and paste) sit at your Windows PC: open **PowerShell** and run

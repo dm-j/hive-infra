@@ -15,3 +15,6 @@ private/
 *.pem
 *.key
 .env
+
+# rendered preseed (holds a password hash)
+preseed-out/

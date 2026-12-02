@@ -1,0 +1,56 @@
+# Debian 13 (trixie) preseed for a Hive host. RENDERED by scripts/make-preseed.sh: do not edit the output by hand, and do not commit it.
+# What it automates: every question of docs/blank-to-agent.md Part 1 EXCEPT which disk is erased and the final "write the changes" confirmation.
+# Those two are left unanswered on purpose: a human must see them. (Boot WITHOUT priority=critical, so anything not answered here is shown, not defaulted.)
+# What it does not do: install Hive. The machine comes up as a plain Debian 13 with SSH, sudo, git and ansible; you then run scripts/install-hive.sh.
+
+# --- language, keyboard, clock
+d-i debian-installer/locale string @LOCALE@
+d-i debian-installer/language string @LANG@
+d-i debian-installer/country string @COUNTRY@
+d-i keyboard-configuration/xkb-keymap select @KEYMAP@
+d-i console-setup/ask_detect boolean false
+d-i time/zone string @TIMEZONE@
+d-i clock-setup/utc boolean true
+d-i clock-setup/ntp boolean true
+
+# --- network (wired, DHCP). hostname and domain are ALSO given on the boot line, because the network comes up before this file is fetched.
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string @HOSTNAME@
+d-i netcfg/get_domain string
+d-i netcfg/hostname string @HOSTNAME@
+d-i hw-detect/load_firmware boolean false
+
+# --- mirror
+d-i mirror/country string manual
+d-i mirror/http/hostname string deb.debian.org
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+d-i apt-setup/cdrom/set-first boolean false
+d-i apt-setup/non-free-firmware boolean true
+
+# --- accounts: NO root password, so the first user gets sudo (what the install guide requires). Password is a crypt(3) hash, never plain text.
+d-i passwd/root-login boolean false
+d-i passwd/make-user boolean true
+d-i passwd/user-fullname string @USERNAME@
+d-i passwd/username string @USERNAME@
+d-i passwd/user-password-crypted password @PASSHASH@
+
+# --- disk: method and layout only. Which disk, and the write confirmation, are asked of the human.
+d-i partman-auto/method string regular
+d-i partman-auto/choose_recipe select atomic
+
+# --- software: SSH server and standard utilities, no desktop; plus what install-hive.sh needs first
+tasksel tasksel/first multiselect ssh-server, standard
+d-i pkgsel/include string git ansible-core ca-certificates curl
+d-i pkgsel/upgrade select none
+popularity-contest popularity-contest/participate boolean false
+
+# --- boot loader and finish
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/with_other_os boolean false
+d-i grub-installer/bootdev string default
+d-i cdrom-detect/eject boolean true
+d-i finish-install/reboot_in_progress note
+
+# --- first-boot hints and the admin's public SSH key(s) (never a private key). Rendered by the generator.
+d-i preseed/late_command string @LATE@
