@@ -62,6 +62,8 @@ const RE = {
   hash: /^\$6\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$/,
   key: /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [A-Za-z0-9@._:+=-]+)*$/,
 };
+// The default hostname: hive- plus 4 random hex digits, so two machines on one network do not collide.
+export const randomHostname = () => `hive-${randomBytes(2).toString('hex')}`;
 export class Refusal extends Error {}
 const refuse = (m) => { throw new Refusal(m); };
 
@@ -89,7 +91,7 @@ export function parseKeys(text, source) {
 }
 
 export function render(o, template = readFileSync(TEMPLATE, 'utf8')) {
-  const { host = 'hive', user, tz = 'Europe/London', locale = 'en_GB.UTF-8', keymap = 'gb', hash, keys = [] } = o;
+  const { host = randomHostname(), user, tz = 'Europe/London', locale = 'en_GB.UTF-8', keymap = 'gb', hash, keys = [] } = o;
   if (!user) refuse('--user is required (the admin account; it gets sudo)');
   for (const [k, v] of [['host', host], ['user', user], ['tz', tz], ['locale', locale], ['keymap', keymap]]) { const e = CHECK[k](v); if (e) refuse(`${k}: ${e}`); }
   const lm = RE.locale.exec(locale);
@@ -163,7 +165,7 @@ export function detectDefaults(env = {}) {
   let tz = 'Europe/London';
   try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (z && RE.tz.test(z)) tz = z; } catch { /* keep the fallback */ }
   const login = (env.login ?? '').toLowerCase();
-  return { user: login && !CHECK.user(login) ? login : undefined, host: 'hive', tz, locale: 'en_GB.UTF-8', keymap: 'gb' };
+  return { user: login && !CHECK.user(login) ? login : undefined, host: randomHostname(), tz, locale: 'en_GB.UTF-8', keymap: 'gb' };
 }
 
 export function listPublicKeyFiles(dir) {
@@ -248,11 +250,13 @@ async function main(argv) {
   if (!Number.isInteger(o.port) || o.port < 0 || o.port > 65535) refuse('--port must be 0-65535');
   // Interactive (the default on a terminal): the wizard asks for everything not already given as a flag. A supplied hash, or --non-interactive,
   // skips it; then --user and the hash are required (the password is mandatory either way).
+  const hostGiven = o.host !== undefined;
+  o.host ??= randomHostname();   // the same default as the wizard offers; chosen once so the file and the boot line agree
   if (process.env.HIVE_PRESEED_HASH) o.hash = process.env.HIVE_PRESEED_HASH;
   else if (process.stdin.isTTY && !o.nonInteractive) {
     const io = { say: (t) => console.error(t), line: (p) => readLine(p, false), hidden: (p) => readLine(p, true) };
-    const preset = { user: o.user, host: o.host, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false };
-    const w = await wizard(io, preset, detectDefaults({ login: userInfo().username }));
+    const preset = { user: o.user, host: hostGiven ? o.host : undefined, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false };
+    const w = await wizard(io, preset, { ...detectDefaults({ login: userInfo().username }), host: o.host });
     Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve });
     o.hash = sha512crypt(w.password);
   } else {
@@ -263,12 +267,12 @@ async function main(argv) {
   mkdirSync(o.out, { recursive: true });
   const file = join(o.out, 'hive.preseed.cfg');
   writeFileSync(file, text, { mode: 0o600 });
-  console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host ?? 'hive'}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash: do not publish it)`);
+  console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash: do not publish it)`);
   const ips = Object.values(networkInterfaces()).flat().filter((n) => n && n.family === 'IPv4' && !n.internal).map((n) => n.address);
   const ip = ips[0] ?? 'THIS-COMPUTERS-IP';
   console.log(`
 Boot the Debian 13 netinst USB on the server. At its boot menu press Esc (UEFI menu: 'e') and add this to the boot line:
-    auto=true url=http://${ip}:${o.port || 8000}/hive.preseed.cfg hostname=${o.host ?? 'hive'} domain=
+    auto=true url=http://${ip}:${o.port || 8000}/hive.preseed.cfg hostname=${o.host} domain=
 Do NOT add priority=critical. Everything is answered except which disk to erase and the final "write the changes" confirmation: you do those.
 After the reboot, ssh in as ${o.user} and follow docs/blank-to-agent.md Part 2 (the file ~/START-HERE.txt says what to type).`);
   if (ips.length > 1) console.log(`(This computer has several addresses; use the one on the server's network: ${ips.join(', ')})`);

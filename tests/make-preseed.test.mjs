@@ -33,7 +33,7 @@ test('render: defaults, accounts, software, and what is deliberately NOT preseed
   const { text } = m.render({ user: 'dave', hash: HASH, keys: [KEY] });
   const lines = text.split('\n');
   const has = (l) => assert.ok(lines.includes(l), `missing line: ${l}`);
-  has('d-i passwd/username string dave'); has('d-i netcfg/get_hostname string hive'); has('d-i passwd/root-login boolean false');
+  has('d-i passwd/username string dave'); assert.ok(lines.some((l) => /^d-i netcfg\/get_hostname string hive-[0-9a-f]{4}$/.test(l)), 'default hostname is hive-XXXX'); has('d-i passwd/root-login boolean false');
   has(`d-i passwd/user-password-crypted password ${HASH}`); has('d-i debian-installer/locale string en_GB.UTF-8'); has('d-i debian-installer/country string GB');
   has('tasksel tasksel/first multiselect ssh-server, standard');
   assert.ok(!/@[A-Z]+@/.test(text), 'no placeholder left');
@@ -104,7 +104,7 @@ test('CLI: writes the file, prints the boot line, and no password means refusal'
   const out = tmp(); const keyf = join(out, 'a.pub'); writeFileSync(keyf, `${KEY}\r\n`);
   const r = run(['--user', 'dave', '--ssh-key-file', keyf, '--out', out, '--no-serve'], { HIVE_PRESEED_HASH: HASH });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /auto=true url=http:\/\/[^ ]+:8000\/hive\.preseed\.cfg hostname=hive domain=/);
+  assert.match(r.stdout, /auto=true url=http:\/\/[^ ]+:8000\/hive\.preseed\.cfg hostname=hive-[0-9a-f]{4} domain=/);
   assert.match(r.stdout, /Do NOT add priority=critical/);
   assert.ok(readFileSync(join(out, 'hive.preseed.cfg'), 'utf8').includes(`password ${HASH}`));
   const np = run(['--user', 'dave', '--out', join(out, 'none'), '--no-serve']);   // no hash, no terminal
@@ -195,6 +195,33 @@ test('wizard: settings given as flags are not asked; "n" at the summary starts t
   assert.ok(!s.asked.some((p) => /Admin account|Machine hostname|Keyboard|Locale|SSH key|Serve the file/.test(p)), 'flagged settings are not asked');
   assert.equal(s.asked.filter((p) => /Time zone/.test(p)).length, 2, 'asked again after starting over');
   assert.ok(s.said.join('\n').includes('Starting over'));
+});
+
+test('default hostname is hive-XXXX (4 random hex digits), valid, and varies', () => {
+  const seen = new Set(Array.from({ length: 40 }, () => m.randomHostname()));
+  for (const h of seen) { assert.match(h, /^hive-[0-9a-f]{4}$/); assert.equal(m.CHECK.host(h), null); }
+  assert.ok(seen.size > 1, 'not constant');
+  assert.match(m.detectDefaults().host, /^hive-[0-9a-f]{4}$/);
+});
+
+test('CLI: the file and the printed boot line carry the SAME random hostname; --hostname overrides it', () => {
+  const out = tmp();
+  const a = run(['--user', 'dave', '--out', out, '--no-serve'], { HIVE_PRESEED_HASH: HASH });
+  const name = /hostname=(hive-[0-9a-f]{4}) domain=/.exec(a.stdout)?.[1];
+  assert.ok(name, a.stdout);
+  const cfg = readFileSync(join(out, 'hive.preseed.cfg'), 'utf8');
+  assert.ok(cfg.includes(`d-i netcfg/get_hostname string ${name}
+`) && cfg.includes(`d-i netcfg/hostname string ${name}
+`));
+  const b = run(['--user', 'dave', '--hostname', 'nas', '--out', out, '--no-serve'], { HIVE_PRESEED_HASH: HASH });
+  assert.match(b.stdout, /hostname=nas domain=/);
+});
+
+test('wizard: the offered hostname default is the random one, and flagged host is honoured', async () => {
+  const s = scripted(['dave', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  const r = await m.wizard(s.io, {}, { ...DEF, host: 'hive-ab12' }, tmp());
+  assert.equal(r.host, 'hive-ab12');
+  assert.ok(s.asked.some((p) => p.includes('Machine hostname [hive-ab12]')));
 });
 
 test('detectDefaults: a valid login name is suggested, an invalid one is not', () => {

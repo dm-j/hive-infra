@@ -84,7 +84,7 @@ It asks one question at a time and shows the default in `[brackets]`; **Enter ac
 | Question | Notes |
 |---|---|
 | Admin account name | No default unless your PC login is a valid name. Not `root`. This account gets sudo. |
-| Machine hostname | Default `hive`. Any valid name; the Ansible inventory name stays `hive` regardless. |
+| Machine hostname | Default `hive-` plus 4 random hex digits (for example `hive-3fa9`), so two machines on one network never share a name. Any valid name works; the Ansible inventory name stays `hive` regardless. |
 | Time zone, locale, keyboard layout | Defaults: your PC's time zone, `en_GB.UTF-8`, `gb`. |
 | SSH public key (optional) | Lists the `.pub` files in `~\.ssh`; give a number or a path, repeat for more, Enter to skip or finish. Private keys are refused. With a key you can log in without the password. |
 | Password (**required**) | Hidden, typed twice, at least 8 characters. Stored only as a hash. |
@@ -94,7 +94,7 @@ Then it shows a summary and asks **Write it? [Y]es / [n]o, start over**. Ctrl+C 
 Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--no-serve`; see `--help`) is not asked.
 
 It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot line of the Debian 13 netinst USB
-(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive domain=`), and then **serves the file once** to the installer and stops by itself
+(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive-3fa9 domain=`, with your machine's name), and then **serves the file once** to the installer and stops by itself
 (only to home-network addresses; allow Node.js through the Windows firewall on *private* networks if asked). Leave that window open until it says the installer fetched it.
 
 Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
