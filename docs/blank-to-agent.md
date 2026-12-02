@@ -98,6 +98,13 @@ Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `
 writable drive. With the stick plugged in (and only then; **balenaEtcher or Rufus's DD mode will not do**, they leave the stick read-only to Windows), choose it at the
 USB question or run `node scripts\make-preseed.mjs --usb E:\`. The generator checks it is a Debian 13 64-bit installer and then:
 
+**Or let the tool make the stick too (Windows, UEFI machines only; replaces step 2 above).** Download the netinst `.iso`, plug in the USB drive, open PowerShell **as Administrator**, and run
+`node scripts\make-preseed.mjs --iso C:\Users\you\Downloads\debian-13.7.0-amd64-netinst.iso --usb E:\`. Before asking anything it checks the ISO against debian.org's SHA512SUMS
+(fetched over HTTPS, signature not checked; `--iso-sha512 HEX` gives the hash yourself) and checks that `E:` is a USB drive of at most 256 GB that Windows does not boot from. After your
+answers it **erases the whole drive** (you must type the drive letter; `--confirm-erase E` does it in a script), makes one FAT32 partition, copies the ISO's files onto it, and then does the
+steps below. The stick boots by UEFI only: it will not boot a legacy-BIOS-only machine (use Rufus for that). A brand-new stick with no drive letter must be formatted once in Windows first.
+**Status: the ISO check, drive checks and copy order are tested with a fake disk; the PowerShell that erases and formats has not been run on a real stick yet.**
+
 * writes `hive.preseed.cfg` at the stick's top level (the installer sees the stick as `/cdrom`);
 * adds `auto=true preseed/file=/cdrom/hive.preseed.cfg cdrom-detect/try-usb=true hostname=... domain=` to the **Install** and **Graphical install** entries of the UEFI
   and BIOS boot menus only (rescue, expert and the automated entries are left alone), after copying each changed file once to `<name>.hive-orig`.

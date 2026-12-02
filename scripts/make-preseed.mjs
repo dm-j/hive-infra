@@ -7,16 +7,19 @@
 //                                 --ssh-key-file FILE (repeatable) --ssh-key "ssh-ed25519 AAAA..." --out DIR --port 8000 --no-serve
 //                                 --serve-minutes 30 --serve-grace 300 (seconds it keeps serving the installer that fetched it) --non-interactive (never ask; needs --user and HIVE_PRESEED_HASH)
 //                                 --usb E:\ (put the answers on the Debian installer USB stick: it must be a writable stick made with Rufus in ISO Image mode)
+//                                 --iso FILE.iso --usb E:\ (Windows, UEFI: ERASE the USB drive E:, build the installer on it from the ISO, then add the answers; the ISO is checked
+//                                 against debian.org's SHA512SUMS first; --iso-sha512 HEX supplies the hash yourself; --confirm-erase E skips the typed confirmation)
 //
 //   The admin PASSWORD is mandatory: typed twice at a hidden prompt (at least 8 characters), stored only as a SHA-512 crypt hash.
 //   SSH public keys are optional; with none, you log in by password. Private keys are refused.
 //   Unless --no-serve (or you answer no), it then serves the file to the first private-network installer that fetches it (and keeps serving only that machine for a short grace period) and stops itself.
 //   HIVE_PRESEED_HASH supplies an existing $6$ hash instead of the prompt (scripted use; implies no questions).
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync, cpSync, createReadStream } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { homedir, networkInterfaces, userInfo } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -256,6 +259,91 @@ export function prepareUsb(root, presseed, host) {
   return { uefiEntries: g.patched, biosEntries: bios, files: plan.map((p) => p.file) };
 }
 
+// --- making the stick from the Debian ISO (Windows, UEFI only)
+// The stick is erased, given one FAT32 partition, and filled with the ISO's files. A UEFI machine boots such a stick from EFI/boot/bootx64.efi, which the ISO
+// ships; no boot sector is written, so it will not boot a BIOS-only (legacy) machine. Everything touching the disk goes through `sys`, so the logic is tested
+// without a disk; the Windows implementation below is the only part that cannot be.
+export const DEBIAN_SUMS_URL = 'https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA512SUMS';
+const MAX_STICK_BYTES = 256 * 1024 ** 3;   // anything larger is an external disk, not a stick: refused, never offered
+
+export function parseSums(text, name) {
+  for (const l of text.split(/\r?\n/)) { const x = /^([0-9a-f]{128})\s+\*?(.+?)\s*$/i.exec(l); if (x && x[2] === name) return x[1].toLowerCase(); }
+  return null;
+}
+export function sha512File(path) {
+  return new Promise((ok, fail) => { const h = createHash('sha512'); createReadStream(path).on('data', (d) => h.update(d)).on('error', fail).on('end', () => ok(h.digest('hex'))); });
+}
+const fetchDebianSums = async () => { const r = await fetch(DEBIAN_SUMS_URL, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); };
+
+// Compares the ISO with a hash you give, or with Debian's published SHA512SUMS (the page is fetched over HTTPS; its GPG signature is NOT checked).
+// A different hash is a refusal; a hash that cannot be looked up (offline, or an older point release than the current one) is reported, not fatal.
+export async function verifyIso(iso, { expected, fetchSums = fetchDebianSums } = {}) {
+  const hash = await sha512File(iso);
+  if (expected) return { status: expected.toLowerCase() === hash ? 'ok' : 'mismatch', hash, source: 'the hash you gave' };
+  let want = null; let why = '';
+  try { want = parseSums(await fetchSums(), basename(iso)); if (!want) why = `${basename(iso)} is not in Debian's current list (an older release?)`; } catch (e) { why = `could not fetch Debian's list (${e.message})`; }
+  if (!want) return { status: 'unverified', hash, note: why };
+  return { status: want === hash ? 'ok' : 'mismatch', hash, source: 'Debian\'s published SHA512SUMS' };
+}
+
+const driveLetter = (s) => /^([A-Za-z]):?[\\/]?$/.exec(String(s).trim())?.[1].toUpperCase() ?? null;
+
+// Step 1 (before any question is asked): is the ISO genuine, and is DRIVE a USB stick we may erase? Nothing is written.
+export async function planStick({ iso, drive, sys = windowsSys, say = () => {}, expected, fetchSums }) {
+  if (!existsSync(iso)) refuse(`no such ISO file: ${iso}`);
+  const letter = driveLetter(drive) ?? refuse(`${drive} is not a drive letter such as E:\\`);
+  say(`Checking ${basename(iso)} (a few seconds)...`);
+  const v = await verifyIso(iso, { expected, fetchSums });
+  if (v.status === 'mismatch') refuse(`${basename(iso)} does NOT match ${v.source} (its SHA-512 is ${v.hash.slice(0, 16)}...). The download is damaged or not Debian's: get it again. Nothing was changed.`);
+  say(v.status === 'ok' ? `  matches ${v.source}.` : `  could not be checked: ${v.note}. Its SHA-512 is ${v.hash}; compare it with the one on debian.org yourself.`);
+  const vols = sys.usbVolumes();
+  const vol = vols.find((x) => x.letter === letter);
+  const list = vols.length ? vols.map((x) => `${x.letter}: ${x.name} (${Math.round(x.size / 1e9)} GB)`).join('; ') : 'none found';
+  if (!vol) refuse(`${letter}: is not a USB drive that Windows lists (USB drives with a drive letter: ${list}). A brand-new stick with no drive letter needs formatting once in Windows first. Nothing was changed.`);
+  if (vol.system) refuse(`${letter}: is on a disk Windows uses to run (a system or boot disk). Refusing.`);
+  if (vol.size > MAX_STICK_BYTES) refuse(`${letter}: is ${Math.round(vol.size / 1e9)} GB, too big to be an installer stick (limit 256 GB): refusing in case it is a backup disk.`);
+  return { iso, letter, vol };
+}
+
+// Step 2 (after the questions): erase, format, copy. `confirm(vol)` must return true, because the next thing that happens is the loss of everything on the drive.
+export async function buildStick(plan, { sys = windowsSys, confirm, say = () => {} }) {
+  if (!(await confirm(plan.vol))) refuse('cancelled: nothing was changed.');
+  say(`Erasing ${plan.letter}: and formatting it FAT32...`);
+  const root = sys.wipeAndFormat(plan.vol.disk);   // the new drive root, e.g. E:\
+  say(`Copying the Debian installer onto ${root} (a minute or two)...`);
+  const mount = sys.mountIso(plan.iso);
+  try { sys.copyTree(mount.root, root); } finally { mount.unmount(); }
+  sys.clearReadOnly(root);
+  const problem = checkStick(root); if (problem) refuse(`${problem} (the stick has been erased and is not usable: run this again)`);
+  return root;
+}
+
+// Windows implementation: PowerShell's Storage cmdlets, fs.cpSync and attrib. Values reach PowerShell only as numbers or as a path in single quotes.
+const ps = (script) => {
+  if (process.platform !== 'win32') refuse('making the stick works on Windows only. Elsewhere, write the ISO to the stick with your usual tool (dd, Rufus, Etcher): with Rufus ISO Image mode, run this with --usb instead.');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8' });
+  if (r.error || r.status !== 0) refuse(`PowerShell failed: ${(r.stderr || r.error?.message || r.stdout).trim().split('\n')[0]}. Is the stick plugged in, and is this window run as Administrator? (Erasing a disk needs it.)`);
+  return r.stdout;
+};
+const q = (path) => `'${path.replace(/'/g, "''")}'`;
+export const windowsSys = {
+  usbVolumes() {
+    const out = ps("$r=@(Get-Disk | Where-Object BusType -eq 'USB' | ForEach-Object { $d=$_; Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { [pscustomobject]@{letter=[string]$_.DriveLetter;disk=[int]$d.Number;name=[string]$d.FriendlyName;size=[int64]$d.Size;system=[bool]($d.IsSystem -or $d.IsBoot)} } }); ConvertTo-Json -InputObject $r -Compress");
+    return JSON.parse(out.trim() || '[]');
+  },
+  wipeAndFormat(disk) {
+    if (!Number.isInteger(disk) || disk < 0) refuse('internal error: bad disk number');
+    const L = ps(`try { Clear-Disk -Number ${disk} -RemoveData -RemoveOEM -Confirm:$false } catch {}; Initialize-Disk -Number ${disk} -PartitionStyle MBR; if ((Get-Disk -Number ${disk}).Size -gt 30GB) { $p = New-Partition -DiskNumber ${disk} -Size 30GB -AssignDriveLetter } else { $p = New-Partition -DiskNumber ${disk} -UseMaximumSize -AssignDriveLetter }; Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel HIVEINST -Confirm:$false | Out-Null; [string]$p.DriveLetter`).trim();
+    return `${L}:\\`;
+  },
+  mountIso(iso) {
+    const L = ps(`(Mount-DiskImage -ImagePath ${q(resolve(iso))} -PassThru | Get-Volume).DriveLetter`).trim();
+    return { root: `${L}:\\`, unmount: () => { try { ps(`Dismount-DiskImage -ImagePath ${q(resolve(iso))} | Out-Null`); } catch { /* leave it mounted rather than hide the real error */ } } };
+  },
+  copyTree(from, to) { for (const e of readdirSync(from)) cpSync(join(from, e), join(to, e), { recursive: true }); },
+  clearReadOnly(root) { spawnSync('attrib', ['-R', join(root, '*'), '/S', '/D']); },
+};
+
 // --- terminal input: one line, optionally hidden (works in cmd, PowerShell, Windows Terminal, and POSIX terminals)
 // Applies one chunk of raw keystrokes to the line being typed (pure, so it is tested without a terminal). Returns { buf, echo, done?, cancel?, skipLF? }:
 // `echo` is what to print (nothing for a hidden prompt); `skipLF` says the line ended with a CR, so an LF straight after it (a pasted CRLF) is not an Enter.
@@ -359,7 +447,7 @@ export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDi
     }
     // Where the installer finds the answers: on the installer USB stick itself (no network, no second computer), or served from this computer.
     let usb;
-    if (preset.usb !== undefined) { usb = preset.usb || undefined; if (usb) say(`  USB stick: ${usb}   (given as a flag)`); }
+    if (preset.usb !== undefined) { usb = preset.usb || undefined; if (usb) say(`  USB stick: ${usb}   (given as a flag${preset.erase ? '; it will be ERASED and rebuilt from the ISO' : ''})`); }
     else {
       const found = defaults.sticks ?? [];
       say('\n  The answers can go on the Debian installer USB stick itself, so the server needs no network to fetch them. The stick must have been written with Rufus in "ISO Image mode".');
@@ -377,7 +465,7 @@ export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDi
     const serve = usb ? false : preset.serve === false ? false
       : ['', 'y', 'yes'].includes((await io.line('\nServe the file to the installer from this computer now? [Y/n]: ')).trim().toLowerCase());
 
-    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  answers go to : ${usb ? `the USB stick ${usb} (its boot menu is changed; originals are kept as *.hive-orig)` : serve ? 'the installer, served from this computer (to the first installer that asks, then stops)' : 'a file only (you hand it over yourself)'}`);
+    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  answers go to : ${usb ? (preset.erase ? `the USB drive ${usb}, which is ERASED and rebuilt from the Debian ISO first` : `the USB stick ${usb} (its boot menu is changed; originals are kept as *.hive-orig)`) : serve ? 'the installer, served from this computer (to the first installer that asks, then stops)' : 'a file only (you hand it over yourself)'}`);
     say('  Not preseeded, by design: which disk is erased, and the final "write the changes" confirmation. You answer those.');
     const c = (await io.line('\nWrite it? [Y]es / [n]o, start over: ')).trim().toLowerCase();
     if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve, usb };
@@ -394,7 +482,8 @@ async function main(argv) {
       case '--locale': o.locale = val(i++); break; case '--keymap': o.keymap = val(i++); break; case '--out': o.out = val(i++); break;
       case '--port': o.port = Number(val(i++)); break; case '--serve-minutes': o.minutes = Number(val(i++)); break;
       case '--no-serve': o.serve = false; break; case '--serve-grace': o.grace = Number(val(i++)); break;
-      case '--usb': o.usb = val(i++); break;
+      case '--usb': o.usb = val(i++); break; case '--iso': o.iso = val(i++); break;
+      case '--iso-sha512': o.isoSha = val(i++); break; case '--confirm-erase': o.confirmErase = val(i++); break;
       case '--non-interactive': o.nonInteractive = true; break;
       case '--ssh-key-file': { const f = val(i++); if (!existsSync(f)) refuse(`no such key file: ${f}`); o.keys.push(...parseKeys(readFileSync(f, 'utf8'), f)); break; }
       case '--ssh-key': o.keys.push(...parseKeys(val(i++), '--ssh-key')); break;
@@ -403,6 +492,13 @@ async function main(argv) {
     }
   }
   if (!Number.isInteger(o.port) || o.port < 0 || o.port > 65535) refuse('--port must be 0-65535');
+  // --iso: check the ISO and the drive BEFORE asking anything (nothing is written yet); the erasing happens only after the questions and a typed confirmation.
+  let stickPlan;
+  if (o.iso) {
+    if (!o.usb) refuse('--iso needs --usb DRIVE: the drive that will be ERASED and rebuilt (for example --iso debian.iso --usb E:\\)');
+    stickPlan = await planStick({ iso: o.iso, drive: o.usb, expected: o.isoSha, say: (t) => console.error(t) });
+    o.usb = `${stickPlan.letter}:\\`;
+  }
   // Interactive (the default on a terminal): the wizard asks for everything not already given as a flag. A supplied hash, or --non-interactive,
   // skips it; then --user and the hash are required (the password is mandatory either way).
   const hostGiven = o.host !== undefined;
@@ -410,7 +506,7 @@ async function main(argv) {
   if (process.env.HIVE_PRESEED_HASH) o.hash = process.env.HIVE_PRESEED_HASH;
   else if (process.stdin.isTTY && !o.nonInteractive) {
     const io = { say: (t) => console.error(t), line: (p) => readLine(p, false), hidden: (p) => readLine(p, true) };
-    const preset = { user: o.user, host: hostGiven ? o.host : undefined, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false, usb: o.usb };
+    const preset = { user: o.user, host: hostGiven ? o.host : undefined, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false, usb: o.usb, erase: Boolean(stickPlan) };
     const w = await wizard(io, preset, { ...detectDefaults({ login: userInfo().username }), host: o.host, sticks: findInstallerSticks() });
     Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve, usb: w.usb });
     o.hash = sha512crypt(w.password);
@@ -423,6 +519,17 @@ async function main(argv) {
   const file = join(o.out, 'hive.preseed.cfg');
   writeFileSync(file, text, { mode: 0o600 });
   console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash: do not publish it)`);
+  if (stickPlan) {
+    const L = stickPlan.letter;
+    const confirm = async (vol) => {
+      if (o.confirmErase && driveLetter(o.confirmErase) === L) return true;
+      if (!process.stdin.isTTY || o.nonInteractive) refuse(`erasing needs confirmation: add --confirm-erase ${L} (you are about to erase ${L}: ${vol.name}, ${Math.round(vol.size / 1e9)} GB)`);
+      console.error(`
+This ERASES EVERYTHING on ${L}: (${vol.name}, ${Math.round(vol.size / 1e9)} GB). It cannot be undone.`);
+      return driveLetter(await readLine(`Type the drive letter ${L} to go ahead, anything else cancels: `, false)) === L;
+    };
+    o.usb = await buildStick(stickPlan, { confirm, say: (t) => console.error(t) });
+  }
   if (o.usb) {
     const r = prepareUsb(o.usb, text, o.host);
     console.log(`

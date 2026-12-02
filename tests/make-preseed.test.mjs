@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -455,4 +455,90 @@ test('wizard: a stick found is offered and Enter takes it (no serve question); "
   r = await m.wizard(s.io, {}, DEF, tmp());
   assert.equal(r.usb, stick);
   assert.match(s.said.join('\n'), /ISO Image mode/);
+});
+
+// ---------- making the stick from the ISO (the disk operations are faked; the Windows ones are exercised only on real hardware)
+import { createHash } from 'node:crypto';
+const SUMS = (name, hex) => `${'0'.repeat(128)}  other.iso\n${hex} *${name}\n`;
+function fakeIso(content = 'pretend iso') { const f = join(tmp(), 'debian-13.7.0-amd64-netinst.iso'); writeFileSync(f, content); return { f, hex: createHash('sha512').update(content).digest('hex') }; }
+const VOL = { letter: 'E', disk: 3, name: 'SanDisk Cruzer', size: 16e9, system: false };
+function fakeSys({ vols = [VOL], copyFails = false } = {}) {
+  const calls = []; const target = tmp();
+  return {
+    calls, target,
+    usbVolumes: () => vols,
+    wipeAndFormat: (disk) => { calls.push(`wipe ${disk}`); return target; },
+    mountIso: () => { calls.push('mount'); return { root: 'ISO:', unmount: () => calls.push('unmount') }; },
+    copyTree: (from, to) => {
+      calls.push('copy'); if (copyFails) throw new Error('disk full');
+      const s = fakeStick(); for (const e of ['.disk', 'install.amd', 'boot', 'isolinux']) cpSync(join(s, e), join(to, e), { recursive: true });
+    },
+    clearReadOnly: () => calls.push('attrib'),
+  };
+}
+
+test('parseSums finds the ISO by name, with or without the binary-mode asterisk', () => {
+  const h = 'a'.repeat(128);
+  assert.equal(m.parseSums(SUMS('x.iso', h), 'x.iso'), h);
+  assert.equal(m.parseSums(`${h}  x.iso\r\n`, 'x.iso'), h);
+  assert.equal(m.parseSums(SUMS('x.iso', h), 'y.iso'), null);
+});
+
+test('verifyIso: given hash, published list, mismatch, not listed, offline', async () => {
+  const { f, hex } = fakeIso(); const name = 'debian-13.7.0-amd64-netinst.iso';
+  assert.equal((await m.verifyIso(f, { expected: hex.toUpperCase() })).status, 'ok');
+  assert.equal((await m.verifyIso(f, { expected: 'b'.repeat(128) })).status, 'mismatch');
+  assert.equal((await m.verifyIso(f, { fetchSums: async () => SUMS(name, hex) })).status, 'ok');
+  assert.equal((await m.verifyIso(f, { fetchSums: async () => SUMS(name, 'c'.repeat(128)) })).status, 'mismatch');
+  const none = await m.verifyIso(f, { fetchSums: async () => SUMS('other.iso', hex) });
+  assert.equal(none.status, 'unverified'); assert.match(none.note, /not in Debian's current list/);
+  const off = await m.verifyIso(f, { fetchSums: async () => { throw new Error('offline'); } });
+  assert.equal(off.status, 'unverified'); assert.match(off.note, /offline/);
+});
+
+test('planStick: refuses a damaged ISO, a drive that is not a USB stick, a system disk, a huge disk, a bad letter; accepts a real stick', async () => {
+  const { f, hex } = fakeIso(); const ok = { iso: f, drive: 'E:\\', sys: fakeSys(), expected: hex };
+  const p = await m.planStick(ok);
+  assert.equal(p.letter, 'E'); assert.equal(p.vol.disk, 3);
+  await assert.rejects(m.planStick({ ...ok, expected: 'd'.repeat(128) }), /does NOT match/);
+  await assert.rejects(m.planStick({ ...ok, drive: 'F:' }), /not a USB drive that Windows lists \(USB drives with a drive letter: E: SanDisk Cruzer/);
+  await assert.rejects(m.planStick({ ...ok, sys: fakeSys({ vols: [] }) }), /none found/);
+  await assert.rejects(m.planStick({ ...ok, sys: fakeSys({ vols: [{ ...VOL, system: true }] }) }), /system or boot disk/);
+  await assert.rejects(m.planStick({ ...ok, sys: fakeSys({ vols: [{ ...VOL, size: 2e12 }] }) }), /too big/);
+  await assert.rejects(m.planStick({ ...ok, drive: 'usb' }), /not a drive letter/);
+  await assert.rejects(m.planStick({ ...ok, iso: join(tmp(), 'nope.iso') }), /no such ISO/);
+});
+
+test('buildStick: nothing is touched unless confirmed; then erase, mount, copy, clear read-only, unmount, and the result is a valid installer tree', async () => {
+  const { f, hex } = fakeIso(); const sys = fakeSys();
+  const plan = await m.planStick({ iso: f, drive: 'e', sys, expected: hex });
+  await assert.rejects(m.buildStick(plan, { sys, confirm: async () => false }), /cancelled: nothing was changed/);
+  assert.deepEqual(sys.calls, []);
+  const root = await m.buildStick(plan, { sys, confirm: async (v) => v.letter === 'E' });
+  assert.deepEqual(sys.calls, ['wipe 3', 'mount', 'copy', 'unmount', 'attrib']);
+  assert.equal(m.checkStick(root), null);
+  m.prepareUsb(root, 'P', 'nas');   // the same stick then takes the answers
+  assert.ok(existsSync(join(root, 'hive.preseed.cfg')));
+});
+
+test('buildStick: a failed copy still unmounts the ISO and says so; an incomplete result is reported', async () => {
+  const { f, hex } = fakeIso(); const bad = fakeSys({ copyFails: true });
+  const plan = await m.planStick({ iso: f, drive: 'E', sys: bad, expected: hex });
+  await assert.rejects(m.buildStick(plan, { sys: bad, confirm: async () => true }), /disk full/);
+  assert.ok(bad.calls.includes('unmount'));
+  const empty = fakeSys(); empty.copyTree = () => {};
+  await assert.rejects(m.buildStick(plan, { sys: empty, confirm: async () => true }), /erased and is not usable/);
+});
+
+test('CLI --iso: needs --usb; a missing ISO and a non-USB drive are refused before any question, with nothing written', () => {
+  const { f, hex } = fakeIso();
+  const env = { HIVE_PRESEED_HASH: HASH };
+  let r = run(['--user', 'dave', '--iso', f, '--iso-sha512', hex], env);
+  assert.notEqual(r.status, 0); assert.match(r.stderr + r.stdout, /--iso needs --usb/);
+  r = run(['--user', 'dave', '--iso', join(tmp(), 'no.iso'), '--usb', 'Z:\\'], env);
+  assert.match(r.stderr + r.stdout, /no such ISO/);
+  r = run(['--user', 'dave', '--iso', f, '--iso-sha512', hex, '--usb', 'Z:\\', '--out', tmp()], env);
+  assert.notEqual(r.status, 0); assert.match(r.stderr + r.stdout, /not a USB drive that Windows lists|Windows only/);
+  r = run(['--user', 'dave', '--iso', f, '--iso-sha512', 'e'.repeat(128), '--usb', 'Z:\\'], env);
+  assert.match(r.stderr + r.stdout, /does NOT match/);
 });
