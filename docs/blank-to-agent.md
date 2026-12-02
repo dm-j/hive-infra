@@ -13,7 +13,7 @@ This guide is meant to be followed alone. Nothing here needs anyone else's help 
 |---|---|
 | A Windows PC | Windows 10 or 11 (it already has the `ssh` command) |
 | A USB drive | 4 GB or more. **It will be erased.** |
-| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is strongly recommended. |
+| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is the most reliable. Wi-Fi works if the standard installer finds your card: it asks for the network name and passphrase on the server's screen (they are never put in the preseed), and this PC must be on the same Wi-Fi network with no client isolation (guest networks usually isolate). |
 | Internet | Both machines on the same home network |
 | A model provider account | This guide uses **Ollama Cloud** (ollama.com). Create an **API key**, and set a **spending limit** if your plan offers one. Have the key ready; do not save it in a file. |
 | A pen and paper | Write down the server's username and password |
@@ -88,19 +88,44 @@ It asks one question at a time and shows the default in `[brackets]`; **Enter ac
 | Time zone, locale, keyboard layout | Defaults: your PC's time zone, `en_GB.UTF-8`, `gb`. |
 | SSH public key (optional) | Lists the `.pub` files in `~\.ssh`; give a number or a path, repeat for more, Enter to skip or finish. Private keys are refused. With a key you can log in without the password. |
 | Password (**required**) | Hidden, typed twice, at least 8 characters. Stored only as a hash. |
-| Serve it now? | Default yes. |
+| USB stick | If a Debian 13 installer stick is plugged in (made with Rufus in **ISO Image mode**, step 2 above), it is offered: Enter puts the answers on the stick (see below). Say `no` to serve them over the network instead. |
+| Serve it now? | Only asked when no stick was chosen. Default yes. |
 
 Then it shows a summary and asks **Write it? [Y]es / [n]o, start over**. Ctrl+C at any point cancels and writes nothing.
-Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--no-serve`; see `--help`) is not asked.
+Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--usb`, `--no-serve`; see `--help`) is not asked.
+
+**Putting the answers on the USB stick (no network, no second computer needed while installing).** A stick written by Rufus in ISO Image mode is an ordinary
+writable drive. With the stick plugged in (and only then; **balenaEtcher or Rufus's DD mode will not do**, they leave the stick read-only to Windows), choose it at the
+USB question or run `node scripts\make-preseed.mjs --usb E:\`. The generator checks it is a Debian 13 64-bit installer and then:
+
+**Or let the tool make the stick too (Windows, UEFI machines only; replaces step 2 above).** Download the netinst `.iso`, plug in the USB drive, open PowerShell **as Administrator**, and run
+`node scripts\make-preseed.mjs --iso C:\Users\you\Downloads\debian-13.7.0-amd64-netinst.iso --usb E:\`. Before asking anything it checks the ISO against debian.org's SHA512SUMS
+(fetched over HTTPS, signature not checked; `--iso-sha512 HEX` gives the hash yourself) and checks that `E:` is a USB drive of at most 256 GB that Windows does not boot from. After your
+answers it **erases the whole drive** (you must type the drive letter; `--confirm-erase E` does it in a script), makes one FAT32 partition, copies the ISO's files onto it, and then does the
+steps below. The stick boots by UEFI only: it will not boot a legacy-BIOS-only machine (use Rufus for that). A brand-new stick with no drive letter must be formatted once in Windows first.
+**Status: the ISO check, drive checks and copy order are tested with a fake disk; the PowerShell that erases and formats has not been run on a real stick yet.**
+
+* writes `hive.preseed.cfg` at the stick's top level (the installer sees the stick as `/cdrom`);
+* adds `auto=true preseed/file=/cdrom/hive.preseed.cfg cdrom-detect/try-usb=true hostname=... domain=` to the **Install** and **Graphical install** entries of the UEFI
+  and BIOS boot menus only (rescue, expert and the automated entries are left alone), after copying each changed file once to `<name>.hive-orig`.
+
+It refuses, and changes nothing, if the stick is not a Debian 13 installer or its menus look different. Boot the stick and choose **Install** or **Graphical install**
+(not "Advanced options"). If the installer cannot find the file it simply asks the questions as usual: nothing is lost, and you can use the network route instead.
+The stick now holds your password hash: **delete `hive.preseed.cfg` from the stick when the install is done**, or reformat it. The stick's `md5sum.txt` no longer matches
+the two menu files, which only matters if you run the installer's "verify media" check.
 
 It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot line of the Debian 13 netinst USB
-(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive-3fa9 domain=`, with your machine's name), and then **serves the file once** to the installer and stops by itself
+(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive-3fa9 domain=`, with your machine's name), and then **serves the file to the installer** and stops by itself
 (only to home-network addresses; allow Node.js through the Windows firewall on *private* networks if asked). Leave that window open until it says the installer fetched it.
+After the first fetch it serves **only that machine** for 5 more minutes (`--serve-grace`), because the Debian installer may ask for the file more than once, and then stops.
+The address in the boot line is your PC's home-network address (a `192.168.x.x`, `10.x.x.x` or `172.16-31.x.x` one on a real adapter). Addresses from Tailscale, WSL, Hyper-V
+and Docker are listed afterwards as "probably not the server's network", because the server cannot reach them; if the line it printed is not the one the server's network uses, replace it.
+In the questions, arrow keys do nothing (use Backspace to correct); the password prompt shows nothing as you type.
 
 Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
 (do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
-**Status: the generator and its guided flow are tested with scripted answers; the preseed has not yet been run through a real Debian 13 installer.**
+**Status: the generator, its guided flow and the stick preparation are tested (the stick patching also against the real 13.7 menu files); the preseed has not yet been run through a real Debian 13 installer, so whether the installer finds the file on an extracted stick is unconfirmed.**
 
 ## Part 2. Admin: run the installer
 
