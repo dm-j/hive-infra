@@ -76,11 +76,22 @@ Instead of answering the installer by hand, you can have it answer for you. It n
 In PowerShell, in your clone of this repository:
 
 ```
-node scripts\make-preseed.mjs --user YOURUSERNAME
+node scripts\make-preseed.mjs
 ```
 
-It asks for the admin password twice (**mandatory**, at least 8 characters, stored only as a hash). Optional: `--ssh-key-file C:\Users\YOU\.ssh\id_ed25519.pub`
-(repeatable; public keys only, private keys are refused) so you can log in without the password. Defaults: host `hive`, `Europe/London`, `en_GB.UTF-8`, keymap `gb`; see `--help`.
+It asks one question at a time and shows the default in `[brackets]`; **Enter accepts it**, and a wrong answer is explained and asked again:
+
+| Question | Notes |
+|---|---|
+| Admin account name | No default unless your PC login is a valid name. Not `root`. This account gets sudo. |
+| Machine hostname | Default `hive`. Any valid name; the Ansible inventory name stays `hive` regardless. |
+| Time zone, locale, keyboard layout | Defaults: your PC's time zone, `en_GB.UTF-8`, `gb`. |
+| SSH public key (optional) | Lists the `.pub` files in `~\.ssh`; give a number or a path, repeat for more, Enter to skip or finish. Private keys are refused. With a key you can log in without the password. |
+| Password (**required**) | Hidden, typed twice, at least 8 characters. Stored only as a hash. |
+| Serve it now? | Default yes. |
+
+Then it shows a summary and asks **Write it? [Y]es / [n]o, start over**. Ctrl+C at any point cancels and writes nothing.
+Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `--keymap`, `--ssh-key-file`, `--no-serve`; see `--help`) is not asked.
 
 It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot line of the Debian 13 netinst USB
 (`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive domain=`), and then **serves the file once** to the installer and stops by itself
@@ -89,7 +100,7 @@ It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot lin
 Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
 (do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
-**Status: the generator is tested; the preseed has not yet been run through a real Debian 13 installer.**
+**Status: the generator and its guided flow are tested with scripted answers; the preseed has not yet been run through a real Debian 13 installer.**
 
 ## Part 2. Admin: run the installer
 

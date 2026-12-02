@@ -128,3 +128,87 @@ test('CLI: serves once and exits 0 when the installer fetches it', async () => {
   assert.ok(body && body.includes('d-i passwd/username string dave'), `served body missing; output: ${stdout}`);
   assert.equal(await exited, 0); assert.match(stdout, /installer fetched the preseed/);
 });
+
+// ---------- the guided workflow (scripted: a test has no real terminal)
+// Prompt order: account, hostname, time zone, locale, keyboard; then SSH-key prompts (repeat until Enter); then password (hidden, twice);
+// then "serve now?"; then the summary confirmation.
+function scripted(lines, hidden = []) {
+  const said = []; const asked = [];
+  return {
+    said, asked,
+    io: {
+      say: (t) => said.push(t),
+      line: async (p) => { asked.push(p); if (!lines.length) throw new Error(`unexpected prompt: ${p}`); return lines.shift(); },
+      hidden: async (p) => { asked.push(p); if (!hidden.length) throw new Error(`unexpected password prompt: ${p}`); return hidden.shift(); },
+    },
+  };
+}
+const DEF = { user: undefined, host: 'hive', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb' };
+
+test('wizard: Enter accepts every default; the password is asked twice; serving defaults to yes', async () => {
+  const s = scripted(['dave', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  const r = await m.wizard(s.io, {}, DEF, tmp());
+  assert.deepEqual(r, { user: 'dave', host: 'hive', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [], password: 'longenough1', serve: true });
+  assert.ok(s.asked.some((p) => /Admin account name \(required\)/.test(p)), 'the account has no default and says so');
+  assert.ok(s.asked.some((p) => /Machine hostname \[hive\]/.test(p)), 'defaults are shown in brackets');
+  assert.ok(s.said.join('\n').includes('which disk is erased'), 'the summary says what is left to the human');
+});
+
+test('wizard: a suggested account name from the login is offered as the default', async () => {
+  const s = scripted(['', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  const r = await m.wizard(s.io, {}, m.detectDefaults({ login: 'Sming' }), tmp());
+  assert.equal(r.user, 'sming');
+});
+
+test('wizard: bad answers are explained and re-asked, never accepted and never fatal', async () => {
+  const s = scripted(['root', 'dave', 'Bad_Host', 'nas', 'not a zone', '', 'en_GB', '', 'GB', 'us', '', 'no', 'y'],
+    ['short', 'longenough1', 'different1', 'longenough1', 'longenough1']);
+  const r = await m.wizard(s.io, {}, DEF, tmp());
+  assert.deepEqual({ ...r, password: '-' }, { user: 'dave', host: 'nas', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'us', keys: [], password: '-', serve: false });
+  assert.equal(r.password, 'longenough1');
+  const said = s.said.join('\n');
+  for (const re of [/not root/, /lowercase letters, digits and hyphens/, /IANA time zone/, /form like en_GB\.UTF-8/, /keyboard layout code/, /at least 8 characters/, /They differ/]) assert.match(said, re);
+});
+
+test('wizard: SSH keys are optional, offered by number, validated, repeatable; private keys refused; the password is never echoed', async () => {
+  const dir = tmp(); const second = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB laptop';
+  writeFileSync(join(dir, 'id_a.pub'), `${KEY}\n`);
+  writeFileSync(join(dir, 'junk.pub'), 'hello\n');
+  writeFileSync(join(dir, 'id_a'), '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n');
+  const other = join(dir, 'other.txt'); writeFileSync(other, `${second}\n`);
+  const s = scripted(['dave', '', '', '', '', '1', '/no/such/file', join(dir, 'id_a'), '2', `"${other}"`, '', '', ''], ['longenough1', 'longenough1']);
+  const r = await m.wizard(s.io, {}, DEF, dir);
+  assert.deepEqual(r.keys, [KEY, second]);
+  const said = s.said.join('\n');
+  assert.match(said, /No such file/); assert.match(said, /PRIVATE key/); assert.match(said, /not a plain public key line/);
+  assert.ok(s.asked.some((p) => /number from the list/.test(p)), 'the .pub files found are offered');
+  assert.ok(s.asked.filter((p) => /SSH key:/.test(p)).at(-1).includes('finish'), 'once a key is added, Enter means finish');
+  assert.ok(!said.includes('longenough1') && !s.asked.join('\n').includes('longenough1'));
+});
+
+test('wizard: settings given as flags are not asked; "n" at the summary starts the questions again', async () => {
+  const preset = { user: 'dave', host: 'nas', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [KEY], serve: false };
+  // round 1: time zone, confirm "n"; round 2: time zone, confirm
+  const s = scripted(['', 'n', '', ''], ['longenough1', 'longenough1', 'longenough1', 'longenough1']);
+  const r = await m.wizard(s.io, preset, DEF, tmp());
+  assert.deepEqual({ ...r, password: '-' }, { user: 'dave', host: 'nas', tz: 'Europe/London', locale: 'en_GB.UTF-8', keymap: 'gb', keys: [KEY], password: '-', serve: false });
+  assert.ok(!s.asked.some((p) => /Admin account|Machine hostname|Keyboard|Locale|SSH key|Serve the file/.test(p)), 'flagged settings are not asked');
+  assert.equal(s.asked.filter((p) => /Time zone/.test(p)).length, 2, 'asked again after starting over');
+  assert.ok(s.said.join('\n').includes('Starting over'));
+});
+
+test('detectDefaults: a valid login name is suggested, an invalid one is not', () => {
+  assert.equal(m.detectDefaults({ login: 'Sming' }).user, 'sming');
+  for (const login of ['root', 'Jane Doe', '']) assert.equal(m.detectDefaults({ login }).user, undefined, login);
+  assert.equal(m.detectDefaults({}).user, undefined);
+  assert.match(m.detectDefaults().tz, /^(UTC|[A-Za-z]+\/[A-Za-z0-9_+-]+)/);
+});
+
+test('CLI: --help shows the whole header; with no terminal and no hash it refuses, naming the mandatory password', () => {
+  const h = run(['--help']);
+  assert.equal(h.status, 0); assert.match(h.stdout, /guided: asks each setting/); assert.match(h.stdout, /HIVE_PRESEED_HASH/);
+  const out = tmp();
+  const r = run(['--user', 'dave', '--out', out]);
+  assert.equal(r.status, 2); assert.match(r.stderr, /password is mandatory/);
+  assert.ok(!existsSync(join(out, 'hive.preseed.cfg')), 'nothing written without a password');
+});

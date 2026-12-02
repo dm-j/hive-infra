@@ -2,17 +2,19 @@
 // Make a Debian 13 preseed for a Hive host, and serve it once to the installer. Runs the same on Windows, Linux and macOS; needs only Node 20+
 // (no packages, no bash, no openssl).
 //
-//   node scripts/make-preseed.mjs --user NAME [--hostname hive] [--ssh-key-file FILE]... [--ssh-key "ssh-ed25519 AAAA..."]...
-//                                 [--timezone Europe/London] [--locale en_GB.UTF-8] [--keymap gb] [--out DIR] [--port 8000] [--no-serve]
+//   node scripts/make-preseed.mjs                 guided: asks each setting in turn (Enter accepts the default), then a summary to confirm
+//   node scripts/make-preseed.mjs --user NAME ... any setting given as a flag is not asked: --user --hostname --timezone --locale --keymap
+//                                 --ssh-key-file FILE (repeatable) --ssh-key "ssh-ed25519 AAAA..." --out DIR --port 8000 --no-serve
+//                                 --serve-minutes 30 --non-interactive (never ask; needs --user and HIVE_PRESEED_HASH)
 //
-//   The admin PASSWORD is mandatory: asked for at a hidden prompt (twice, at least 8 characters) and stored only as a SHA-512 crypt hash.
+//   The admin PASSWORD is mandatory: typed twice at a hidden prompt (at least 8 characters), stored only as a SHA-512 crypt hash.
 //   SSH public keys are optional; with none, you log in by password. Private keys are refused.
-//   Without --no-serve it then serves the file ONCE to a private-network address and stops itself (or after --serve-minutes, default 30).
-//   HIVE_PRESEED_HASH may supply an existing $6$ hash instead of the prompt (scripted use).
+//   Unless --no-serve (or you answer no), it then serves the file ONCE to a private-network address and stops itself.
+//   HIVE_PRESEED_HASH supplies an existing $6$ hash instead of the prompt (scripted use; implies no questions).
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { networkInterfaces } from 'node:os';
+import { homedir, networkInterfaces, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -63,6 +65,16 @@ const RE = {
 export class Refusal extends Error {}
 const refuse = (m) => { throw new Refusal(m); };
 
+// One place for the rules, used by the wizard (to re-ask) and by render (to refuse). Each returns null when fine, else what is wrong.
+export const CHECK = {
+  user: (v) => (RE.user.test(v) && v !== 'root' ? null : 'use a normal lowercase account name: letters, digits, _ and -, starting with a letter; not root'),
+  host: (v) => (RE.host.test(v) ? null : 'use lowercase letters, digits and hyphens (up to 63), starting with a letter or digit'),
+  tz: (v) => (RE.tz.test(v) ? null : 'use an IANA time zone such as Europe/London or UTC'),
+  locale: (v) => (RE.locale.test(v) ? null : 'use a form like en_GB.UTF-8'),
+  keymap: (v) => (RE.keymap.test(v) ? null : 'use a keyboard layout code such as gb or us'),
+  password: (v) => (v.length >= 8 ? null : 'use at least 8 characters'),
+};
+
 // Public keys only; one per line; characters limited so a key can never break out of the quoted late_command.
 export function parseKeys(text, source) {
   const keys = [];
@@ -79,11 +91,8 @@ export function parseKeys(text, source) {
 export function render(o, template = readFileSync(TEMPLATE, 'utf8')) {
   const { host = 'hive', user, tz = 'Europe/London', locale = 'en_GB.UTF-8', keymap = 'gb', hash, keys = [] } = o;
   if (!user) refuse('--user is required (the admin account; it gets sudo)');
-  if (!RE.host.test(host)) refuse('hostname must be lowercase letters, digits and hyphens');
-  if (!RE.user.test(user) || user === 'root') refuse('user must be a normal lowercase account name (not root)');
-  if (!RE.tz.test(tz)) refuse('timezone must be an IANA id such as Europe/London');
-  const lm = RE.locale.exec(locale); if (!lm) refuse('locale must look like en_GB.UTF-8');
-  if (!RE.keymap.test(keymap)) refuse('keymap must look like gb or us');
+  for (const [k, v] of [['host', host], ['user', user], ['tz', tz], ['locale', locale], ['keymap', keymap]]) { const e = CHECK[k](v); if (e) refuse(`${k}: ${e}`); }
+  const lm = RE.locale.exec(locale);
   if (!hash || !RE.hash.test(hash)) refuse('a SHA-512 password hash ($6$...) is required: the password is mandatory');
   for (const k of keys) if (!RE.key.test(k)) refuse(`not a plain public key line: ${k.slice(0, 40)}...`);
 
@@ -125,26 +134,99 @@ export function serveOnce({ content, port = 8000, host = '0.0.0.0', minutes = 30
     const timer = setTimeout(() => finish('timeout'), minutes * 60000);
     server.listen(port, host, () => log(`listening on port ${server.address().port}`, server.address().port));
     server.on('error', (e) => { log(`cannot listen: ${e.message}`); finish('error'); });
-    serveOnce.last = server;
   });
 }
 
-// --- hidden password prompt (works in cmd, PowerShell, Windows Terminal, and POSIX terminals)
-function readHidden(prompt) {
+// --- terminal input: one line, optionally hidden (works in cmd, PowerShell, Windows Terminal, and POSIX terminals)
+function readLine(prompt, hidden = false) {
   return new Promise((res, rej) => {
-    if (!process.stdin.isTTY) return rej(new Refusal('no terminal for the password prompt (set HIVE_PRESEED_HASH for scripted use)'));
+    if (!process.stdin.isTTY) return rej(new Refusal('no terminal to ask questions on (give the options as flags and set HIVE_PRESEED_HASH for scripted use)'));
     process.stderr.write(prompt);
     let buf = '';
     process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncoding('utf8');
+    const stop = () => { process.stdin.setRawMode(false); process.stdin.pause(); process.stdin.off('data', onData); };
     const onData = (chunk) => {
       for (const ch of chunk) {
-        if (ch === '\r' || ch === '\n') { process.stdin.setRawMode(false); process.stdin.pause(); process.stdin.off('data', onData); process.stderr.write('\n'); return res(buf); }
-        if (ch === '\u0003') { process.stdin.setRawMode(false); process.stderr.write('\n'); process.exit(130); }
-        if (ch === '\u007f' || ch === '\b') buf = buf.slice(0, -1); else if (ch >= ' ') buf += ch;
+        if (ch === '\r' || ch === '\n') { stop(); process.stderr.write('\n'); return res(buf); }
+        if (ch === '\u0003' || ch === '\u0004') { stop(); process.stderr.write('\n(cancelled: nothing was written)\n'); process.exit(130); }
+        if (ch === '\u007f' || ch === '\b') { if (buf) { buf = buf.slice(0, -1); if (!hidden) process.stderr.write('\b \b'); } }
+        else if (ch >= ' ') { buf += ch; if (!hidden) process.stderr.write(ch); }
       }
     };
     process.stdin.on('data', onData);
   });
+}
+
+// --- the guided workflow. `io` = { say(text), line(prompt), hidden(prompt) }, so tests can script it. `preset` holds anything already given
+// as a flag: those questions are skipped. Returns the settings once the operator confirms the summary (or asks to start over).
+export function detectDefaults(env = {}) {
+  let tz = 'Europe/London';
+  try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (z && RE.tz.test(z)) tz = z; } catch { /* keep the fallback */ }
+  const login = (env.login ?? '').toLowerCase();
+  return { user: login && !CHECK.user(login) ? login : undefined, host: 'hive', tz, locale: 'en_GB.UTF-8', keymap: 'gb' };
+}
+
+export function listPublicKeyFiles(dir) {
+  try { return readdirSync(dir).filter((f) => f.endsWith('.pub')).sort().map((f) => join(dir, f)); } catch { return []; }
+}
+
+export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDir = join(homedir(), '.ssh')) {
+  const { say } = io;
+  say('\nHive host preseed: a few questions. Press Enter to accept the value in [brackets]. Ctrl+C cancels (nothing is written).\n');
+  for (;;) {
+    const ask = async (name, label, check, help) => {
+      if (preset[name] !== undefined) { say(`  ${label}: ${preset[name]}   (given as a flag)`); return preset[name]; }
+      for (;;) {
+        if (help) say(`  ${help}`);
+        const def = defaults[name];
+        const v = ((await io.line(`${label}${def ? ` [${def}]` : ' (required)'}: `)).trim()) || def;
+        if (!v) { say('  A value is needed.'); continue; }
+        const err = check(v); if (!err) return v;
+        say(`  ${err}`);
+      }
+    };
+    const user = await ask('user', 'Admin account name', CHECK.user, 'The account you will log in as. It gets sudo. (Not root.)');
+    const host = await ask('host', 'Machine hostname', CHECK.host, 'The name on your network. Any valid name works; the Ansible inventory name stays "hive" regardless.');
+    const tz = await ask('tz', 'Time zone', CHECK.tz);
+    const locale = await ask('locale', 'Locale', CHECK.locale);
+    const keymap = await ask('keymap', 'Keyboard layout', CHECK.keymap);
+
+    const keys = [...(preset.keys ?? [])];
+    if (preset.keys?.length) say(`  SSH keys: ${keys.length}   (given as flags)`);
+    else {
+      say('\n  SSH public keys are optional: with one you can log in without typing the password. Public keys only (the .pub file).');
+      for (;;) {
+        const found = listPublicKeyFiles(sshDir);
+        found.forEach((f, i) => say(`    ${i + 1}) ${f}`));
+        const a = (await io.line(`SSH key: ${found.length ? 'number from the list, ' : ''}path to a .pub file, or Enter to ${keys.length ? 'finish' : 'skip'}: `)).trim().replace(/^"(.*)"$/, '$1');
+        if (!a) break;
+        const file = /^\d+$/.test(a) ? found[Number(a) - 1] : a;
+        if (!file || !existsSync(file)) { say('  No such file.'); continue; }
+        try { const k = parseKeys(readFileSync(file, 'utf8'), file); if (!k.length) { say('  That file holds no key.'); continue; } keys.push(...k); say(`  added ${k.length} key(s) from ${file}`); }
+        catch (e) { if (e instanceof Refusal) say(`  ${e.message}`); else throw e; }
+      }
+    }
+
+    let password;
+    if (preset.password !== undefined) password = preset.password;
+    else {
+      say('\n  The admin password is required (it is what sudo asks for). Stored only as a hash.');
+      for (;;) {
+        const p1 = await io.hidden(`Password for ${user}: `);
+        const err = CHECK.password(p1); if (err) { say(`  ${err}`); continue; }
+        if (p1 !== await io.hidden('Again: ')) { say('  They differ. Try again.'); continue; }
+        password = p1; break;
+      }
+    }
+    const serve = preset.serve === false ? false
+      : ['', 'y', 'yes'].includes((await io.line('\nServe the file to the installer from this computer now? [Y/n]: ')).trim().toLowerCase());
+
+    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  serve now     : ${serve ? 'yes (once, then stops)' : 'no'}`);
+    say('  Not preseeded, by design: which disk is erased, and the final "write the changes" confirmation. You answer those.');
+    const c = (await io.line('\nWrite it? [Y]es / [n]o, start over: ')).trim().toLowerCase();
+    if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve };
+    say('\nStarting over.');
+  }
 }
 
 async function main(argv) {
@@ -156,21 +238,26 @@ async function main(argv) {
       case '--locale': o.locale = val(i++); break; case '--keymap': o.keymap = val(i++); break; case '--out': o.out = val(i++); break;
       case '--port': o.port = Number(val(i++)); break; case '--serve-minutes': o.minutes = Number(val(i++)); break;
       case '--no-serve': o.serve = false; break;
+      case '--non-interactive': o.nonInteractive = true; break;
       case '--ssh-key-file': { const f = val(i++); if (!existsSync(f)) refuse(`no such key file: ${f}`); o.keys.push(...parseKeys(readFileSync(f, 'utf8'), f)); break; }
       case '--ssh-key': o.keys.push(...parseKeys(val(i++), '--ssh-key')); break;
-      case '-h': case '--help': console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); return 0;
+      case '-h': case '--help': console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1).filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); return 0;
       default: refuse(`unknown option: ${argv[i]}`);
     }
   }
   if (!Number.isInteger(o.port) || o.port < 0 || o.port > 65535) refuse('--port must be 0-65535');
+  // Interactive (the default on a terminal): the wizard asks for everything not already given as a flag. A supplied hash, or --non-interactive,
+  // skips it; then --user and the hash are required (the password is mandatory either way).
   if (process.env.HIVE_PRESEED_HASH) o.hash = process.env.HIVE_PRESEED_HASH;
-  else {
-    if (!o.user) refuse('--user is required (the admin account; it gets sudo)');
-    const p1 = await readHidden(`Admin password for ${o.user} (mandatory, 8+ characters; stored only as a hash): `);
-    const p2 = await readHidden('Again: ');
-    if (!p1 || p1 !== p2) refuse('passwords empty or different');
-    if (p1.length < 8) refuse('use at least 8 characters');
-    o.hash = sha512crypt(p1);
+  else if (process.stdin.isTTY && !o.nonInteractive) {
+    const io = { say: (t) => console.error(t), line: (p) => readLine(p, false), hidden: (p) => readLine(p, true) };
+    const preset = { user: o.user, host: o.host, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false };
+    const w = await wizard(io, preset, detectDefaults({ login: userInfo().username }));
+    Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve });
+    o.hash = sha512crypt(w.password);
+  } else {
+    if (!o.user) refuse('--user is required when not asking questions (the admin account; it gets sudo)');
+    refuse('the password is mandatory and there is no terminal to ask for it: run this in a terminal, or set HIVE_PRESEED_HASH to a $6$ hash');
   }
   const { text } = render(o);
   mkdirSync(o.out, { recursive: true });
