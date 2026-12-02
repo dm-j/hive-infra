@@ -1,4 +1,4 @@
-# Debian 13 (trixie) preseed for a Hive host. RENDERED by scripts/make-preseed.sh: do not edit the output by hand, and do not commit it.
+# Debian 13 (trixie) preseed for a Hive host. RENDERED by scripts/make-preseed.mjs: do not edit the output by hand, and do not commit it.
 # What it automates: every question of docs/blank-to-agent.md Part 1 EXCEPT which disk is erased and the final "write the changes" confirmation.
 # Those two are left unanswered on purpose: a human must see them. (Boot WITHOUT priority=critical, so anything not answered here is shown, not defaulted.)
 # What it does not do: install Hive. The machine comes up as a plain Debian 13 with SSH, sudo, git and ansible; you then run scripts/install-hive.sh.

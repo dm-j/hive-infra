@@ -72,15 +72,20 @@ so when it needs you. The machine also makes a **daily local backup** of the age
 
 ### Optional: skip the questions in Part 1 (preseed)
 
-Instead of answering the installer by hand, you can have it answer for you. On a computer on the same network (Git Bash, WSL or Linux), in a clone of this repository:
+Instead of answering the installer by hand, you can have it answer for you. It needs only **Node.js 20 or newer** on your PC (the same on Windows, Linux and macOS; no bash).
+In PowerShell, in your clone of this repository:
 
 ```
-bash scripts/make-preseed.sh --user YOURUSERNAME --ssh-key-file ~/.ssh/id_ed25519.pub
+node scripts\make-preseed.mjs --user YOURUSERNAME
 ```
 
-(`--ssh-key-file` is optional, repeatable, public keys only. Defaults: host `hive`, `Europe/London`, `en_GB.UTF-8`, keymap `gb`; see `--help`.) It asks for the admin password
-twice and stores only a hash. It writes `preseed-out/hive.preseed.cfg` and prints two things to do: serve the folder (`python -m http.server 8000`) and add
-`auto=true url=http://THIS-COMPUTERS-IP:8000/hive.preseed.cfg hostname=hive domain=` to the boot line of the Debian 13 netinst USB.
+It asks for the admin password twice (**mandatory**, at least 8 characters, stored only as a hash). Optional: `--ssh-key-file C:\Users\YOU\.ssh\id_ed25519.pub`
+(repeatable; public keys only, private keys are refused) so you can log in without the password. Defaults: host `hive`, `Europe/London`, `en_GB.UTF-8`, keymap `gb`; see `--help`.
+
+It writes `preseed-out\hive.preseed.cfg`, prints the line to add to the boot line of the Debian 13 netinst USB
+(`auto=true url=http://YOUR-PC-IP:8000/hive.preseed.cfg hostname=hive domain=`), and then **serves the file once** to the installer and stops by itself
+(only to home-network addresses; allow Node.js through the Windows firewall on *private* networks if asked). Leave that window open until it says the installer fetched it.
+
 Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
 (do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
