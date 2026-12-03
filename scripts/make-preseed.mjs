@@ -322,7 +322,15 @@ export async function buildStick(plan, { sys = windowsSys, confirm, say = () => 
 const ps = (script) => {
   if (process.platform !== 'win32') refuse('making the stick works on Windows only. Elsewhere, write the ISO to the stick with your usual tool (dd, Rufus, Etcher): with Rufus ISO Image mode, run this with --usb instead.');
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8' });
-  if (r.error || r.status !== 0) refuse(`PowerShell failed: ${(r.stderr || r.error?.message || r.stdout).trim().split('\n')[0]}. Is the stick plugged in, and is this window run as Administrator? (Erasing a disk needs it.)`);
+  if (r.error || r.status !== 0) {
+    refuse([
+      `PowerShell failed (exit code: ${r.status})`,
+      `Command: ${script}`,
+      r.error?.message,
+      r.stderr,
+      r.stdout,
+    ].filter(Boolean).join('\n'));
+  }
   return r.stdout;
 };
 const q = (path) => `'${path.replace(/'/g, "''")}'`;
@@ -333,7 +341,25 @@ export const windowsSys = {
   },
   wipeAndFormat(disk) {
     if (!Number.isInteger(disk) || disk < 0) refuse('internal error: bad disk number');
-    const L = ps(`try { Clear-Disk -Number ${disk} -RemoveData -RemoveOEM -Confirm:$false } catch {}; Initialize-Disk -Number ${disk} -PartitionStyle MBR; if ((Get-Disk -Number ${disk}).Size -gt 30GB) { $p = New-Partition -DiskNumber ${disk} -Size 30GB -AssignDriveLetter } else { $p = New-Partition -DiskNumber ${disk} -UseMaximumSize -AssignDriveLetter }; Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel HIVEINST -Confirm:$false | Out-Null; [string]$p.DriveLetter`).trim();
+    ps(`Clear-Disk -Number ${disk} -RemoveData -RemoveOEM -Confirm:$false | Out-Null`);
+    ps(`
+      $d = Get-Disk -Number ${disk};
+      if ($d.PartitionStyle -eq 'RAW') {
+        Initialize-Disk -Number ${disk} -PartitionStyle MBR | Out-Null
+      } elseif ($d.PartitionStyle -ne 'MBR') {
+        throw "Unexpected partition style: $($d.PartitionStyle)"
+      }
+    `);
+    const L = ps(`
+      if ((Get-Disk -Number ${disk}).Size -gt 30GB) {
+        $p = New-Partition -DiskNumber ${disk} -Size 30GB -AssignDriveLetter
+      } else {
+        $p = New-Partition -DiskNumber ${disk} -UseMaximumSize -AssignDriveLetter
+      };
+      Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel HIVEINST -Confirm:$false | Out-Null;
+      [string]$p.DriveLetter
+    `).trim();
+    if (!/^[A-Z]$/i.test(L)) refuse('No valid drive letter returned after formatting');
     return `${L}:\\`;
   },
   mountIso(iso) {
