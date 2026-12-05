@@ -27,8 +27,8 @@ Environment=NANOCLAW_EGRESS_NETWORK={{ hive_inference_network_agents }}
 Environment=ONECLI_GATEWAY_CONTAINER=agent-gateway
 # Pi provider: inference goes to PrefixRouter (the forwarder's alias on the agents' network).
 Environment=NANOCLAW_PI_BASE_URL=http://{{ hive_nanoclaw_router_alias }}:{{ nc_stack.prefixrouter_port }}
-{% if hive_nanoclaw_templates_src | length > 0 %}
-# Local agent templates (standing instructions); copied in by hive-infra from a private source.
+{% if hive_nanoclaw_templates_src | length > 0 or dep.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length > 0 %}
+# Agent templates (standing instructions), copied in by hive-infra: the private source and/or the system templates (hive/...).
 Environment=NANOCLAW_TEMPLATES_DIR=%h/{{ hive_nanoclaw_templates_dir_name }}
 {% endif %}
 {% if nc_shims %}

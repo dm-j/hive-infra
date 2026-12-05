@@ -8,6 +8,18 @@
 - name: Hive host baseline
   hosts: hive_hosts
   become: true
+  pre_tasks:
+    # A host whose tenants live in hive_tenants_dir must have them supplied by vars_plugins/hive_tenants.py. If that plugin did not load, the
+    # shared group_vars stacks (the live host's) would apply to a machine that has no such accounts: stop instead.
+    - name: Every inference stack belongs to a declared tenant
+      ansible.builtin.assert:
+        that: hive_inference_stacks | map(attribute='account') | difference(hive_deployments | map(attribute='name') | list + hive_host_users | map(attribute='name') | list) | length == 0
+        fail_msg: >-
+          hive_inference_stacks names {{ hive_inference_stacks | map(attribute='account') | difference(hive_deployments | map(attribute='name') | list + hive_host_users | map(attribute='name') | list) }},
+          which no deployment declares. With hive_tenants_dir set, check that ansible.cfg enables the hive_tenants vars plugin (vars_plugins_enabled)
+          and that the files in {{ hive_tenants_dir | default('(not set)') }} are readable.
+        quiet: true
+      tags: [always]
   roles:
     - role: hive_base
       tags: [base]

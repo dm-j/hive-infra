@@ -420,18 +420,18 @@
     mode: "0644"
   when: dep.agents is defined
 
-- name: "{{ dep.name }} | wait for the NanoClaw CLI socket (the service was just started; skipped without a secrets file, which means it is not running)"
+# The reconciler talks to ncl.sock, which NanoClaw opens a few seconds AFTER the chat socket (cli.sock): wait for the one that is used.
+- name: "{{ dep.name }} | wait for the NanoClaw admin socket (the service was just started, with or without a secrets file)"
   ansible.builtin.wait_for:
-    path: "{{ nc_dir }}/data/cli.sock"
-    timeout: 60
+    path: "{{ nc_dir }}/data/ncl.sock"
+    timeout: 90
   when:
     - dep.agents is defined
-    - nc_envfile.stat.exists
     - not ansible_check_mode
 
-- name: "{{ dep.name }} | is the CLI socket there?"
+- name: "{{ dep.name }} | is the admin socket there?"
   ansible.builtin.stat:
-    path: "{{ nc_dir }}/data/cli.sock"
+    path: "{{ nc_dir }}/data/ncl.sock"
   register: nc_cli_sock
   when: dep.agents is defined
 

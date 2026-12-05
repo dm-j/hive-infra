@@ -11,6 +11,9 @@
 #                          changes, verify, and prove protected state untouched
 #   scripts/hive snapshot  print the protected-state fingerprint
 #   scripts/hive inspect   re-run the read-only as-built inspection
+#   scripts/hive tenant add [name] | list
+#                          create a tenant on this running host: asks, writes its declaration to /etc/hive/tenants.d,
+#                          sets the Syncthing admin password, then dry run and (on 'apply') the build; `list` shows them
 #   scripts/hive prefixrouter-proxy <account>
 #                          create/refresh the OneCLI agent for that account's PrefixRouter:
 #                          fetches its access token and the proxy CA through OneCLI's API
@@ -59,6 +62,13 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO"
 export ANSIBLE_CONFIG="$REPO/ansible.cfg"
+# install-hive.sh records which inventory and settings file this machine was built with, so later commands need no `export` first.
+# HIVE_INVENTORY set by the caller always wins; on a machine without that file (the live host) nothing changes.
+HIVE_ENV_FILE=${HIVE_ENV_FILE:-$HOME/.config/hive-install/hive.env}
+if [[ -f $HIVE_ENV_FILE ]]; then
+  [[ -n ${HIVE_INVENTORY:-} ]] || HIVE_INVENTORY=$(sed -n 's/^HIVE_INVENTORY=//p' "$HIVE_ENV_FILE" | head -n1)
+  [[ -n ${HIVE_EXTRA_VARS:-} ]] || HIVE_EXTRA_VARS=$(sed -n 's/^HIVE_EXTRA_VARS=//p' "$HIVE_ENV_FILE" | head -n1)
+fi
 # A different machine class (for example a blank test server) selects its inventory: HIVE_INVENTORY=inventories/test-server/hosts.yml
 [[ -z ${HIVE_INVENTORY:-} ]] || export ANSIBLE_INVENTORY="$HIVE_INVENTORY"
 export ANSIBLE_FORCE_COLOR=${ANSIBLE_FORCE_COLOR:-1}
@@ -117,7 +127,8 @@ play() { # name playbook [args...]
   echo; echo "=== $name: ansible-playbook $pb $*  (log: ${log#$REPO/})"
   set +e
   local become=(); [[ $NOPASS == 1 ]] || become=(--become-password-file "$PWFILE")
-  ansible-playbook "$pb" "${become[@]}" "${PRIVATE_ARGS[@]}" "$@" 2>&1 | tee "$log"
+  local ev=(); [[ -n ${HIVE_EXTRA_VARS:-} && -f ${HIVE_EXTRA_VARS:-} ]] && ev=(-e "@$HIVE_EXTRA_VARS")
+  ansible-playbook "$pb" "${become[@]}" "${PRIVATE_ARGS[@]}" "${ev[@]}" "$@" 2>&1 | tee "$log"
   local rc=${PIPESTATUS[0]}
   set -e
   local recap
@@ -260,6 +271,116 @@ case "$CMD" in
     printf '%s\n' "${RESULTS[@]}" | tee "$LOGDIR/$STAMP-acceptance.txt"
     if $pass; then echo "RESULT: PASS" | tee -a "$LOGDIR/$STAMP-acceptance.txt"
     else echo "RESULT: FAIL" | tee -a "$LOGDIR/$STAMP-acceptance.txt"; exit 1; fi
+    ;;
+
+  tenant)
+    TSUB=${1:-help}; shift || true
+    TDIR=${HIVE_TENANTS_DIR:-/etc/hive/tenants.d}
+    NODE=$(command -v node || true); [[ -n $NODE ]] || NODE=/opt/hive/node/current/bin/node
+    [[ -x $NODE ]] || { echo "node is not installed yet (the host build installs it): run scripts/install-hive.sh first." >&2; exit 1; }
+    case "$TSUB" in
+      list)
+        "$NODE" scripts/hive-tenant.mjs list --dir "$TDIR"
+        ;;
+      add)
+        [[ -t 0 && -t 1 ]] || { echo "tenant add asks questions: run it in an interactive terminal." >&2; exit 1; }
+        ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("hive_tenants_dir") else 1)' \
+          || { echo "this inventory (${HIVE_INVENTORY:-the default}) declares its tenants in host_vars, not in a tenant directory, so tenant add does not apply to it." >&2; exit 1; }
+        name=${1:-}; tz=$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
+        plan=$(mktemp); trap 'rm -f "$plan"; cleanup' EXIT
+        echo "A tenant is one owner's agent space: its own account and private Docker, its own model key, the concierge agent, and its Hive folder"
+        echo "(the Syncthing folder holding the agent's files, transcripts and memory)."
+        while :; do
+          [[ -n $name ]] || read -r -p "Tenant name (the Linux account: lower-case letters and digits, e.g. maple): " name
+          echo "Vault (the agent's long-term memory, a Syncthing folder):  1) none   2) a new one (not yet tried)    [joining an existing one is not built yet]"
+          while :; do
+            read -r -p "Vault [1]: " a
+            case ${a:-1} in 1|none) vault=none; break ;; 2|new) vault=new; break ;; *) echo "  answer 1 or 2" ;; esac
+          done
+          owner=""; embeddings=user
+          if [[ $vault == new ]]; then
+            def=${name^}
+            read -r -p "Who is this tenant for? The owner's name [$def]: " owner; owner=${owner:-$def}
+            echo "Embeddings for search:  1) inside the tenant   2) shared service on this host (note text leaves the tenant, not the server)"
+            while :; do
+              read -r -p "Embeddings [1]: " a
+              case ${a:-1} in 1) embeddings=user; break ;; 2) embeddings=host; break ;; *) echo "  answer 1 or 2" ;; esac
+            done
+          fi
+          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" >"$plan" && break
+          name=""
+        done
+        python3 - "$plan" <<'PY'
+import json, sys
+t = json.load(open(sys.argv[1])); d = t["deployment"]; s = t["stack"]
+print()
+print("  Account            %s (uid %s), home %s" % (d["name"], d["uid"], d["home"]))
+if "syncthing_root" in d:
+    print("  Hive folder        %s  (Syncthing folder id hive-%s)" % (d["syncthing_root"], d["name"]))
+    print("                     holds vault/ (memory, transcripts, entities), agents/ (the agents' files) and .hive/")
+    print("  Syncthing          admin page on 127.0.0.1:%s (SSH tunnel; password asked next), sync port %s" % (d["syncthing_gui"]["address"].split(":")[-1], d["syncthing_sync_port"]))
+    print("  Memory services    search, briefing and transcript recording on; the vault manager is created PAUSED (it writes nothing yet)")
+    print("  Embeddings         %s" % ("shared service on this host" if d["embedding_mode"] == "host" else "inside the tenant"))
+    print("  Owner              %s" % d["owner"]["display_name"])
+else:
+    print("  Vault              none (no Syncthing, no memory services)")
+print("  Model access       its own OneCLI (dashboard %s) and PrefixRouter (%s)" % (s["onecli_dashboard_port"], s["prefixrouter_port"]))
+print("  First agent        Concierge (terminal chat)")
+print("  Time zone          %s" % d["home_timezone"])
+print()
+PY
+        # The tenant builds NanoClaw and the vault services from private repositories while they are private (install-hive.sh holds a token for that).
+        base=$(sed -n 's/^hive_source_base: *"\(.*\)"/\1/p' "${HIVE_EXTRA_VARS:-/nonexistent}" 2>/dev/null | head -n1)
+        if [[ $base == https://* ]]; then
+          needs=(hive-nanoclaw); [[ $vault == none ]] || needs+=(hive-vault-tools)
+          for r in "${needs[@]}"; do
+            GIT_TERMINAL_PROMPT=0 git ls-remote "$base/$r.git" HEAD >/dev/null 2>&1 \
+              || { echo "cannot read $base/$r.git. If the repositories are private, use  bash scripts/add-tenant.sh : it asks for the read-only token." >&2; exit 1; }
+          done
+        fi
+        if [[ ${HIVE_YES:-} != 1 ]]; then
+          read -r -p "Type 'create' to write this tenant's declaration to $TDIR/$name.json (nothing is built yet): " a
+          [[ $a == create ]] || { echo "Nothing was changed."; exit 0; }
+        fi
+        need_sudo
+        as_root install -d -m 0755 /etc/hive "$TDIR"
+        as_root install -m 0644 "$plan" "$TDIR/$name.json"
+        echo "Wrote $TDIR/$name.json"
+        # The Syncthing admin password is required before the first apply (the role refuses an unauthenticated admin page).
+        if [[ $vault != none ]]; then
+          if ! python3 -c 'import bcrypt, yaml' 2>/dev/null; then
+            echo "Installing python3-bcrypt and python3-yaml (they store the Syncthing password as a hash)."
+            as_root apt-get install -y python3-bcrypt python3-yaml
+          fi
+          echo; echo "Syncthing admin password for $name (12 or more characters; kept only as a hash). You need it to open the Syncthing page and pair a device."
+          "$REPO/scripts/hive" syncthing-password "$name" || { echo "The declaration is written, but the Syncthing password was not set. Run:  scripts/hive syncthing-password $name  then  bash scripts/add-tenant.sh $name" >&2; exit 1; }
+        fi
+        PRIVATE_ARGS=(); load_private
+        play dryrun playbooks/site.yml --check --diff
+        echo; echo "Dry run: would change $LAST_CHANGED task(s); failures: $LAST_FAILED. Nothing was modified."
+        [[ $LAST_RC -eq 0 ]] || { echo "The dry run failed: nothing was built. Fix what it says, then run:  scripts/hive apply" >&2; exit 1; }
+        if [[ ${HIVE_YES:-} != 1 ]]; then
+          read -r -p "Type 'apply' to build $name now (10 to 30 minutes: it downloads and builds): " a
+          [[ $a == apply ]] || { echo "Not built. The declaration stays; build it any time with:  scripts/hive apply"; exit 0; }
+        fi
+        play apply playbooks/site.yml --diff
+        echo; echo "Apply: changed $LAST_CHANGED task(s); failures: $LAST_FAILED."
+        [[ $LAST_RC -eq 0 ]] || { echo "The build failed (a download may have stalled): running  scripts/hive apply  again is safe." >&2; exit 1; }
+        echo
+        echo "Tenant $name is built. Still to do: its model key (so the concierge can answer)$([[ $vault == none ]] || echo ', then pairing the Hive folder with your own devices')."
+        [[ ${HIVE_NO_ONBOARD:-} != 1 ]] || exit 0   # add-tenant.sh removes its token first, then onboards
+        if [[ -f $REPO/scripts/install-hive.sh && ${HIVE_YES:-} != 1 ]]; then
+          read -r -p "Add the model key and say hello to the concierge now? [Y/n] " a
+          [[ ${a,,} == n* ]] || { trap - EXIT; rm -f "$plan"; cleanup; exec bash "$REPO/scripts/install-hive.sh" onboard "$name"; }
+        fi
+        echo "Later:  bash scripts/install-hive.sh onboard $name"
+        ;;
+      *)
+        echo "usage: scripts/hive tenant add [name]    create a tenant on this running host (asks first; builds only after you type 'apply')"
+        echo "       scripts/hive tenant list           the tenants declared here"
+        [[ $TSUB == help ]] || exit 64
+        ;;
+    esac
     ;;
 
   prefixrouter-proxy)

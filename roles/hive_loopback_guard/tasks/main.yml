@@ -27,6 +27,21 @@
     group: root
     mode: "0755"
 
+# The unit comes first: the first install reloads it as soon as the rules are written.
+- name: Loopback guard unit
+  ansible.builtin.copy:
+    src: hive-loopback-guard.service
+    dest: /etc/systemd/system/hive-loopback-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_loopback_guard_unit
+
+- name: Reload systemd after a unit change
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: hive_loopback_guard_unit is changed and not ansible_check_mode
+
 - name: Loopback guard rules (syntax-checked before they are installed)
   ansible.builtin.template:
     src: loopback-guard.nft.j2
@@ -41,20 +56,6 @@
 # failure further on would otherwise leave stale rules loaded while the file looks right.
 - name: Apply changed rules before any later role relies on them
   ansible.builtin.meta: flush_handlers
-
-- name: Loopback guard unit
-  ansible.builtin.copy:
-    src: hive-loopback-guard.service
-    dest: /etc/systemd/system/hive-loopback-guard.service
-    owner: root
-    group: root
-    mode: "0644"
-  register: hive_loopback_guard_unit
-
-- name: Reload systemd after a unit change
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  when: hive_loopback_guard_unit is changed and not ansible_check_mode
 
 - name: Loopback guard enabled and loaded
   ansible.builtin.systemd_service:

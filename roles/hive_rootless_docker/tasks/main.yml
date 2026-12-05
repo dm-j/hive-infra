@@ -3,12 +3,18 @@
     name: "{{ hive_rootless_docker_packages }}"
     state: present
 
+- name: Is Docker installed yet? (a first dry run has not installed it)
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system/docker.service
+  register: hive_docker_unit
+
 - name: System (rootful) Docker is disabled and stopped
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: false
     state: stopped
   loop: "{{ hive_rootless_docker_system_units_disabled }}"
+  when: not ansible_check_mode or hive_docker_unit.stat.exists
 
 - name: Look up the docker group
   ansible.builtin.getent:
