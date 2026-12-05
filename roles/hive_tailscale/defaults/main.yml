@@ -1,0 +1,5 @@
+# Tailscale from its own apt repository, trusted by a pinned copy of the repository signing key (files/, fingerprint
+# 2596 A99E AAB3 3821 893C 0A79 458C A832 957F 5868). Like Docker: apt installs it, `hive-update` upgrades it.
+# Joining the tailnet (`tailscale up`) is a person's step: this role never authenticates and holds no auth key.
+#
+# DORMANT unless `hive_tailscale_enabled: true` (host_vars). The switch is in group_vars/all.yml because `verify` reads it too.

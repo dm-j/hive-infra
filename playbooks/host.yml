@@ -1,0 +1,23 @@
+# The host alone: no tenant, no provider key. A subset of site.yml (same roles, same pins), so a later full apply changes none of it.
+#
+#   scripts/hive host-dryrun | host-apply | host-verify      (scripts/install-host.sh runs all three)
+- name: Hive host only
+  hosts: hive_hosts
+  become: true
+  roles:
+    - role: hive_base
+      tags: [base]
+    - role: hive_tailscale
+      tags: [tailscale]
+    - role: hive_node
+      tags: [node]
+    - role: hive_claude_code
+      tags: [claude-code]
+    - role: hive_update
+      tags: [update]
+  post_tasks:
+    # The package only: no instance runs until a tenant declares one (role hive_syncthing).
+    - name: Syncthing package is available to tenants (never upgraded here)
+      ansible.builtin.apt:
+        name: syncthing
+        state: present

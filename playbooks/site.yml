@@ -11,6 +11,12 @@
   roles:
     - role: hive_base
       tags: [base]
+    # Dormant unless `hive_tailscale_enabled: true`. Before anything with Docker: joining a tailnet changes the host's DNS.
+    - role: hive_tailscale
+      tags: [tailscale]
+    # `hive-update` and its timer: dormant unless `hive_update_schedule` is set.
+    - role: hive_update
+      tags: [update]
     - role: hive_node
       tags: [node]
 

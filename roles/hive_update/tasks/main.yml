@@ -1,0 +1,34 @@
+# Dormant unless `hive_update_schedule` is set (a systemd OnCalendar value, local time; declared in group_vars because `verify` reads it).
+- name: The update command (root-owned; the timer never runs anything from a user's clone)
+  ansible.builtin.copy:
+    src: hive-update
+    dest: /usr/local/sbin/hive-update
+    owner: root
+    group: root
+    mode: "0755"
+  when: hive_update_schedule | length > 0
+
+- name: Update service and timer units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [hive-update.service, hive-update.timer]
+  notify: Restart the update timer
+  when: hive_update_schedule | length > 0
+
+- name: Is the timer unit there already? (a first dry run has not written it)
+  ansible.builtin.stat:
+    path: /etc/systemd/system/hive-update.timer
+  register: hive_update_unit
+  when: hive_update_schedule | length > 0
+
+- name: Update timer is enabled and running
+  ansible.builtin.systemd_service:
+    name: hive-update.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: hive_update_schedule | length > 0 and (not ansible_check_mode or hive_update_unit.stat.exists)

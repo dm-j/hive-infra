@@ -1,0 +1,41 @@
+- name: Tailscale apt signing key (public key, pinned copy)
+  ansible.builtin.copy:
+    src: tailscale-archive-keyring.gpg
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Refresh apt cache for Tailscale
+  when: hive_tailscale_enabled | bool
+
+- name: Tailscale apt source
+  ansible.builtin.copy:
+    src: tailscale.sources
+    dest: /etc/apt/sources.list.d/tailscale.sources
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Refresh apt cache for Tailscale
+  when: hive_tailscale_enabled | bool
+
+- name: Apply apt cache refresh before installing Tailscale
+  ansible.builtin.meta: flush_handlers
+
+- name: Is Tailscale installed already? (a first dry run cannot see the package)
+  ansible.builtin.stat:
+    path: /usr/sbin/tailscaled
+  register: hive_tailscaled
+  when: hive_tailscale_enabled | bool
+
+- name: Tailscale is installed (never upgraded here)
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+  when: hive_tailscale_enabled | bool and (not ansible_check_mode or hive_tailscaled.stat.exists)
+
+- name: Tailscale daemon is enabled and running
+  ansible.builtin.systemd_service:
+    name: tailscaled.service
+    enabled: true
+    state: started
+  when: hive_tailscale_enabled | bool and (not ansible_check_mode or hive_tailscaled.stat.exists)

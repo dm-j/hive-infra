@@ -48,10 +48,16 @@
     group: root
     mode: "0644"
 
+- name: Is unattended-upgrades installed yet? (a first dry run has not installed it)
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system/unattended-upgrades.service
+  register: hive_unattended_unit
+
 - name: Unattended upgrades service is enabled
   ansible.builtin.systemd_service:
     name: unattended-upgrades.service
     enabled: true
+  when: not ansible_check_mode or hive_unattended_unit.stat.exists
 
 - name: Sleep targets are masked
   ansible.builtin.systemd_service:

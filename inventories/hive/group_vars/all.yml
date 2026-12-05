@@ -299,6 +299,11 @@ hive_claude_code_integrity: "sha512-KQMl6kixLMGHRCDUhkUPebuBhw13MpxlH3+17QzHQx40
 hive_claude_code_enabled: false   # per host: set true in host_vars/hive.yml to install it (dormant otherwise)
 hive_claude_code_root: /opt/hive/claude-code
 
+# Tailscale (role hive_tailscale) and scheduled package upgrades (role hive_update: a systemd OnCalendar value, for example "Sun *-*-* 03:30").
+# Both dormant here; enabled per host in host_vars. In group_vars because `verify` reads them too.
+hive_tailscale_enabled: false
+hive_update_schedule: ""
+
 # Per-deployment scratch space (hive_scratch role; declared per deployment with `scratch: {quota_gb}`): where the images live and the mount
 # directory name under each home. In group_vars because `verify` reads them too.
 hive_scratch_img_root: /var/lib/hive/scratch

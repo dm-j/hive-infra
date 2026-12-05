@@ -5,6 +5,8 @@
 #   scripts/hive dryrun    show what provisioning would change (--check --diff)
 #   scripts/hive apply     converge the host (asks for confirmation)
 #   scripts/hive verify    read-only verification of the declared state
+#   scripts/hive host-dryrun | host-apply | host-verify
+#                          the same for the host alone, without tenants (playbooks/host.yml)
 #   scripts/hive accept    acceptance test: apply twice, prove no further
 #                          changes, verify, and prove protected state untouched
 #   scripts/hive snapshot  print the protected-state fingerprint
@@ -131,7 +133,8 @@ case "$CMD" in
   lint)
     ansible-playbook playbooks/site.yml --syntax-check
     ansible-playbook playbooks/verify.yml --syntax-check
-    bash -n scripts/hive scripts/inspect-host.sh scripts/snapshot-protected.sh
+    ansible-playbook playbooks/host.yml --syntax-check
+    bash -n scripts/install-host.sh scripts/hive scripts/inspect-host.sh scripts/snapshot-protected.sh
     if command -v ansible-lint >/dev/null; then ansible-lint playbooks roles; else echo "(ansible-lint not installed - skipped)"; fi
     ;;
 
@@ -163,6 +166,35 @@ case "$CMD" in
     else
       echo; echo "VERIFY: FAIL (changed=$LAST_CHANGED failed=$LAST_FAILED rc=$LAST_RC)"; exit 1
     fi
+    ;;
+
+  host-dryrun)
+    need_sudo
+    play host-dryrun playbooks/host.yml --check --diff "$@"
+    echo; echo "Host dry run: would change $LAST_CHANGED task(s); failures: $LAST_FAILED. Nothing was modified."
+    [[ $LAST_RC -eq 0 ]]
+    ;;
+
+  host-apply)
+    need_sudo
+    if [[ ${HIVE_YES:-} != 1 ]]; then
+      read -r -p "Apply the host-only provisioning to $(hostname)? Type 'apply' to continue: " ans
+      [[ $ans == apply ]] || { echo "aborted"; exit 1; }
+    fi
+    play host-apply playbooks/host.yml --diff "$@"
+    echo; echo "Host apply: changed $LAST_CHANGED task(s); failures: $LAST_FAILED."
+    [[ $LAST_RC -eq 0 ]]
+    ;;
+
+  host-verify)
+    need_sudo
+    # Nothing left to change, then the checks that only a probe can answer.
+    for pb in host verify-host; do
+      check=(); [[ $pb == host ]] && check=(--check)
+      play "$pb-check" "playbooks/$pb.yml" "${check[@]}" "$@"
+      [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]] || { echo; echo "HOST VERIFY: FAIL (changed=$LAST_CHANGED failed=$LAST_FAILED rc=$LAST_RC)"; exit 1; }
+    done
+    echo; echo "HOST VERIFY: PASS"
     ;;
 
   snapshot)

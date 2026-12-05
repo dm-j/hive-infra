@@ -1,0 +1,9 @@
+# Managed by hive-infra (role hive_update).
+[Unit]
+Description=Hive: upgrade apt packages
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hive-update

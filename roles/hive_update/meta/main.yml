@@ -1,0 +1,6 @@
+galaxy_info:
+  author: hive-infra
+  description: "hive-update command, and a timer for it when hive_update_schedule is set"
+  license: proprietary
+  min_ansible_version: "2.16"
+dependencies: []

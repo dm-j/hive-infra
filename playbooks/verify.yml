@@ -1577,36 +1577,5 @@
       loop_control:
         label: "{{ item.item.name }}"
 
-- name: Verify Claude Code on the host (dormant unless hive_claude_code_enabled)
-  hosts: hive_hosts
-  become: true
-  check_mode: true
-  gather_facts: false
-  tasks:
-    - name: Probe the pinned install (read-only)
-      ansible.builtin.shell: |
-        d={{ hive_claude_code_root }}/{{ hive_claude_code_version }}
-        echo "owner=$(stat -c '%U' $d 2>/dev/null || echo missing)"
-        echo "link=$(readlink /usr/local/bin/claude 2>/dev/null || echo missing)"
-        echo "version=$(/usr/local/bin/claude --version 2>/dev/null | awk '{print $1}' || echo none)"
-        py='import json,sys;print(json.load(open(sys.argv[1]))["packages"]["node_modules/@anthropic-ai/claude-code"]["integrity"])'
-        echo "integrity=$(python3 -c "$py" $d/package-lock.json 2>/dev/null || echo none)"
-      args:
-        executable: /bin/bash
-      register: verify_claude_code
-      changed_when: false
-      failed_when: false
-      check_mode: false
-      when: hive_claude_code_enabled | bool
-
-    - name: Claude Code is the pinned version, root-owned, with the pinned integrity
-      ansible.builtin.assert:
-        that:
-          - "'owner=root' in verify_claude_code.stdout_lines"
-          - "'link=' ~ hive_claude_code_root ~ '/' ~ hive_claude_code_version ~ '/node_modules/.bin/claude' in verify_claude_code.stdout_lines"
-          - "'version=' ~ hive_claude_code_version in verify_claude_code.stdout_lines"
-          - "'integrity=' ~ hive_claude_code_integrity in verify_claude_code.stdout_lines"
-        fail_msg: "Claude Code deviates from the pin {{ hive_claude_code_version }}: {{ verify_claude_code.stdout_lines }}"
-        success_msg: "Claude Code {{ hive_claude_code_version }} is installed, root-owned, at the pinned integrity."
-        quiet: true
-      when: hive_claude_code_enabled | bool
+# Host-level tools (Claude Code, Tailscale, scheduled updates): their own file, because `scripts/hive host-verify` runs it alone.
+- import_playbook: verify-host.yml

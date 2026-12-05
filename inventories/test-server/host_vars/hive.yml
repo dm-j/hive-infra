@@ -3,6 +3,11 @@
 #
 # Before the first apply read docs/test-server.md. Changing a value here changes the machine: review with `scripts/hive dryrun` first.
 
+# Host tools (scripts/install-host.sh): the operator's assistant, remote access, and a weekly package upgrade (local time).
+hive_claude_code_enabled: true
+hive_tailscale_enabled: true
+hive_update_schedule: "Sun *-*-* 03:30"
+
 # The portable defaults apply: sources are fetched over SSH with deploy keys the host generates (role hive_source_access prints the public keys).
 # hive-console has no remote yet and no deployment here uses it.
 

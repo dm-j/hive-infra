@@ -135,6 +135,25 @@ machine off. A disk that already holds LVM or RAID volumes may also ask before r
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
 **Status: the generator, its guided flow and the stick preparation are tested (the stick patching also against the real 13.7 menu files); the preseed has not yet been run through a real Debian 13 installer, so whether the installer finds the file on an extracted stick is unconfirmed.**
 
+## Host only (no agent yet)
+
+To set up just the machine (Claude Code, Tailscale, tmux, the Syncthing package, weekly updates), with no tenant and no model key, run these on the server:
+
+```
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/dm-j/hive-infra.git
+cd hive-infra
+bash scripts/install-host.sh
+```
+
+It shows a rehearsal, asks you to type `build`, then gives you a web address to join the machine to your tailnet. Afterwards run `claude` and sign in.
+Safe to run again; `git pull` first and it also moves the pinned tools (Node.js, Claude Code) to the repository's versions.
+
+**Updates.** `hive-update.timer` upgrades all apt packages (Debian, Tailscale, Syncthing, Docker) every Sunday about 03:30 and never restarts the machine.
+Run it by hand with `sudo hive-update`; read the last run with `journalctl -u hive-update` (look for `RESTART NEEDED`). The schedule is
+`hive_update_schedule` in `inventories/test-server/host_vars/hive.yml`; emptying it does not remove a timer already installed
+(`sudo systemctl disable --now hive-update.timer` does). Pinned tools are **not** upgraded by the timer. **Status: not yet run on a real machine.**
+
 ## Part 2. Admin: run the installer
 
 You can type on the server's own keyboard, or (nicer, because you can copy and paste) sit at your Windows PC: open **PowerShell** and run
