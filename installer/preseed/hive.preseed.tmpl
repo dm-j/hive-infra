@@ -1,6 +1,6 @@
 # Debian 13 (trixie) preseed for a Hive host. RENDERED by scripts/make-preseed.mjs: do not edit the output by hand, and do not commit it.
-# What it automates: every question of docs/blank-to-agent.md Part 1 EXCEPT which disk is erased and the final "write the changes" confirmation.
-# Those two are left unanswered on purpose: a human must see them. (Boot WITHOUT priority=critical, so anything not answered here is shown, not defaulted.)
+# What it automates: every question of docs/blank-to-agent.md Part 1 EXCEPT the final "write the changes to disk" confirmation, which is left
+# unanswered on purpose: a human must see it. (Boot WITHOUT priority=critical, so anything not answered here is shown, not defaulted.)
 # What it does not do: install Hive. The machine comes up as a plain Debian 13 with SSH, sudo, git and ansible; you then run scripts/install-hive.sh.
 
 # --- language, keyboard, clock
@@ -14,12 +14,14 @@ d-i clock-setup/utc boolean true
 d-i clock-setup/ntp boolean true
 
 # --- network (DHCP). hostname and domain are ALSO given on the boot line, because the network comes up before this file is fetched.
-# Wired comes up by itself. On Wi-Fi the installer asks for the network name and passphrase on the console, as it always does: they are deliberately NOT
-# preseeded (a passphrase would sit in this file), and the missing-firmware question is deliberately NOT answered, so a card that needs firmware is asked about.
+# Wired comes up by itself, and a plugged-in cable wins over Wi-Fi. Wi-Fi is preseeded only if the operator asked for it (USB stick only: these answers
+# must be readable before there is a network). Firmware a card needs is loaded from the installation media without asking.
+d-i hw-detect/load_firmware boolean true
 d-i netcfg/choose_interface select auto
 d-i netcfg/get_hostname string @HOSTNAME@
 d-i netcfg/get_domain string
 d-i netcfg/hostname string @HOSTNAME@
+@WIFI@
 
 # --- mirror
 d-i mirror/country string manual
@@ -36,9 +38,14 @@ d-i passwd/user-fullname string @USERNAME@
 d-i passwd/username string @USERNAME@
 d-i passwd/user-password-crypted password @PASSHASH@
 
-# --- disk: method and layout only. Which disk, and the write confirmation, are asked of the human.
+# --- disk: the whole disk, one root partition. WHICH disk is not named here: the installer takes it by itself when there is exactly one besides the
+# installation media, and asks when there are more. The partition summary is accepted; the "write the changes to disk?" confirmation is NOT answered
+# (never add partman/confirm, partman/confirm_nooverwrite, or the LVM/RAID removal answers: each of those destroys data). Answering "No" there shows
+# it again: switch the machine off to back out.
 d-i partman-auto/method string regular
 d-i partman-auto/choose_recipe select atomic
+d-i partman-efi/non_efi_system boolean true
+d-i partman/choose_partition select finish
 
 # --- software: SSH server and standard utilities, no desktop; plus what install-hive.sh needs first
 tasksel tasksel/first multiselect ssh-server, standard

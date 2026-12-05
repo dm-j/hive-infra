@@ -40,7 +40,8 @@ test('render: defaults, accounts, software, and what is deliberately NOT preseed
   assert.ok(!/@[A-Z]+@/.test(text), 'no placeholder left');
   assert.ok(!/passwd\/user-password password/.test(text), 'never a plain-text password');
   const active = lines.filter((l) => !l.startsWith('#')).join('\n');
-  assert.ok(!/partman\/confirm|confirm_write_new_label|partman-auto\/disk|partman\/choose_partition|priority/.test(active), 'disk choice and erase confirmation are left to a human');
+  assert.ok(!/partman\/confirm|confirm_write_new_label|partman-auto\/disk|device_remove|priority/.test(active), 'no disk is named, and nothing that destroys data is confirmed for the human');
+  has('d-i partman/choose_partition select finish'); has('d-i hw-detect/load_firmware boolean true'); has('d-i partman-efi/non_efi_system boolean true');
   assert.ok(!/PRIVATE|BEGIN/.test(text));
 });
 
@@ -444,14 +445,14 @@ test('CLI --usb: writes the stick, starts no server, says to delete the file aft
 
 test('wizard: a stick found is offered and Enter takes it (no serve question); "no" serves instead; a bad path is explained and re-asked', async () => {
   const stick = fakeStick();
-  let s = scripted(['dave', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
+  let s = scripted(['dave', '', '', '', '', '', '', '', ''], ['longenough1', 'longenough1']);
   let r = await m.wizard(s.io, {}, { ...DEF, sticks: [stick] }, tmp());
   assert.equal(r.usb, stick); assert.equal(r.serve, false);
   assert.ok(!s.asked.some((p) => /Serve the file/.test(p)));
   s = scripted(['dave', '', '', '', '', '', 'no', '', ''], ['longenough1', 'longenough1']);
   r = await m.wizard(s.io, {}, { ...DEF, sticks: [stick] }, tmp());
   assert.equal(r.usb, undefined); assert.equal(r.serve, true);
-  s = scripted(['dave', '', '', '', '', '', tmp(), '2', stick, ''], ['longenough1', 'longenough1']);
+  s = scripted(['dave', '', '', '', '', '', tmp(), '2', stick, '', ''], ['longenough1', 'longenough1']);
   r = await m.wizard(s.io, {}, DEF, tmp());
   assert.equal(r.usb, stick);
   assert.match(s.said.join('\n'), /ISO Image mode/);
@@ -462,11 +463,12 @@ import { createHash } from 'node:crypto';
 const SUMS = (name, hex) => `${'0'.repeat(128)}  other.iso\n${hex} *${name}\n`;
 function fakeIso(content = 'pretend iso') { const f = join(tmp(), 'debian-13.7.0-amd64-netinst.iso'); writeFileSync(f, content); return { f, hex: createHash('sha512').update(content).digest('hex') }; }
 const VOL = { letter: 'E', disk: 3, name: 'SanDisk Cruzer', size: 16e9, system: false };
-function fakeSys({ vols = [VOL], copyFails = false } = {}) {
+function fakeSys({ vols = [VOL], copyFails = false, admin = true } = {}) {
   const calls = []; const target = tmp();
   return {
     calls, target,
     usbVolumes: () => vols,
+    isAdmin: () => admin,
     wipeAndFormat: (disk) => { calls.push(`wipe ${disk}`); return target; },
     mountIso: () => { calls.push('mount'); return { root: 'ISO:', unmount: () => calls.push('unmount') }; },
     copyTree: (from, to) => {
@@ -506,6 +508,7 @@ test('planStick: refuses a damaged ISO, a drive that is not a USB stick, a syste
   await assert.rejects(m.planStick({ ...ok, sys: fakeSys({ vols: [{ ...VOL, system: true }] }) }), /system or boot disk/);
   await assert.rejects(m.planStick({ ...ok, sys: fakeSys({ vols: [{ ...VOL, size: 2e12 }] }) }), /too big/);
   await assert.rejects(m.planStick({ ...ok, drive: 'usb' }), /not a drive letter/);
+  await assert.rejects(m.planStick({ ...ok, sys: fakeSys({ admin: false }) }), /needs Administrator rights/);
   await assert.rejects(m.planStick({ ...ok, iso: join(tmp(), 'nope.iso') }), /no such ISO/);
 });
 
@@ -541,4 +544,53 @@ test('CLI --iso: needs --usb; a missing ISO and a non-USB drive are refused befo
   assert.notEqual(r.status, 0); assert.match(r.stderr + r.stdout, /not a USB drive that Windows lists|Windows only/);
   r = run(['--user', 'dave', '--iso', f, '--iso-sha512', 'e'.repeat(128), '--usb', 'Z:\\'], env);
   assert.match(r.stderr + r.stdout, /does NOT match/);
+});
+
+// ---------- Wi-Fi
+test('render: Wi-Fi is preseeded only when asked for; WPA and open networks; values go in literally; unsafe values are refused', () => {
+  const r = (wifi) => m.render({ user: 'dave', hash: HASH, wifi }).text.split('\n');
+  assert.ok(!r(undefined).some((l) => /^d-i netcfg\/wireless/.test(l)));
+  const a = r({ ssid: 'My Home $& @USERNAME@', password: 'pass word #1$' });
+  for (const l of ['d-i netcfg/wireless_show_essids select manual', 'd-i netcfg/wireless_essid string My Home $& @USERNAME@', 'd-i netcfg/wireless_essid_again string My Home $& @USERNAME@',
+    'd-i netcfg/wireless_security_type select wpa', 'd-i netcfg/wireless_wpa string pass word #1$']) assert.ok(a.includes(l), l);
+  const open = r({ ssid: 'cafe', password: '' });
+  assert.ok(open.includes('d-i netcfg/wireless_security_type select wep/open') && open.includes('d-i netcfg/wireless_wep string'));
+  for (const wifi of [{ ssid: '' }, { ssid: 'x'.repeat(33) }, { ssid: 'a\nd-i evil' }, { ssid: ' pad' }, { ssid: 'n', password: 'short' }, { ssid: 'n', password: 'longenough\n' }, { ssid: 'n', password: 'trailing-slash\\' }]) {
+    assert.throws(() => r(wifi), m.Refusal, JSON.stringify(wifi));
+  }
+});
+
+test('parseNetsh and parseNmcli: names, kinds, hidden networks dropped, duplicates merged', () => {
+  const block = (i, name, auth, cipher) => `SSID ${i} : ${name}\r\n    Network type            : Infrastructure\r\n    Authentication          : ${auth}\r\n    Encryption              : ${cipher}\r\n\r\n`;
+  const text = `\r\nInterface name : Wi-Fi\r\nThere are 6 networks currently visible.\r\n\r\n${block(1, 'Home: 5G', 'WPA2-Personal', 'CCMP')}${block(2, '', 'WPA2-Personal', 'CCMP')}`
+    + `${block(3, 'cafe', 'Open', 'None')}${block(4, 'work', 'WPA2-Enterprise', 'CCMP')}${block(5, 'old', 'Open', 'WEP')}${block(6, 'new', 'WPA3-Personal', 'CCMP')}`;
+  assert.deepEqual(m.parseNetsh(text).map((n) => [n.ssid, n.kind]), [['Home: 5G', 'wpa'], ['cafe', 'open'], ['work', 'enterprise'], ['old', 'wep'], ['new', 'wpa3']]);
+  assert.deepEqual(m.parseNmcli('Home\\: 5G:WPA2\nHome\\: 5G:WPA2\ncafe:\n:WPA2\nmix:WPA2 WPA3\n').map((n) => [n.ssid, n.kind]), [['Home: 5G', 'wpa'], ['cafe', 'open'], ['mix', 'wpa']]);
+});
+
+test('scanWifi: a failing or unsupported listing is reported, never thrown', () => {
+  assert.match(m.scanWifi('darwin').problem, /not supported/);
+  assert.match(m.scanWifi('win32', () => ({ status: 1, stdout: '' })).problem, /Location services/);
+  assert.deepEqual(m.scanWifi('linux', () => ({ status: 0, stdout: 'a:WPA2\n' })).networks, [{ ssid: 'a', kind: 'wpa' }]);
+});
+
+test('wizard Wi-Fi: pick from the list or type a name; the password is hidden and never shown; unsupported networks are refused', async () => {
+  const stick = fakeStick();
+  const scanWifi = () => ({ networks: [{ ssid: 'work', kind: 'enterprise' }, { ssid: 'home', kind: 'wpa' }, { ssid: 'cafe', kind: 'open' }] });
+  const go = async (answers, hidden, scan = scanWifi) => {
+    // account, 4 defaults, no SSH key, Enter takes the stick, the Wi-Fi answers, confirm
+    const s = scripted(['dave', '', '', '', '', '', '', ...answers, ''], ['longenough1', 'longenough1', ...hidden]);
+    const r = await m.wizard(s.io, {}, { ...DEF, sticks: [stick], scanWifi: scan }, tmp());
+    return { r, said: s.said.join('\n') };
+  };
+  let x = await go(['2', '1', '2', '2'], ['', 'wifisecret1', 'wifisecret1']);
+  assert.deepEqual(x.r.wifi, { ssid: 'home', password: 'wifisecret1' });
+  assert.match(x.said, /cannot be preseeded for that kind/); assert.match(x.said, /needs a password/); assert.match(x.said, /Wi-Fi {9}: home \(password set\)/);
+  assert.ok(!x.said.includes('wifisecret1'));
+  x = await go(['2', '3'], []);
+  assert.deepEqual(x.r.wifi, { ssid: 'cafe', password: '' });
+  x = await go(['3', 'hidden net'], ['wifisecret1', 'different12', 'wifisecret1', 'wifisecret1']);
+  assert.deepEqual(x.r.wifi, { ssid: 'hidden net', password: 'wifisecret1' });
+  x = await go(['2', '1'], [], () => ({ networks: [], problem: 'no networks found' }));
+  assert.equal(x.r.wifi, undefined); assert.match(x.said, /Choose 3/);
 });

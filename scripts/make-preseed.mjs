@@ -10,6 +10,9 @@
 //                                 --iso FILE.iso --usb E:\ (Windows, UEFI: ERASE the USB drive E:, build the installer on it from the ISO, then add the answers; the ISO is checked
 //                                 against debian.org's SHA512SUMS first; --iso-sha512 HEX supplies the hash yourself; --confirm-erase E skips the typed confirmation)
 //
+//   Wi-Fi (guided only, and only when the answers go on a USB stick): skip, pick a network this computer can see, or type its name; then its password.
+//   There is deliberately no flag for it. The Wi-Fi password is stored in PLAIN TEXT in the preseed file (the installer needs it as typed).
+//
 //   The admin PASSWORD is mandatory: typed twice at a hidden prompt (at least 8 characters), stored only as a SHA-512 crypt hash.
 //   SSH public keys are optional; with none, you log in by password. Private keys are refused.
 //   Unless --no-serve (or you answer no), it then serves the file to the first private-network installer that fetches it (and keeps serving only that machine for a short grace period) and stops itself.
@@ -81,6 +84,65 @@ export const CHECK = {
   password: (v) => (v.length >= 8 ? null : 'use at least 8 characters'),
 };
 
+// --- Wi-Fi. A network is { ssid, password }; an empty password means an open network. The values go on preseed lines as they are, so anything the
+// line format would change (control characters, outer spaces, a trailing backslash) is refused rather than silently altered.
+const lineSafe = (v) => (/[\u0000-\u001f\u007f]/.test(v) ? 'control characters are not allowed'
+  : v !== v.trim() ? 'a space at the start or end cannot be preseeded: choose Skip and type it at the installer instead'
+  : v.endsWith('\\') ? 'a backslash at the end cannot be preseeded: choose Skip and type it at the installer instead' : null);
+CHECK.ssid = (v) => (!v ? 'a network name is needed' : Buffer.byteLength(v, 'utf8') > 32 ? 'a network name is at most 32 bytes' : lineSafe(v));
+CHECK.wifiPassword = (v) => (v === '' ? null : lineSafe(v) ?? (/^[\x20-\x7e]{8,63}$/.test(v) ? null : 'a WPA password is 8 to 63 plain (ASCII) characters'));
+
+function wifiLines(wifi) {
+  if (!wifi) return '# Wi-Fi: not preseeded; if there is no cable, the installer asks.';
+  const { ssid, password = '' } = wifi;
+  const bad = CHECK.ssid(ssid) ?? CHECK.wifiPassword(password); if (bad) refuse(`Wi-Fi: ${bad}`);
+  return [
+    '# Wi-Fi. The installer still shows its list of networks: "Enter ESSID manually" is preselected, so press Enter there.',
+    'd-i netcfg/wireless_show_essids select manual',
+    `d-i netcfg/wireless_essid string ${ssid}`,
+    `d-i netcfg/wireless_essid_again string ${ssid}`,
+    ...(password ? ['d-i netcfg/wireless_security_type select wpa', `d-i netcfg/wireless_wpa string ${password}`]
+      : ['d-i netcfg/wireless_security_type select wep/open', 'd-i netcfg/wireless_wep string']),
+  ].join('\n');
+}
+
+// What kind of network, from what the operating system calls its security. Anything unrecognised is treated as password-protected.
+const wifiKind = (auth) => (/enterprise|802\.1x/i.test(auth) ? 'enterprise' : /wep/i.test(auth) ? 'wep' : /^(open|--)?$/i.test(auth) ? 'open'
+  : /wpa3/i.test(auth) && !/wpa2/i.test(auth) ? 'wpa3' : 'wpa');
+const uniqueNetworks = (list) => [...new Map(list.filter((n) => n.ssid).map((n) => [n.ssid, n])).values()];
+
+// `netsh wlan show networks`: blocks headed "SSID n : name", then Network type, Authentication, Encryption. The labels are translated on
+// non-English Windows, so the fields are taken by position.
+export function parseNetsh(text) {
+  const found = []; let cur = null;
+  for (const line of text.split(/\r?\n/)) {
+    const head = /^SSID \d+ :\s?(.*)$/.exec(line);
+    if (head) { cur = { ssid: head[1].trim(), fields: [] }; found.push(cur); continue; }
+    const field = /^\s+[^:]+:\s*(.*)$/.exec(line);
+    if (cur && field && cur.fields.length < 3) cur.fields.push(field[1].trim());
+  }
+  return uniqueNetworks(found.map(({ ssid, fields: [, auth = '', cipher = ''] }) => ({ ssid, kind: wifiKind(/wep/i.test(cipher) ? 'WEP' : auth) })));
+}
+
+// `nmcli -t -f SSID,SECURITY device wifi list`: name:security, with ":" and "\" inside the name escaped by a backslash.
+export function parseNmcli(text) {
+  return uniqueNetworks(text.split(/\r?\n/).map((line) => {
+    const m = /^((?:\\.|[^\\:])*):(.*)$/.exec(line);
+    return m ? { ssid: m[1].replace(/\\(.)/g, '$1'), kind: wifiKind(m[2].trim()) } : { ssid: '' };
+  }));
+}
+
+// The networks THIS computer can see: Windows (netsh) or Linux with NetworkManager (nmcli). Returns { networks, problem? }; never throws.
+export function scanWifi(platform = process.platform, spawn = spawnSync) {
+  const [cmd, args, parse] = platform === 'win32' ? ['cmd.exe', ['/d', '/c', 'chcp 65001>nul & netsh wlan show networks'], parseNetsh]
+    : platform === 'linux' ? ['nmcli', ['-t', '-f', 'SSID,SECURITY', 'device', 'wifi', 'list'], parseNmcli] : [];
+  if (!cmd) return { networks: [], problem: 'listing networks is not supported on this system' };
+  const r = spawn(cmd, args, { encoding: 'utf8', timeout: 20000 });
+  const networks = r.error || r.status !== 0 ? [] : parse(r.stdout);
+  if (networks.length) return { networks };
+  return { networks, problem: `no networks found (is Wi-Fi on?${platform === 'win32' ? ' Windows may also need Location services turned on to list them' : ''})` };
+}
+
 // Public keys only; one per line; characters limited so a key can never break out of the quoted late_command.
 export function parseKeys(text, source) {
   const keys = [];
@@ -95,7 +157,7 @@ export function parseKeys(text, source) {
 }
 
 export function render(o, template = readFileSync(TEMPLATE, 'utf8')) {
-  const { host = randomHostname(), user, tz = 'Europe/London', locale = 'en_GB.UTF-8', keymap = 'gb', hash, keys = [] } = o;
+  const { host = randomHostname(), user, tz = 'Europe/London', locale = 'en_GB.UTF-8', keymap = 'gb', hash, keys = [], wifi } = o;
   if (!user) refuse('--user is required (the admin account; it gets sudo)');
   for (const [k, v] of [['host', host], ['user', user], ['tz', tz], ['locale', locale], ['keymap', keymap]]) { const e = CHECK[k](v); if (e) refuse(`${k}: ${e}`); }
   const lm = RE.locale.exec(locale);
@@ -112,7 +174,7 @@ export function render(o, template = readFileSync(TEMPLATE, 'utf8')) {
   const note = 'Hive host. Next: git clone https://github.com/dm-j/hive-infra.git && bash hive-infra/scripts/install-hive.sh  (see docs/blank-to-agent.md Part 2)';
   late.push(`echo '${note}' > /target/home/${user}/START-HERE.txt`, `in-target chown ${user}:${user} /home/${user}/START-HERE.txt`);
 
-  const values = { LOCALE: locale, LANG: lm[1], COUNTRY: lm[2], KEYMAP: keymap, TIMEZONE: tz, HOSTNAME: host, USERNAME: user, PASSHASH: hash, LATE: late.join('; ') };
+  const values = { LOCALE: locale, LANG: lm[1], COUNTRY: lm[2], KEYMAP: keymap, TIMEZONE: tz, HOSTNAME: host, USERNAME: user, PASSHASH: hash, LATE: late.join('; '), WIFI: wifiLines(wifi) };
   // function replacers: the values are inserted literally ("$&" and friends mean nothing here)
   const out = template.replace(/@([A-Z]+)@/g, (m, k) => (k in values ? values[k] : refuse(`template placeholder ${m} has no value`)));
   return { text: out.replace(/\r\n/g, '\n'), late: values.LATE };
@@ -302,6 +364,8 @@ export async function planStick({ iso, drive, sys = windowsSys, say = () => {}, 
   if (!vol) refuse(`${letter}: is not a USB drive that Windows lists (USB drives with a drive letter: ${list}). A brand-new stick with no drive letter needs formatting once in Windows first. Nothing was changed.`);
   if (vol.system) refuse(`${letter}: is on a disk Windows uses to run (a system or boot disk). Refusing.`);
   if (vol.size > MAX_STICK_BYTES) refuse(`${letter}: is ${Math.round(vol.size / 1e9)} GB, too big to be an installer stick (limit 256 GB): refusing in case it is a backup disk.`);
+  // last, so a wrong drive is reported even without rights; before any question, because Windows only refuses at the erase itself
+  if (!sys.isAdmin()) refuse('erasing a drive needs Administrator rights: open PowerShell with "Run as administrator" and run the same command again. Nothing was changed.');
   return { iso, letter, vol };
 }
 
@@ -338,6 +402,9 @@ export const windowsSys = {
   usbVolumes() {
     const out = ps("$r=@(Get-Disk | Where-Object BusType -eq 'USB' | ForEach-Object { $d=$_; Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { [pscustomobject]@{letter=[string]$_.DriveLetter;disk=[int]$d.Number;name=[string]$d.FriendlyName;size=[int64]$d.Size;system=[bool]($d.IsSystem -or $d.IsBoot)} } }); ConvertTo-Json -InputObject $r -Compress");
     return JSON.parse(out.trim() || '[]');
+  },
+  isAdmin() {
+    return ps("([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)").trim() === 'True';
   },
   wipeAndFormat(disk) {
     if (!Number.isInteger(disk) || disk < 0) refuse('internal error: bad disk number');
@@ -408,6 +475,42 @@ function readLine(prompt, hidden = false) {
     };
     process.stdin.on('data', onData);
   });
+}
+
+// Wi-Fi: skip, pick from what this computer sees, or type the name; then the password. Returns { ssid, password } or undefined (skipped).
+async function askWifi(io, scan) {
+  const { say } = io;
+  say('\n  Wi-Fi for the server (optional). A plugged-in network cable wins over Wi-Fi, so unplug it during the install if you want Wi-Fi set up.');
+  say('  The Wi-Fi password is stored in PLAIN TEXT on the stick and in the output folder on this computer.');
+  say('    1) skip\n    2) pick a network this computer can see\n    3) type a network name');
+  for (;;) {
+    const choice = (await io.line('Wi-Fi [1]: ')).trim() || '1';
+    if (choice === '1') return undefined;
+    let ssid, kind;
+    if (choice === '2') {
+      const { networks, problem } = scan();
+      if (!networks.length) { say(`  ${problem ?? 'no networks found'}. Choose 3 to type the name.`); continue; }
+      const note = { open: '   (open, no password)', enterprise: '   (company login: not supported)', wep: '   (WEP: not supported)', wpa3: '   (WPA3 only: the installer may fail to join it)' };
+      networks.forEach((n, i) => say(`    ${i + 1}) ${n.ssid.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')}${note[n.kind] ?? ''}`));
+      const a = (await io.line('Network number (Enter to go back): ')).trim();
+      if (!a) continue;
+      const n = /^\d+$/.test(a) ? networks[Number(a) - 1] : undefined;
+      if (!n) { say(`  no entry ${a} in the list`); continue; }
+      if (n.kind === 'enterprise' || n.kind === 'wep') { say('  The installer cannot be preseeded for that kind of network. Pick another.'); continue; }
+      ({ ssid, kind } = n);
+    } else if (choice === '3') {
+      ssid = await io.line('Network name (exactly, capitals matter; Enter to go back): ');
+      if (!ssid) continue;
+    } else { say('  Answer 1, 2 or 3.'); continue; }
+    const badName = CHECK.ssid(ssid); if (badName) { say(`  ${badName}`); continue; }
+    if (kind === 'open') return { ssid, password: '' };
+    for (;;) {
+      const p1 = await io.hidden(`Wi-Fi password${kind ? '' : ' (Enter if the network has none)'}: `);
+      const err = p1 === '' && kind ? 'This network needs a password.' : CHECK.wifiPassword(p1); if (err) { say(`  ${err}`); continue; }
+      if (p1 !== await io.hidden('Again: ')) { say('  They differ. Try again.'); continue; }
+      return { ssid, password: p1 };
+    }
+  }
 }
 
 // --- the guided workflow. `io` = { say(text), line(prompt), hidden(prompt) }, so tests can script it. `preset` holds anything already given
@@ -488,13 +591,17 @@ export async function wizard(io, preset = {}, defaults = detectDefaults(), sshDi
         usb = path; break;
       }
     }
+    // Only the stick can carry Wi-Fi answers: over the network the installer must already be connected to fetch them.
+    let wifi;
+    if (usb) wifi = await askWifi(io, defaults.scanWifi ?? scanWifi);
+    else say('\n  Wi-Fi is not set up here: that needs the answers on the USB stick. Without a cable, the installer asks on its screen.');
     const serve = usb ? false : preset.serve === false ? false
       : ['', 'y', 'yes'].includes((await io.line('\nServe the file to the installer from this computer now? [Y/n]: ')).trim().toLowerCase());
 
-    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  answers go to : ${usb ? (preset.erase ? `the USB drive ${usb}, which is ERASED and rebuilt from the Debian ISO first` : `the USB stick ${usb} (its boot menu is changed; originals are kept as *.hive-orig)`) : serve ? 'the installer, served from this computer (to the first installer that asks, then stops)' : 'a file only (you hand it over yourself)'}`);
-    say('  Not preseeded, by design: which disk is erased, and the final "write the changes" confirmation. You answer those.');
+    say(`\nSummary\n  admin account : ${user}\n  hostname      : ${host}\n  time zone     : ${tz}\n  locale        : ${locale}\n  keyboard      : ${keymap}\n  SSH keys      : ${keys.length ? `${keys.length} (login without password possible)` : 'none (password login)'}\n  password      : set\n  Wi-Fi         : ${wifi ? `${wifi.ssid} (${wifi.password ? 'password set' : 'open network'})` : 'not set up'}\n  answers go to : ${usb ? (preset.erase ? `the USB drive ${usb}, which is ERASED and rebuilt from the Debian ISO first` : `the USB stick ${usb} (its boot menu is changed; originals are kept as *.hive-orig)`) : serve ? 'the installer, served from this computer (to the first installer that asks, then stops)' : 'a file only (you hand it over yourself)'}`);
+    say('  Not preseeded, by design: the final "write the changes to disk" confirmation. If the machine has more than one disk, you also choose which disk is erased.');
     const c = (await io.line('\nWrite it? [Y]es / [n]o, start over: ')).trim().toLowerCase();
-    if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve, usb };
+    if (['', 'y', 'yes'].includes(c)) return { user, host, tz, locale, keymap, keys, password, serve, usb, ...(wifi && { wifi }) };
     say('\nStarting over.');
   }
 }
@@ -534,7 +641,7 @@ async function main(argv) {
     const io = { say: (t) => console.error(t), line: (p) => readLine(p, false), hidden: (p) => readLine(p, true) };
     const preset = { user: o.user, host: hostGiven ? o.host : undefined, tz: o.tz, locale: o.locale, keymap: o.keymap, keys: o.keys.length ? o.keys : undefined, serve: o.serve ? undefined : false, usb: o.usb, erase: Boolean(stickPlan) };
     const w = await wizard(io, preset, { ...detectDefaults({ login: userInfo().username }), host: o.host, sticks: findInstallerSticks() });
-    Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve, usb: w.usb });
+    Object.assign(o, { user: w.user, host: w.host, tz: w.tz, locale: w.locale, keymap: w.keymap, keys: w.keys, serve: w.serve, usb: w.usb, wifi: w.wifi });
     o.hash = sha512crypt(w.password);
   } else {
     if (!o.user) refuse('--user is required when not asking questions (the admin account; it gets sudo)');
@@ -544,7 +651,7 @@ async function main(argv) {
   mkdirSync(o.out, { recursive: true });
   const file = join(o.out, 'hive.preseed.cfg');
   writeFileSync(file, text, { mode: 0o600 });
-  console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash: do not publish it)`);
+  console.log(`wrote ${resolve(file)}  (admin: ${o.user}, host: ${o.host}, ${o.keys.length} SSH key(s), password: set; the file holds a password hash${o.wifi?.password ? ' and the Wi-Fi password in plain text' : ''}: do not publish it)`);
   if (stickPlan) {
     const L = stickPlan.letter;
     const confirm = async (vol) => {
@@ -562,9 +669,12 @@ This ERASES EVERYTHING on ${L}: (${vol.name}, ${Math.round(vol.size / 1e9)} GB).
 The USB stick ${o.usb} is ready: ${PRESEED_NAME} is on it, and ${r.uefiEntries} UEFI and ${r.biosEntries} BIOS menu entr${r.uefiEntries + r.biosEntries === 1 ? 'y' : 'ies'} (Install, Graphical install) now point at it. Originals are kept as *.hive-orig.
 Plug it into the server and boot from it. Choose "Graphical install" or "Install": there is nothing to type, and this computer is not needed again.
 Do NOT use the other menu entries (Advanced options, Automated install): they are not set up for this.
-Everything is answered except which disk to erase and the final "write the changes" confirmation: you do those.
+Everything is answered except the final "write the changes to disk" confirmation (and which disk, if the machine has more than one). Read the disk it names before saying Yes; to back out, switch the machine off.
 After the reboot, ssh in as ${o.user} and follow docs/blank-to-agent.md Part 2 (the file ~/START-HERE.txt says what to type).
-The stick now holds your password hash in ${PRESEED_NAME}: when the install is done, delete that file (or reformat the stick), and do not leave the stick lying around.`);
+The stick now holds your password hash${o.wifi?.password ? ' and your Wi-Fi password (plain text)' : ''} in ${PRESEED_NAME}: when the install is done, delete that file (or reformat the stick), and do not leave the stick lying around.`);
+    if (o.wifi) console.log(`
+Wi-Fi: unplug any network cable from the server before booting. At the installer's list of wireless networks, "Enter ESSID manually" is already selected: press Enter.${o.wifi.password ? `
+When the install is done, also delete ${resolve(file)}: it holds the Wi-Fi password.` : ''}`);
     return 0;
   }
   const grace = Number.isFinite(o.grace) && o.grace >= 0 ? o.grace : GRACE_SECONDS;
@@ -573,7 +683,7 @@ The stick now holds your password hash in ${PRESEED_NAME}: when the install is d
   console.log(`
 Boot the Debian 13 netinst USB on the server. At its boot menu press Esc (UEFI menu: 'e') and add this to the boot line:
     auto=true url=http://${ip}:${o.port || 8000}/hive.preseed.cfg hostname=${o.host} domain=
-Do NOT add priority=critical. Everything is answered except which disk to erase and the final "write the changes" confirmation: you do those.
+Do NOT add priority=critical. Everything is answered except the final "write the changes to disk" confirmation (and which disk, if the machine has more than one). Read the disk it names before saying Yes; to back out, switch the machine off.
 After the reboot, ssh in as ${o.user} and follow docs/blank-to-agent.md Part 2 (the file ~/START-HERE.txt says what to type).`);
   if (addrs.length === 0) console.log('(No network address found: connect this computer to the home network, then run it again.)');
   else if (addrs[0].score >= 8) console.log(`(Warning: none of this computer's addresses looks like a home network address, so ${ip} may not be reachable from the server. Check you are on the same network.)`);

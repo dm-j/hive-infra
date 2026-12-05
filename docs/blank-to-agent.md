@@ -13,7 +13,7 @@ This guide is meant to be followed alone. Nothing here needs anyone else's help 
 |---|---|
 | A Windows PC | Windows 10 or 11 (it already has the `ssh` command) |
 | A USB drive | 4 GB or more. **It will be erased.** |
-| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is the most reliable. Wi-Fi works if the standard installer finds your card: it asks for the network name and passphrase on the server's screen (they are never put in the preseed), and this PC must be on the same Wi-Fi network with no client isolation (guest networks usually isolate). |
+| A spare computer to be the server | An ordinary Intel or AMD PC, 64-bit. At least 4 GB of memory (8 GB is better) and 40 GB of disk. **Its disk will be erased.** A wired network connection is the most reliable. Wi-Fi works if the standard installer finds your card: it asks for the network name and passphrase on the server's screen, or the preseed on the USB stick can carry them (see "Wi-Fi" below). To reach the server afterwards, this PC must be on the same network with no client isolation (guest networks usually isolate). |
 | Internet | Both machines on the same home network |
 | A model provider account | This guide uses **Ollama Cloud** (ollama.com). Create an **API key**, and set a **spending limit** if your plan offers one. Have the key ready; do not save it in a file. |
 | A pen and paper | Write down the server's username and password |
@@ -98,6 +98,12 @@ Anything you give as a flag (`--user`, `--hostname`, `--timezone`, `--locale`, `
 writable drive. With the stick plugged in (and only then; **balenaEtcher or Rufus's DD mode will not do**, they leave the stick read-only to Windows), choose it at the
 USB question or run `node scripts\make-preseed.mjs --usb E:\`. The generator checks it is a Debian 13 64-bit installer and then:
 
+**Wi-Fi.** When the answers go on a stick, the tool then offers Wi-Fi: **skip** (the default), **pick** a network this computer can see (Windows, or Linux with
+NetworkManager), or **type** a network name; then the password (hidden, typed twice). Home-style networks only (WPA/WPA2 password, or open): not company logins or WEP.
+Unplug the server's network cable for the install, otherwise the installer uses the cable and sets up no Wi-Fi. The installer still shows its list of wireless
+networks with "Enter ESSID manually" selected: press Enter. The Wi-Fi password is **plain text** in `hive.preseed.cfg`, both on the stick and in `preseed-out`:
+delete both after the install. There is no Wi-Fi flag, and the network (served) route cannot do this.
+
 **Or let the tool make the stick too (Windows, UEFI machines only; replaces step 2 above).** Download the netinst `.iso`, plug in the USB drive, open PowerShell **as Administrator**, and run
 `node scripts\make-preseed.mjs --iso C:\Users\you\Downloads\debian-13.7.0-amd64-netinst.iso --usb E:\`. Before asking anything it checks the ISO against debian.org's SHA512SUMS
 (fetched over HTTPS, signature not checked; `--iso-sha512 HEX` gives the hash yourself) and checks that `E:` is a USB drive of at most 256 GB that Windows does not boot from. After your
@@ -122,8 +128,10 @@ The address in the boot line is your PC's home-network address (a `192.168.x.x`,
 and Docker are listed afterwards as "probably not the server's network", because the server cannot reach them; if the line it printed is not the one the server's network uses, replace it.
 In the questions, arrow keys do nothing (use Backspace to correct); the password prompt shows nothing as you type.
 
-Everything in the table above is then answered **except which disk to erase and the final "write the changes" confirmation**, which stay with you on purpose
-(do not add `priority=critical`). After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
+Everything in the table above is then answered **except the final "write the changes to disk?" confirmation**, which stays with you on purpose
+(do not add `priority=critical`). The disk is picked automatically when the machine has exactly one besides the installer stick; with more (another USB drive
+counts), you choose it. **Read the disk named on the confirmation screen before saying Yes.** Saying No only shows the screen again: to back out, switch the
+machine off. A disk that already holds LVM or RAID volumes may also ask before removing them. With Wi-Fi preseeded, you also press Enter once at the network list. After the reboot you get a plain Debian 13 with SSH, sudo, git and ansible, and a `~/START-HERE.txt`; continue at Part 2.
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
 **Status: the generator, its guided flow and the stick preparation are tested (the stick patching also against the real 13.7 menu files); the preseed has not yet been run through a real Debian 13 installer, so whether the installer finds the file on an extracted stick is unconfirmed.**
 
