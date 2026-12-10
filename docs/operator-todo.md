@@ -283,6 +283,19 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
 * **Unattended install** (estimates): `--yes` flag (minutes); Debian preseed served from a URL, typed as `auto url=...` at the installer menu (about a day; leave the disk-erase confirmation to a human) **[BUILT 2026-12-02: `scripts/make-preseed.mjs`, `installer/preseed/`, blank-to-agent Part 1; generator tested, not yet run through a real installer]**; fetch OneCLI's personal API key and create/grant the Ollama secret through its local API (1 to 2 days, unverified: test on staging's OneCLI first, since the labels and routes were read from the pinned v1.45.0 image, not exercised). No hypervisor on the host (no KVM), so the spare machine is the test bed.
 * **Owner access from another computer** (a `chat` SSH key added by the admin) and a chat channel at install time are not built.
 * `scripts/fork-test` is the way to run the fork's suites; hand runs with the corepack pnpm shim give spurious failures.
+* **Idea: remote-assisted install for friends and family** (operator, 2026-12-09; not designed, not started). Instead of a guided install at the
+  machine, the person plugs in a USB drive and runs one script from it. The script installs Tailscale (for the length of the install), joins the
+  operator's tailnet and turns on SSH with the operator's public key already on the drive. The operator then runs `install-host.sh` and
+  `add-tenant.sh` over SSH. Related: the Debian installer's network console (an SSH server inside the installer, so the OS install itself can
+  also be finished from another computer; wired network only unless Wi-Fi is solved first; needs checking against the installer source and a test in
+  an emulated machine before anything is built). Things to settle first:
+  * **The join key is a secret on the drive.** Use a one-time, short-lived, pre-approved Tailscale key that is tagged and not reusable, never a key that works twice.
+    The SSH key on the drive is public and safe.
+  * **The friend's machine joins the operator's tailnet**, so a tag and an access rule must stop it reaching the operator's other devices
+    (it may only be reached, not reach out). The alternative is the friend's own tailnet with the machine shared to the operator.
+  * **"Temporarily"**: decide whether the operator keeps access afterwards (support) or the script removes the key and Tailscale once the install is done
+    (and what the tenant owner then uses to reach their agent). Either way the friend must be told plainly what the operator can see (`docs/privacy.md`).
+  * What the script needs on the machine already: Debian 13 with SSH off or on, network up, and a user with sudo. It must run without a desktop.
 
 ## First blank-machine install (the next thing, 2026-11-26)
 
