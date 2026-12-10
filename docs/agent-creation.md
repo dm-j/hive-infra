@@ -17,8 +17,8 @@ Goal: after `scripts/add-tenant.sh`, the tenant owner talks to the concierge, an
 2. **The request has only `about` (free text)**: no pronouns, capacity or how involved the agent should be, which a standard agent needs.
 3. **No template to build it on.** Declared templates are `hive/concierge` (system) or private ones in `hive_nanoclaw_templates_src`, which a
    new tenant does not have. A generic `hive/assistant` system template is needed, with slots for the owner's answers.
-4. **Who approves.** Design says approval is at the CLI by the operator, never from chat. On a single-person host that is the owner again;
-   for a friend's tenant it is the operator.
+4. **Who approves.** Decided (operator, 2026-12-10): **the tenant owner approves creating an agent** — it is their agent, and they decide who it is
+   and how it sounds. The operator's approval stays for anything that changes the host or adds a power (see "Two kinds of approval").
 
 ## Proposed shape (operator, 2026-12-10: the first option is a templated agent)
 
@@ -46,10 +46,12 @@ persona text: `pronouns`, `focus` (list from a fixed set, plus up to 500 charact
 (fixed choices), `manner` (fixed choices), `rules` (up to 1000 characters). The validator learns them, and a secret in any field is
 reported by field name only. The concierge reads the summary back and gets a clear yes before filing.
 
-**Slice 3: a deterministic applier.** `scripts/hive agent-from-request <tenant> <request-file>` validates, renders the persona from the
-template, shows the operator the rendered persona and the declaration change, asks for the yes at the CLI, then adds the agent to the
-tenant's JSON (folder, name, template `hive/assistant`, CLI wiring, `cli_scope: disabled`), writes the rendered persona into the group,
-and runs the normal dry run and apply. The model never runs this.
+**Slice 3: a deterministic applier, approved by the owner.** A tenant-side command validates the request, renders the persona from the
+template and shows the owner the **whole rendered persona**. The owner approves it there; then the command creates the agent through the
+tenant's own `ncl` (as the reconciler does: no root, no change to the host's declaration) with template `hive/assistant`, a CLI wiring and
+`cli_scope: disabled`. The model never runs it. The agent's manifest (the answers) is saved in the vault's `agents/` folder, which is already
+the design (2026-11-24: definitions are manifests in the synced vault, a reconciler makes groups from them), so a rebuilt host gets the agent
+back. No manifest, no agent.
 
 **Slice 4: check it on a real model.** Same method as the concierge persona test (2026-11-24, scripted owner on a cheap model): vague owner,
 out-of-scope ask, a pasted secret, an owner who wants it to message them at night. Read the transcripts. Direction, not proof.
@@ -61,19 +63,34 @@ else is the operator's decision). The concierge should offer only the channels t
 request for the rest, as it does now. What is new: after an agent is created, the concierge asks "how do you want to talk to it?" and
 turns the answer into that request. Not part of the first four slices.
 
+## Two kinds of approval
+
+* **The owner approves** what is the owner's own: creating a templated agent in their tenant, its name, pronouns, tone, rules, hours, who
+  else may talk to it. It is additive, stays inside the tenant's sandbox, and gets no power beyond the template's (no shims, no channels).
+* **The operator approves** anything that changes the host or adds a power: a shim or capability (`capability` request), a channel that is not
+  already in the release, a different model role or limits, a new tenant. These stay at the CLI as decided on 2026-11-24.
+
+**The approval must not be forgeable by the model.** If the owner just types "yes" in the chat with the concierge, the model could also type
+it, so that alone proves nothing. The apply step therefore needs a human act outside the model's control: the owner runs a separate
+command in their own terminal (for example `hive-chat approve` beside the chat command, over the same restricted login) which shows the
+persona and waits for them. The concierge tells them to run it; it cannot run it itself. A chat app later would need its own equivalent (a
+button or a code sent through another route).
+
 ## Open questions (need an answer before slice 3)
 
 * **Where does the rendered persona live in a NanoClaw group, and can a template take variables?** The concierge's lives in the template at `ai.nanoco.nanoclaw/context/instructions.md`.
   A per-agent persona that the owner wrote has to be written into the group after creation (and survive a template restamp: the reconciler
   restamps a stale template and "touches nothing the template does not own"). Needs a look at the fork's group layout. I could not read it on
   the spare (the tenant's files are not readable by the admin without sudo), so this is unconfirmed.
-* **Can the owner change the answers later** (new pronouns, more involvement)? Probably a `persona` request kind through the same approval path. Not in the first version.
+* **Can the owner change the answers later** (new pronouns, more involvement)? Probably a `persona` request kind, owner-approved the same way. Not in the first version.
 * **Which model role?** Default `role/medium-worker` like the concierge, or `role/conversational-agent`? Undecided.
-* **Does the owner see a preview?** Yes: they approve the persona text in chat (slice 2) and the operator sees it again at the CLI (slice 3).
+* **Does the owner see a preview?** Yes: the concierge reads the answers back (slice 2) and the apply command shows the full rendered persona (slice 3).
+* **What is the owner's approval command?** Name and entry (a second restricted command on the existing login, or a subcommand of `hive-chat`), and who may run it when a tenant has several people.
+* **Spend and abuse.** Each agent costs tokens. A per-tenant cap on the number of agents (say 5) keeps an owner or a confused model from creating many; the cap is the operator's setting.
 
 ## Rules this must keep
 
-* The concierge never changes anything: it proposes. The operator approves at the CLI, then deterministic code applies.
+* The concierge never changes anything: it proposes. A human approves outside the chat (the owner for their own agent, the operator for host changes), then deterministic code applies.
 * No secrets in a request or a persona; the validator reports field names only.
 * Additive only: a request can create an agent, never change or delete one.
 * The persona is the owner's content, so it is stored in the tenant, not in this repository (see `docs/privacy.md`).
