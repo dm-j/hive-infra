@@ -289,9 +289,12 @@ The router update (`hive-v0.6.0`) is deployed (2026-11-18). See `hive-vault-tool
   `install-host.sh` and `add-tenant.sh` over SSH. It must run without a desktop and on a plain Debian 13 with a user that has sudo.
   Reaching the machine is the open part. On the same network, or on a visit, the key is enough. From elsewhere there must be a way in without opening
   router ports (`docs/owner-guide.md`): Tailscale is the natural one and `install-host.sh` already installs it, but joining the operator's tailnet
-  needs approval from the operator's account. Two ways: the operator is on a call and approves the link the machine prints, or the drive carries a
-  one-time, short-lived, tagged, non-reusable join key (a secret on the drive, so this is the less good choice). Either way, a tag and an access rule
-  should let the operator reach the machine and not let the machine reach the operator's other devices, and the friend should be told what the
+  needs approval from the operator's account. Two ways. Preferred (decided 2026-12-09): the drive carries a one-time join key. That is acceptable
+  because it is single use, expires in days, is tagged with an access rule that lets the operator reach the machine and not the other way round, and
+  is made per drive (by hand in the Tailscale admin page, pasted into the drive-making tool, so no API credential lives on the operator's PC).
+  A lost drive is handled by deleting the key in the admin page. The first connection must be checked against a fingerprint or code the friend reads
+  out, and the operator's SSH agent is never forwarded to it. The other way: the operator is on a call and approves the link the machine prints.
+  The friend should be told what the
   operator can see (`docs/privacy.md`). Related: the Debian installer's network console would let the OS install itself be finished over SSH too
   (wired network only unless Wi-Fi is solved; check the installer source and test in an emulated machine before building).
 
