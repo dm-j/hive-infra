@@ -112,6 +112,45 @@ makes her repeat what she already said.
   accept that the operator must apply once per new agent. I recommend (b): it matches "the owner decides", needs no host change per agent,
   and the vault is the owner's own. Needs your decision, because it changes who is recorded by default.
 
+## Memory is part of creating the agent (operator, 2026-12-10)
+
+The agents owners create are **projected-context** agents (Pi provider; context rebuilt every turn from a briefing, a short literal tail and
+the new message). Their long-term memory is the vault, so an agent without transcripts and digests forgets everything beyond its tail.
+Creating an agent therefore always sets up: **transcript recording, a nightly digest, and the projected-session settings**. Required behaviour:
+a deterministic job at **03:00 local time** looks at the **previous day**; if the agent has a transcript for it, it writes the digest; if not, nothing
+runs and no model is woken. Each server digests only its own agents (`<host>-<tenant>-<agent>`), so servers never write each other's files.
+
+**What already exists (checked 2026-12-10 in `hive-vault-tools`: `src/digest.mjs`, `src/manager/daemon.mjs`, `docs/digest-pipeline.md`).**
+* A nightly digest in the manager daemon (no systemd timer, no agent): once per local day, after `MANAGER_DIGEST_AFTER_MIN` minutes past midnight
+  (+ 0 to 5 minutes of jitter), or at start-up if missed. Per writer it takes the oldest and the newest undigested **past** day (today is never
+  digested). A day with no transcript is never visited. A day of only noise (emoji acknowledgements) gets a stub and **no model call**.
+* Each digest covers the writer's whole day across all of that agent's conversations, is append-only (late arrivals go under a marked section),
+  and every line cites a transcript block, written by code, never invented. Only writers declared on this host are read; foreign writer folders
+  that arrived by sync are listed and never touched. Unit tests for this pass here (5 of 9 ran: the other 4 fail on this Windows machine only, on a
+  doubled `C:C:` path, and have to be run on Linux).
+* The path is `20-Daily/Digests/YYYY/MM/DD/<writer>.md` (a file named for the writer, not `<writer>/digest.md`). I suggest keeping it: it is built,
+  tested and cited that way.
+
+**What stands between this and a new agent having memory:**
+1. **The schedule is 00:07, not 03:00.** `hive_vault_manager_digest_after_min` is 7. Setting it to 180 gives 03:00 local (+ 0 to 5 minutes) with no code change.
+2. **It is off.** `digest: true` is not in a new tenant's declaration, and the manager is deployed **paused** (`manager_paused: true`); pausing stops
+   every manager job, digest included. Unpausing everything also starts the name, judge and entity jobs, which you wanted to start deliberately.
+   Better: a separate digest switch in the manager, so the append-only, citation-checked digest can run while the rest stays paused.
+3. **The writer list is declared by Ansible** (`transcript_groups`, which also feeds `MANAGER_DIGEST_WRITERS`), so a conversation-created agent is not recorded or
+   digested. Because a writer id starts with `<host>-<tenant>-`, "this server's own writers" can be derived instead of declared: the sidecar records every
+   group of the tenant, and the digest takes the writer folders that start with this host-and-tenant prefix. A sync from another server brings other
+   prefixes, which stay untouched, so the one-writer-per-server rule holds without a list. Needs a vault-tools change and a new pinned release.
+4. **Projected settings.** The create tool must set `provider: pi` and the `ncl projected` values for the new group (tail length and so on; the exact keys
+   are in the fork's `ncl projected`, not yet read), and a tenant needs its Seeker (it has one: `seeker: true`).
+5. **First day.** A new agent has no digest until 03:00 the next night. Same-day recall comes from the transcript itself through the briefing, which
+   searches transcripts too; nothing to build, but the concierge should not promise "it will remember tomorrow" more strongly than that.
+
+**Decisions I need from you:** (a) unpause only the digest (separate switch) or unpause the whole manager for tenants; (b) derive writers from
+the prefix (my recommendation) or keep declaring them; (c) 03:00 for all hosts (global default) or per tenant; (d) keep `<writer>.md` as the digest path.
+
+Build order this implies, before the create tool: vault-tools change (prefix-derived writers, digest-only switch) and release; infra pin and
+defaults (`digest: true`, 03:00); then a host-side check on a scratch tenant that a hand-made agent gets a transcript and, the next night, a digest.
+
 ## Slice 1 (built 2026-12-10, on this branch)
 
 `roles/hive_nanoclaw/files/system-templates/assistant/` (the skeleton, deployed beside `hive/concierge`) and `scripts/hive-assistant.mjs`
