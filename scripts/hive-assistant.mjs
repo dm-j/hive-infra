@@ -2,9 +2,10 @@
 // Builds the persona of a standard Hive assistant from its owner's answers (docs/agent-creation.md). Pure code: the same answers always give
 // the same persona. The skeleton is roles/hive_nanoclaw/files/system-templates/assistant (slots written {{name}}); the output is a finished
 // NanoClaw template directory that `ncl groups create --template` stamps.
-//   hive-assistant.mjs render <answers.json> <out-dir> [<skeleton-dir>]     writes the template; exit 1 and the problems on bad answers
+//   hive-assistant.mjs render <answers.json> <out-dir> [<skeleton-dir>] [--check]   writes the template (only if it would change; prints wrote|unchanged, with --check
+//                                                                           writes nothing and prints would-write|unchanged); exit 1 and the problems on bad answers
 //   hive-assistant.mjs show <answers.json>                                  prints the persona (what the owner is asked to approve)
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync, rmSync, renameSync, mkdtempSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SECRETISH } from './hive-requests.mjs';
@@ -130,22 +131,39 @@ function copyTree(src, dst, fn) {
   }
 }
 
-// Writes the finished template (plugin.json, README, persona) to outDir, replacing what was there.
-export function renderTemplate(answers, outDir, skeletonDir = SKELETON_DIR) {
+const tree = (dir, base = dir, out = {}) => {
+  for (const e of readdirSync(dir).sort()) {
+    const p = join(dir, e);
+    if (statSync(p).isDirectory()) tree(p, base, out); else out[p.slice(base.length)] = readFileSync(p, 'utf8');
+  }
+  return out;
+};
+const sameTree = (a, b) => JSON.stringify(tree(a)) === JSON.stringify(tree(b));
+
+// Renders the finished template (plugin.json, README, persona) for outDir and returns 'unchanged', 'wrote' or, with { check: true }, 'would-write'
+// (nothing is written). It writes only when the result differs, so running it on every apply is not a change.
+export function renderTemplate(answers, outDir, skeletonDir = SKELETON_DIR, { check = false } = {}) {
   const errors = validateAnswers(answers);
   if (errors.length) throw new Error(errors.join('; '));
   const values = slots(answers);
-  rmSync(outDir, { recursive: true, force: true });
-  copyTree(skeletonDir, outDir, (file, text) => (file === 'README.md' ? text : fill(text, values)));
-  return outDir;
+  mkdirSync(dirname(outDir), { recursive: true });
+  const fresh = mkdtempSync(join(dirname(outDir), '.render-'));
+  try {
+    copyTree(skeletonDir, fresh, (file, text) => (file === 'README.md' ? text : fill(text, values)));
+    if (existsSync(outDir) && sameTree(fresh, outDir)) return 'unchanged';
+    if (check) return 'would-write';
+    rmSync(outDir, { recursive: true, force: true });
+    renameSync(fresh, outDir);
+    return 'wrote';
+  } finally { rmSync(fresh, { recursive: true, force: true }); }
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hive-assistant.mjs')) {
-  const [cmd, file, out, skel] = process.argv.slice(2);
+  const argv = process.argv.slice(2), check = argv.includes('--check'), [cmd, file, out, skel] = argv.filter((x) => x !== '--check');
   try {
-    if (!file || !['render', 'show'].includes(cmd) || (cmd === 'render' && !out)) throw new Error('usage: hive-assistant.mjs render <answers.json> <out-dir> [<skeleton-dir>] | show <answers.json>');
+    if (!file || !['render', 'show'].includes(cmd) || (cmd === 'render' && !out)) throw new Error('usage: hive-assistant.mjs render <answers.json> <out-dir> [<skeleton-dir>] [--check] | show <answers.json>');
     const answers = JSON.parse(readFileSync(file, 'utf8'));
     if (cmd === 'show') process.stdout.write(renderPersona(answers));
-    else { if (existsSync(out) && !statSync(out).isDirectory()) throw new Error(`${out} is not a directory`); console.log(`wrote ${renderTemplate(answers, out, skel)}`); }
+    else { if (existsSync(out) && !statSync(out).isDirectory()) throw new Error(`${out} is not a directory`); console.log(`${renderTemplate(answers, out, skel, { check })} ${out}`); }
   } catch (e) { console.error(`hive-assistant: ${e.message}`); process.exit(1); }
 }

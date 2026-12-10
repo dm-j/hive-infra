@@ -38,6 +38,16 @@
     mode: "0755"
   when: hive_nanoclaw_tenants | length > 0
 
+- name: Assistant persona renderer and its request validator (root-owned; run by each tenant to build an owner-made agent's template)
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../scripts/{{ item }}"
+    dest: "{{ hive_nanoclaw_assistant_bin | dirname }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [hive-assistant.mjs, hive-requests.mjs]
+  when: hive_nanoclaw_tenants | length > 0
+
 - name: NanoClaw for each deployment that opted in
   ansible.builtin.include_tasks: tenant.yml
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"

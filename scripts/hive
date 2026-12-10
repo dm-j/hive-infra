@@ -37,6 +37,12 @@
 #                          test a 6-digit code from your authenticator against the stored secret (stores nothing)
 #   scripts/hive console-audit <deployment> [n]
 #                          verify the console's audit chain and show its last n entries
+#   scripts/hive agent add <tenant> (--request FILE | --latest) [--owner N] [--pronouns P] [--manner M] [--focus a,b] [--rules T] ...
+#                          turn the concierge's agent request into an owner's agent: shows the persona, asks, writes the owner's answers (in the tenant's
+#                          home) and the declaration; builds nothing (then: scripts/hive dryrun, scripts/hive apply). Choices the request lacks have defaults.
+#   scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due]
+#                          run the nightly digest pass once, by hand, inside the tenant's manager container (needs the vault-tools build with `digest now`);
+#                          --due only lists what is due and writes nothing. Uses the manager's own settings, ledger and writers, so the 03:00 job will not repeat it.
 #   scripts/hive requests <deployment>
 #                          validate and show the concierge's waiting requests (read-only; secrets are never echoed)
 #   scripts/hive setup-status <deployment> [--publish]
@@ -541,6 +547,78 @@ PY
     unset p1 p2
     echo "Stored bcrypt hash for $dep in $PRIVATE (mode 0600)."
     echo "Apply it with: scripts/hive dryrun --tags syncthing && scripts/hive apply --tags syncthing"
+    ;;
+
+  agent)
+    [[ ${1:-} == add ]] || { echo "usage: scripts/hive agent add <tenant> (--request FILE | --latest) [--owner NAME] [--pronouns she|he|they|it|none] [--manner warm|brisk|formal|playful]" >&2
+      echo "                              [--capacity personal-helper|family-organiser|research-partner|writing-partner] [--involvement when-asked|suggests]" >&2
+      echo "                              [--focus reminders,notes,planning,writing,research,family] [--focus-other TEXT] [--rules TEXT] [--folder F] [--name N]" >&2; exit 64; }
+    shift
+    t=${1:?tenant name}; shift
+    TDIR=${HIVE_TENANTS_DIR:-/etc/hive/tenants.d}
+    NODE=$(command -v node || true); [[ -n $NODE ]] || NODE=/opt/hive/node/current/bin/node
+    [[ -x $NODE ]] || { echo "node is not installed (the host build installs it)." >&2; exit 1; }
+    [[ -r $TDIR/$t.json ]] || { echo "no tenant declaration $TDIR/$t.json (scripts/hive tenant list)" >&2; exit 1; }
+    reqfile=""; pass=()
+    while (( $# )); do
+      case $1 in
+        --request) reqfile=${2:?--request needs a file}; shift 2 ;;
+        --latest) reqfile=LATEST; shift ;;
+        --owner|--pronouns|--capacity|--involvement|--manner|--focus|--focus-other|--rules|--folder|--name|--timezone|--others|--quiet-from|--quiet-to) pass+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
+        *) echo "unknown option $1" >&2; exit 64 ;;
+      esac
+    done
+    [[ -n $reqfile ]] || { echo "give --request FILE (a copy of the concierge's request) or --latest (the newest agent request in the concierge's workspace)." >&2; exit 64; }
+    tmp=$(umask 077; mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/hive-agent.XXXXXX"); trap 'rm -rf "$tmp"; cleanup' EXIT
+    if [[ $reqfile == LATEST ]]; then
+      need_sudo
+      rdir=/home/$t/nanoclaw/groups/concierge/requests
+      newest=$(as_root bash -c 'grep -l "\"kind\": *\"agent\"" "$1"/*.json 2>/dev/null | sort | tail -n 1' _ "$rdir" || true)
+      [[ -n $newest ]] || { echo "no agent request in $rdir" >&2; exit 1; }
+      as_root cat "$newest" > "$tmp/request.json"; reqfile=$tmp/request.json
+      echo "Using the request $(basename "$newest")"
+    fi
+    # The request is checked by the same validator as scripts/hive requests (it insists on the file name form, so a copy gets one; secrets are refused, never echoed).
+    cp "$reqfile" "$tmp/00000000-request.json" && reqfile=$tmp/00000000-request.json
+    "$NODE" scripts/hive-requests.mjs "$reqfile" >/dev/null 2>&1 || { echo "the request is not valid:" >&2; "$NODE" scripts/hive-requests.mjs "$reqfile" >&2 || true; exit 1; }
+    "$NODE" scripts/hive-agent.mjs plan --tenant-file "$TDIR/$t.json" --request "$reqfile" "${pass[@]}" > "$tmp/plan.json" || exit 1
+    "$NODE" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));require("fs").writeFileSync(process.argv[2],JSON.stringify(p.answers,null,2)+"\n");require("fs").writeFileSync(process.argv[3],JSON.stringify(p.tenant,null,2)+"\n");console.log([p.folder,p.writer,p.answersFile].join(" "))' "$tmp/plan.json" "$tmp/answers.json" "$tmp/tenant.json" > "$tmp/meta"
+    read -r folder writer answers_file < "$tmp/meta"
+    echo; echo "=== The persona $folder will have (built by code from the answers; the agent cannot change it) ==="; echo
+    "$NODE" scripts/hive-assistant.mjs show "$tmp/answers.json"
+    echo; echo "=== The change to $TDIR/$t.json ==="
+    diff -u "$TDIR/$t.json" "$tmp/tenant.json" || true
+    echo; echo "This writes the owner's answers to $answers_file (readable only by $t) and the declaration above. It builds nothing."
+    echo "The agent has no tools, no chat app and no terminal chat yet; its transcripts are recorded as $writer and digested nightly at 03:00 local time."
+    if [[ ${HIVE_YES:-} != 1 ]]; then
+      read -r -p "Type 'create' to write them: " a
+      [[ $a == create ]] || { echo "Nothing was changed."; exit 0; }
+    fi
+    need_sudo
+    home=$(getent passwd "$t" | cut -d: -f6)
+    [[ -n $home ]] || { echo "the account $t does not exist yet: build the tenant first (scripts/hive apply)." >&2; exit 1; }
+    as_root install -d -o "$t" -g "$t" -m 0700 "$(dirname "$answers_file")"
+    as_root install -o "$t" -g "$t" -m 0600 "$tmp/answers.json" "$answers_file"
+    as_root install -m 0644 "$tmp/tenant.json" "$TDIR/$t.json"
+    echo "Wrote $answers_file and $TDIR/$t.json."
+    echo "Next:  scripts/hive dryrun   (what would change; nothing is changed),  then  scripts/hive apply   (renders the persona, creates the agent, switches it to projected context)."
+    ;;
+
+  digest-now)
+    t=${1:?usage: scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due]}; shift
+    id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
+    sub=now; today=()
+    while (( $# )); do
+      case $1 in
+        --due) sub=due; shift ;;
+        --today) today=(--today "${2:?--today needs a date}"); shift 2 ;;
+        *) echo "unknown option $1" >&2; exit 64 ;;
+      esac
+    done
+    need_sudo
+    uid=$(id -u "$t")
+    # The command runs in the manager's own container (its environment already holds the vault map, writers, prefix, zone, model and router), as the tenant.
+    as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c       'DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_ZONE=$MANAGER_DIGEST_ZONE DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest "$@"' _ "$sub" "${today[@]}"
     ;;
 
   requests)

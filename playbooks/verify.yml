@@ -761,7 +761,7 @@
         else
           echo "transcript.hb_age_s=none"; echo "transcript.hb_errors=none"
         fi
-        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|MANAGER_DIGEST_WRITERS|MANAGER_DIGEST_ZONE|MANAGER_DIGEST_VARIANT|MANAGER_DIGEST_AFTER_MIN|AGENT_WRITERS)='
+        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|MANAGER_DIGEST_WRITERS|MANAGER_DIGEST_ZONE|MANAGER_DIGEST_VARIANT|MANAGER_DIGEST_AFTER_MIN|MANAGER_DIGEST_PREFIX|MANAGER_DIGEST_WHEN_PAUSED|AGENT_WRITERS)='
         mcfg=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' manager 2>/dev/null | grep -E "$cfg_re" | LC_ALL=C sort | paste -sd, -)
         echo "manager.cfg=$mcfg"
         tcfg=$SVC_DIR/transcript/config.json
@@ -934,7 +934,7 @@
           - "'transcript.hb_errors=0' in o"
           - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
           - age | int < (hive_vault_transcript_health_stale_s | int)
-          - "('transcript.writers=' ~ writers) in o"
+          - ((('transcript.writers=' ~ writers) in o) if not (item.item.transcript_all_groups | default(false)) else (writers.split(',') | difference((o | select('match', '^transcript.writers=') | first | default('transcript.writers=') | regex_replace('^transcript.writers=', '')).split(',')) | length == 0))
         fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
         success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ tdir }} writable, writers {{ writers }}."
         quiet: true
@@ -974,6 +974,8 @@
                'MANAGER_DIGEST_AFTER_MIN=' ~ hive_vault_manager_digest_after_min]
               + (['MANAGER_DIGEST_WRITERS=' ~ (dep.transcript_groups | map(attribute='writer') | join(',')),
                   'MANAGER_DIGEST_ZONE=' ~ digest_zone] if (dep.digest | default(false)) else [])
+              + (['MANAGER_DIGEST_PREFIX=' ~ inventory_hostname ~ '-' ~ dep.name] if (dep.digest | default(false)) and (dep.digest_by_prefix | default(false)) else [])
+              + (['MANAGER_DIGEST_WHEN_PAUSED=1'] if (dep.digest | default(false)) and (dep.digest_when_paused | default(false)) else [])
               + (['AGENT_WRITERS=' ~ (dep.agent_writers | join(','))] if dep.agent_writers is defined else [])) | sort | join(',') }}
       ansible.builtin.assert:
         that:

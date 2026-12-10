@@ -151,6 +151,16 @@ the prefix (my recommendation) or keep declaring them; (c) 03:00 for all hosts (
 Build order this implies, before the create tool: vault-tools change (prefix-derived writers, digest-only switch) and release; infra pin and
 defaults (`digest: true`, 03:00); then a host-side check on a scratch tenant that a hand-made agent gets a transcript and, the next night, a digest.
 
+## Status, 2026-12-10 night (see `docs/digest-trial.md` for the runbook)
+
+Built and tested, not applied anywhere: the persona template and renderer (slice 1); the operator-side path from a concierge request to a declared agent
+(`scripts/hive agent add`, `hive-agent.mjs`); projected-context switching in the reconciler; the role task that renders the persona from the owner's answers; memory plumbing
+(`transcript_all_groups`, `digest_by_prefix`, `digest_when_paused`, 03:00, `scripts/hive digest-now`) in infra, and its counterpart in `hive-vault-tools` (branch `digest-own-writers`).
+Not built: the concierge asking the structured questions (slice 2), the `create_agent` shim that lets the concierge do all of this itself (slice 3), the real-model check (slice 4), channels.
+
+**Found while building:** the terminal chat reaches only the agent wired to `cli/local` (the concierge), so an owner-made agent cannot be talked to from the terminal. It needs a channel, or the
+chat command needs to choose an agent. An owner-made agent with no way to talk to it is not yet useful; this comes before the `create_agent` shim.
+
 ## Slice 1 (built 2026-12-10, on this branch)
 
 `roles/hive_nanoclaw/files/system-templates/assistant/` (the skeleton, deployed beside `hive/concierge`) and `scripts/hive-assistant.mjs`

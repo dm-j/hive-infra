@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const mod = await import(join(here, '../roles/hive_nanoclaw/files/hive-agents-reconcile.mjs'));
+const mod = await import(pathToFileURL(join(here, '../roles/hive_nanoclaw/files/hive-agents-reconcile.mjs')).href);
 
 function fake(initial) {
   const dir = mkdtempSync(join(tmpdir(), 'hive-recon-'));
@@ -16,7 +16,7 @@ function fake(initial) {
   const calls = join(dir, 'calls.log');
   writeFileSync(state, JSON.stringify(initial));
   writeFileSync(calls, '');
-  const bin = join(dir, 'ncl');
+  const bin = join(dir, process.platform === 'win32' ? 'ncl.cjs' : 'ncl');
   writeFileSync(bin, `#!/usr/bin/env node
 const fs = require('fs');
 const a = process.argv.slice(2).filter((x) => x !== '--json');
@@ -49,6 +49,13 @@ else if (cmd === 'wirings create') {
 else if (cmd === 'shims grant') {
   const g = s.groups.find((x) => x.folder === get('group')); if (!g) { fail('group not found'); process.exit(0); }
   s.shims = s.shims || []; s.shims.push({ agent_group_id: g.id, shim_id: get('shim'), state: 'active', env_keys: [] }); save(); out({ granted: true });
+} else if (cmd === 'projected show') {
+  const g = s.groups.find((x) => x.folder === get('group')); if (!g) { fail('group not found'); process.exit(0); }
+  const p = (s.projected || {})[g.id]; out({ agent_group_id: g.id, enabled: !!p, settings: p || { n: 12, cueTurns: 5 }, configured: !!p });
+} else if (cmd === 'projected enable') {
+  const g = s.groups.find((x) => x.folder === get('group')); if (!g) { fail('group not found'); process.exit(0); }
+  fs.appendFileSync(${JSON.stringify(calls)}, a.join(' ') + '\\n');
+  s.projected = s.projected || {}; s.projected[g.id] = { n: get('n') !== undefined ? Number(get('n')) : 12, cueTurns: 5 }; save(); out({ enabled: true });
 } else fail('unknown ' + cmd);
 `);
   chmodSync(bin, 0o755);
@@ -59,6 +66,26 @@ else if (cmd === 'shims grant') {
 const concierge = { folder: 'concierge', name: 'Concierge', wirings: [{ channel_type: 'cli', platform_id: 'local', engage_mode: 'pattern', engage_pattern: '.', sender_scope: 'all', session_mode: 'shared' }] };
 const blank = () => ({ groups: [], messagingGroups: [], wirings: [] });
 const logs = () => { const l = []; return [l, (m) => l.push(m)]; };
+
+test('projected: declared and off is switched on after the group exists; settings that differ are only reported; invalid settings are refused', () => {
+  const f = fake(blank());
+  const decl = [{ ...concierge, config: { provider: 'pi' }, projected: { n: 20 } }];
+  const [l1, log1] = logs();
+  assert.equal(mod.run({ mode: 'check', decl, dir: '.' }, log1), 1);
+  assert.ok(l1.some((x) => x.startsWith('projected-off: concierge')));
+  const [l2, log2] = logs();
+  assert.equal(mod.run({ mode: 'apply', decl, dir: '.' }, log2), 0, l2.join('\n'));
+  assert.ok(f.calls().some((c) => c.startsWith('projected enable --group concierge') && c.includes('--n 20')));
+  const [, log3] = logs();
+  assert.equal(mod.run({ mode: 'check', decl, dir: '.' }, log3), 0);
+  const [l4, log4] = logs();
+  assert.equal(mod.run({ mode: 'check', decl: [{ ...decl[0], projected: { n: 30 } }], dir: '.' }, log4), 1);
+  assert.ok(l4.some((x) => x.includes('projected n is 20, declared 30')));
+  assert.ok(mod.validateDecl([{ folder: 'a', name: 'A', projected: { n: 1 } }]).some((e) => e.includes('projected.n')));
+  assert.ok(mod.validateDecl([{ folder: 'a', name: 'A', projected: { bogus: 1 } }]).some((e) => e.includes('unknown setting')));
+  assert.ok(mod.validateDecl([{ folder: 'a', name: 'A', projected: true, config: { provider: 'claude' } }]).some((e) => e.includes('provider pi')));
+  assert.deepEqual(mod.validateDecl([{ folder: 'a', name: 'A', projected: true, config: { provider: 'pi' } }]), []);
+});
 
 test('check on a blank host reports what is missing and changes nothing', () => {
   const f = fake(blank());

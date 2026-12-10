@@ -66,10 +66,21 @@ test('the rendered template is a stampable plugin: manifest name, display name, 
   assert.ok(!existsSync(join(out, 'skills')) && !existsSync(join(out, 'mcp.json')) && !existsSync(join(out, 'ai.nanoco.nanoclaw/tasks')), 'no abilities');
   assert.deepEqual(readdirSync(out).sort(), ['README.md', 'ai.nanoco.nanoclaw', 'plugin.json']);
 });
+test('rendering again changes nothing; a changed answer rewrites; --check writes nothing', () => {
+  const out = join(mkdtempSync(join(tmpdir(), 'asst-')), 'owner', 'j');
+  assert.equal(m.renderTemplate(good, out), 'wrote');
+  assert.equal(m.renderTemplate(good, out), 'unchanged');
+  assert.equal(m.renderTemplate({ ...good, manner: 'brisk' }, out, undefined, { check: true }), 'would-write');
+  assert.ok(readFileSync(join(out, 'ai.nanoco.nanoclaw/context/instructions.md'), 'utf8').includes('Warm, kind'), 'check wrote nothing');
+  assert.equal(m.renderTemplate({ ...good, manner: 'brisk' }, out), 'wrote');
+  assert.ok(readFileSync(join(out, 'ai.nanoco.nanoclaw/context/instructions.md'), 'utf8').includes('Brisk'));
+  assert.deepEqual(readdirSync(join(out, '..')), ['j'], 'no temporary directories left behind');
+});
 test('bad answers write nothing', () => {
   const out = join(mkdtempSync(join(tmpdir(), 'asst-')), 't');
   assert.throws(() => m.renderTemplate({ ...good, pronouns: 'x' }, out), /pronouns/);
   assert.ok(!existsSync(out));
+  assert.deepEqual(existsSync(join(out, '..')) ? readdirSync(join(out, '..')) : [], []);
 });
 test('folder defaults to a slug of the name', () => {
   assert.equal(m.slugOf('Juniper Rose'), 'juniper-rose');

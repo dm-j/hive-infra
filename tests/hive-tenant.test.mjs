@@ -67,6 +67,9 @@ test('the tenant carries the Syncthing root, the vault and the services on top o
   // services that need the stack, the manager that needs vault_manager, and a PAUSED manager
   assert.equal(d.vault_manager, true);
   assert.equal(d.manager_paused, true);
+  // memory: every agent recorded, previous day digested at 03:00 even while the rest of the manager is paused
+  assert.equal(d.transcript_all_groups, true);
+  assert.equal(d.digest, true); assert.equal(d.digest_by_prefix, true); assert.equal(d.digest_when_paused, true);
   assert.equal(d.nanoclaw, true);
   assert.equal(t.stack.account, 'maple');
   assert.equal(d.home_timezone, 'Europe/London');
