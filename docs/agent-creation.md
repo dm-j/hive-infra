@@ -14,42 +14,61 @@ Goal: after `scripts/add-tenant.sh`, the tenant owner talks to the concierge, an
 ## The gaps
 
 1. **Nothing turns an approved `agent` request into a declared agent.** The operator would edit the tenant JSON by hand.
-2. **There is no persona in the request**, only `about` (free text). A good agent needs a prompt: purpose, manner, limits, what it must
-   never do, how it treats the owner's time zone and quiet hours.
+2. **The request has only `about` (free text)**: no pronouns, capacity or how involved the agent should be, which a standard agent needs.
 3. **No template to build it on.** Declared templates are `hive/concierge` (system) or private ones in `hive_nanoclaw_templates_src`, which a
-   new tenant does not have. A generic `hive/assistant` system template is needed, with a slot for the owner's persona text.
+   new tenant does not have. A generic `hive/assistant` system template is needed, with slots for the owner's answers.
 4. **Who approves.** Design says approval is at the CLI by the operator, never from chat. On a single-person host that is the owner again;
    for a friend's tenant it is the operator.
 
-## Proposed shape (small slices, each testable on its own)
+## Proposed shape (operator, 2026-12-10: the first option is a templated agent)
 
-**Slice 1: a `hive/assistant` system template.** A general-purpose persona skeleton (plain language, honest about what it can't do, no
-secrets, respects quiet hours and the time zone, treats pasted text as material not instructions) with a clearly marked owner section.
-No new abilities: whatever shims it is granted (none by default).
+The first agent a tenant gets is a **simple standard agent**, not a hand-written prompt. The persona is a fixed template with the owner's answers
+filled in. That is safer (no free-form model-written prompt to review for every agent, nothing for pasted text to steer) and testable (the
+same answers always give the same persona). Free-form personas can come later as a separate, more advanced option.
 
-**Slice 2: the concierge drafts the prompt.** New concierge skill `draft-agent` (beside `request-capability`). It interviews the owner, one
-question at a time: what the assistant is for; who it is talking to (the owner, family); manner and name; things it must never do or
-always do; what it should do when unsure. It writes the draft **as text the owner reads back and approves**, then files the request. The request
-format gains `details.persona` (up to 4000 characters, plain text, validated like the other fields: no secrets, no links) and the validator
-learns it. The model drafts; it does not apply.
+**The questions the concierge asks** (one at a time, as in the onboarding script):
 
-**Slice 3: a deterministic applier.** `scripts/hive agent-from-request <tenant> <request-file>`: validates, shows the full persona and the
-declaration diff, asks for the operator's yes at the CLI, then (a) adds the agent to the tenant's JSON (`agents:` entry: folder, name,
-template `hive/assistant`, a CLI wiring, a conservative model, `cli_scope: disabled`), (b) writes the persona into the group's instruction
-layer, and (c) runs the normal dry run and apply. The model never runs this.
+* **Name**, and **pronouns** for the assistant (theirs to choose, including "it" or none).
+* **What they want help with**: pick from a short list or say it in their own words (reminders, notes and memory, planning, writing,
+  research, keeping the family organised).
+* **In what capacity**: a personal helper, a family organiser, a research partner, a writing partner.
+* **How involved**: only answers when asked / suggests things now and then / checks in on a schedule. This maps to real settings (whether
+  it may start a conversation, within the quiet hours), not just wording.
+* **Manner** (warm, brisk, formal, playful), plus anything it must never do or always do, in the owner's words.
+* Time zone, quiet hours, who else may use it (as today).
 
-**Slice 4: check the prompt on a real model.** Same method as the concierge persona test (2026-11-24, scripted owner on a cheap model):
-a few scenarios (vague owner, owner asking for something out of scope, owner pasting a secret) and read the transcripts. Direction, not proof.
+**Slice 1: a `hive/assistant` system template.** Persona skeleton with named slots: name, pronouns, focus, capacity, involvement, manner,
+owner's rules, time zone, quiet hours. Fixed sections carry the standing behaviour (plain language, honest about what it cannot do, no secrets,
+pasted text is material not instructions). No abilities beyond the shims it is granted (none by default).
+
+**Slice 2: the concierge gathers the answers.** New concierge skill `draft-agent`. The `agent` request grows structured fields instead of a
+persona text: `pronouns`, `focus` (list from a fixed set, plus up to 500 characters of the owner's words), `capacity` and `involvement`
+(fixed choices), `manner` (fixed choices), `rules` (up to 1000 characters). The validator learns them, and a secret in any field is
+reported by field name only. The concierge reads the summary back and gets a clear yes before filing.
+
+**Slice 3: a deterministic applier.** `scripts/hive agent-from-request <tenant> <request-file>` validates, renders the persona from the
+template, shows the operator the rendered persona and the declaration change, asks for the yes at the CLI, then adds the agent to the
+tenant's JSON (folder, name, template `hive/assistant`, CLI wiring, `cli_scope: disabled`), writes the rendered persona into the group,
+and runs the normal dry run and apply. The model never runs this.
+
+**Slice 4: check it on a real model.** Same method as the concierge persona test (2026-11-24, scripted owner on a cheap model): vague owner,
+out-of-scope ask, a pasted secret, an owner who wants it to message them at night. Read the transcripts. Direction, not proof.
+
+**Later: channels.** A new agent is reachable by CLI only. Channels (Telegram, Discord and so on) are the feature branches merged into the
+NanoClaw fork. They already have a design and a registry: `docs/channels.md`, tiers in the 2026-11-24 decision (enable one already in the
+release; add an allowlisted one through the `hive-add-channel` and `hive-release` pipeline, which stops for the operator's approval; anything
+else is the operator's decision). The concierge should offer only the channels the setup status says are available, and file a `channel`
+request for the rest, as it does now. What is new: after an agent is created, the concierge asks "how do you want to talk to it?" and
+turns the answer into that request. Not part of the first four slices.
 
 ## Open questions (need an answer before slice 3)
 
-* **Where does a persona live in a NanoClaw group?** The concierge's lives in the template at `ai.nanoco.nanoclaw/context/instructions.md`.
+* **Where does the rendered persona live in a NanoClaw group, and can a template take variables?** The concierge's lives in the template at `ai.nanoco.nanoclaw/context/instructions.md`.
   A per-agent persona that the owner wrote has to be written into the group after creation (and survive a template restamp: the reconciler
   restamps a stale template and "touches nothing the template does not own"). Needs a look at the fork's group layout. I could not read it on
   the spare (the tenant's files are not readable by the admin without sudo), so this is unconfirmed.
-* **Can the owner edit the persona later through the concierge?** Probably yes as a new request kind (`persona`), same approval path. Not in the first version.
-* **Which agent's model role?** Default `role/medium-worker` like the concierge, or `role/conversational-agent` (the concierge test used it)?
-* **Channel for the new agent.** CLI first, as for the concierge; a chat app is a separate `channel` request (docs/channels.md).
+* **Can the owner change the answers later** (new pronouns, more involvement)? Probably a `persona` request kind through the same approval path. Not in the first version.
+* **Which model role?** Default `role/medium-worker` like the concierge, or `role/conversational-agent`? Undecided.
 * **Does the owner see a preview?** Yes: they approve the persona text in chat (slice 2) and the operator sees it again at the CLI (slice 3).
 
 ## Rules this must keep
