@@ -87,12 +87,41 @@ from what she says and asks only about what is missing, one thing at a time, the
 forgetful owner: it can pick up where an earlier conversation stopped, because the draft answers are kept in its workspace, and it never
 makes her repeat what she already said.
 
+## Findings from the fork and the vault tools (2026-12-10)
+
+**Where the persona goes (checked in `hive-nanoclaw` branch `hive`, `src/group-persona.ts`, `src/templates/*`, `docs/templates.md`).**
+* A template's `ai.nanoco.nanoclaw/context/instructions.md` becomes the group's `instructions.prepend.md`, prepended to the agent's project
+  document on every spawn, and the Hive footprint mounts it **read-only** over the group folder: the agent cannot rewrite its own persona.
+* Templates take **no variables**. So the persona is rendered by code (`scripts/hive-assistant.mjs`) into a finished template directory, and that is
+  stamped. A change of answers is a re-render plus NanoClaw's own restamp, which resets the plugin-owned surfaces (persona, context) and
+  never touches memory, sessions or wiring, and shows a dry run first.
+* The rendered template can be written by the tenant itself: the tenant owns its `templates/` directory (0700). To be confirmed on a host:
+  that `ncl groups create --template` accepts a ref there for a template the host did not install (for example `owner/<folder>`).
+* Upstream also has an agent-side `create_agent({ name, instructions })` tool, authorised by CLI scope. The concierge has `cli_scope: disabled`
+  and must stay that way, so the Hive tool is a **host-side shim** like `backup/now` (see `hive-add-shim`), not that one.
+
+**Transcripts (checked in `hive-vault-tools` `src/transcript` and the `hive_vault_services` role).**
+* The layout is `20-Daily/Transcripts/YYYY/MM/DD/<writer>/<conversation>.md`: the date folders sit **between** `Transcripts` and the agent's
+  folder, so your memory of "daily, transcripts, a folder for the agent" is right except for that. Daily digests are a sibling,
+  `20-Daily/Digests`. The writer for an agent is `<host>-<tenant>-<folder>`; a vault-map role `transcripts` names the folder.
+* **Blocker:** recording is opt-in per agent group, from a config file that Ansible writes (`transcript/config.json`, "never written by an agent")
+  from the tenant's `transcript_groups`. An agent created in conversation is **not recorded** until it is listed there, and listing it is a
+  host-side change. The same list feeds `MANAGER_DIGEST_WRITERS`, so digests are the same.
+* Options: (a) the create tool also adds the group to the tenant's transcript config, and Ansible merges instead of overwriting; (b) the sidecar
+  records **every** group of the tenant by default, with a writer derived from the folder (needs a vault-tools change); (c) keep it declared and
+  accept that the operator must apply once per new agent. I recommend (b): it matches "the owner decides", needs no host change per agent,
+  and the vault is the owner's own. Needs your decision, because it changes who is recorded by default.
+
+## Slice 1 (built 2026-12-10, on this branch)
+
+`roles/hive_nanoclaw/files/system-templates/assistant/` (the skeleton, deployed beside `hive/concierge`) and `scripts/hive-assistant.mjs`
+(validates the answers, renders the persona and the finished template; `show` prints the persona). `tests/hive-assistant.test.mjs`: 12 pass. Fixed choices
+for pronouns, capacity, involvement and manner; free text only for "in their own words" and the rules, with secrets refused and angle
+brackets and slots neutralised so the text cannot close its own block. "Checks in on a schedule" is **not offered** yet: it needs a
+scheduled task and a channel that can deliver it. Not yet run through NanoClaw: stamping the rendered template on a host is the next check.
+
 ## Open questions (need an answer before slice 3)
 
-* **Where does the rendered persona live in a NanoClaw group, and can a template take variables?** The concierge's lives in the template at `ai.nanoco.nanoclaw/context/instructions.md`.
-  A per-agent persona that the owner wrote has to be written into the group after creation (and survive a template restamp: the reconciler
-  restamps a stale template and "touches nothing the template does not own"). Needs a look at the fork's group layout. I could not read it on
-  the spare (the tenant's files are not readable by the admin without sudo), so this is unconfirmed.
 * **Can the owner change the answers later** (new pronouns, more involvement)? Probably a `persona` request kind, owner-approved the same way. Not in the first version.
 * **Which model role?** Default `role/medium-worker` like the concierge, or `role/conversational-agent`? Undecided.
 * **Does the owner see a preview?** Yes: the concierge reads the answers back (slice 2) and the apply command shows the full rendered persona (slice 3).

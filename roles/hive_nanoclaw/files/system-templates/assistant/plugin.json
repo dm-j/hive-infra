@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "assistant",
+  "version": "0.1.0",
+  "description": "Hive standard assistant: a plain personal assistant whose persona is filled in from its owner's answers by scripts/hive-assistant.mjs. It has no abilities of its own.",
+  "extensions": { "ai.nanoco.nanoclaw": { "agentName": "{{name}}" } }
+}
