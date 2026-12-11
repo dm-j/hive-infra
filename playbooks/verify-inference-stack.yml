@@ -32,6 +32,31 @@
     fail_msg: "OneCLI for {{ stack.account }} is not healthy: {{ vs_onecli.stdout }} {{ vs_onecli.stderr }}"
     success_msg: "{{ stack.account }}: OneCLI service active; application and database containers healthy."
 
+# The gateway makes the outbound call to the provider. A rootless Docker that started before the host's DNS was ready keeps a stale resolver, and every
+# request then fails ("dns error" in the gateway log, a 502 in the chat). Look a name up from inside the container, so that shows here first.
+- name: "{{ stack.account }} | The gateway container can resolve the provider's name"
+  ansible.builtin.shell: |
+    export XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }} DOCKER_HOST=unix:///run/user/{{ vs_acct.uid }}/docker.sock
+    if ! docker exec onecli sh -c 'command -v getent >/dev/null'; then echo "dns=unchecked (no getent in the image)"
+    elif docker exec onecli getent hosts {{ hive_dns_probe_name }} >/dev/null 2>&1; then echo "dns=ok"
+    else echo "dns=FAILED"; fi
+  args:
+    executable: /bin/bash
+  become_user: "{{ vs_user }}"
+  register: vs_dns
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ stack.account }} | Name resolution inside the gateway works"
+  ansible.builtin.assert:
+    that: "'dns=FAILED' not in vs_dns.stdout"
+    fail_msg: >-
+      {{ stack.account }}: the gateway container cannot resolve {{ hive_dns_probe_name }} although the host can: its Docker kept a stale resolver. Restart that
+      Docker: sudo -u {{ vs_user }} XDG_RUNTIME_DIR=/run/user/{{ vs_acct.uid }} systemctl --user restart docker   (the Docker DNS setting and the start order
+      prevent this after a reboot once applied; if it still happens, tell Claude).
+    success_msg: "{{ stack.account }}: {{ vs_dns.stdout | trim }}"
+
 - name: "{{ stack.account }} | OneCLI files, secrets and exposure"
   ansible.builtin.shell: |
     d={{ vs_acct.home }}/{{ hive_onecli_dir_name }}

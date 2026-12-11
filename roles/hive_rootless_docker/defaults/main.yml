@@ -1,4 +1,10 @@
 hive_deployments: []
+
+# DNS the containers of every tenant's rootless Docker ask. A rootless daemon copies the host's resolver when it STARTS and never looks again, so after a
+# power cut (the daemon comes up a second before Tailscale has set the host's DNS) every container kept a stale resolver and name lookups failed until
+# someone restarted Docker. On a host whose DNS is Tailscale's, point the daemon at Tailscale's own resolver instead: its address never changes, and
+# if it is a few seconds late at boot the lookups fail briefly and then recover by themselves. Empty = leave Docker's behaviour alone.
+hive_docker_dns: "{{ ['100.100.100.100'] if (hive_tailscale_enabled | default(false) | bool) else [] }}"
 hive_host_users: []
 
 # Docker CE packages from download.docker.com (source configured by hive_base).

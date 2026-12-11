@@ -309,6 +309,8 @@ hive_claude_code_root: /opt/hive/claude-code
 # Tailscale (role hive_tailscale) and scheduled package upgrades (role hive_update: a systemd OnCalendar value, for example "Sun *-*-* 03:30").
 # Both dormant here; enabled per host in host_vars. In group_vars because `verify` reads them too.
 hive_tailscale_enabled: false
+# A name the verify step looks up from inside a tenant's gateway container (the provider it must reach).
+hive_dns_probe_name: ollama.com
 hive_update_schedule: ""
 
 # Per-deployment scratch space (hive_scratch role; declared per deployment with `scratch: {quota_gb}`): where the images live and the mount

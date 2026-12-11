@@ -24,6 +24,52 @@
     mode: "0664"
   register: hive_rootless_docker_unit
 
+# --- boot-time DNS (see hive_docker_dns in defaults): fixed address for the containers, and the tenant's service manager waits for tailscaled ---
+- name: "{{ deployment.name }} | Docker daemon config directory"
+  ansible.builtin.file:
+    path: "{{ deployment.home }}/.config/docker"
+    state: directory
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0755"
+  when: hive_docker_dns | length > 0
+
+- name: "{{ deployment.name }} | Docker daemon DNS (containers ask a fixed resolver, not a copy of the host's at start)"
+  ansible.builtin.copy:
+    content: "{{ {'dns': hive_docker_dns} | to_nice_json }}"
+    dest: "{{ deployment.home }}/.config/docker/daemon.json"
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0644"
+  register: hive_rootless_docker_dns
+  when: hive_docker_dns | length > 0
+
+- name: "{{ deployment.name }} | the tenant's service manager starts after tailscaled (user@UID.service drop-in)"
+  ansible.builtin.copy:
+    content: |
+      # Managed by hive-infra (hive_rootless_docker). The tenant's rootless Docker must not start before Tailscale has set the host's DNS.
+      [Unit]
+      After=tailscaled.service
+      Wants=tailscaled.service
+    dest: "/etc/systemd/system/user@{{ deployment.uid }}.service.d/hive-after-tailscaled.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: hive_rootless_docker_order
+  when: hive_tailscale_enabled | default(false) | bool
+
+- name: "{{ deployment.name }} | read the new ordering (system daemon-reload; starts and stops nothing)"
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: hive_rootless_docker_order is changed and not ansible_check_mode
+
+- name: "{{ deployment.name }} | Docker DNS changed: takes effect at the next Docker start (NOT restarted now: that would stop the agent containers)"
+  ansible.builtin.debug:
+    msg: >-
+      The Docker DNS setting for {{ deployment.name }} changed while the daemon may be running. It applies the next time that Docker starts (a reboot,
+      or: manage {{ deployment.name }}  ->  systemctl --user restart docker).
+  when: hive_rootless_docker_dns is changed
+
 - name: "{{ deployment.name }} | reload user systemd after unit change"
   ansible.builtin.systemd_service:
     scope: user
