@@ -20,9 +20,7 @@ state() {
   echo; if (( on )); then echo "STATE: passwordless sudo is ON (until the next reboot, or: sudo $0 off)"; else echo "STATE: passwordless sudo is OFF (sudo asks for a password)"; fi
   if systemctl is-enabled hive-test-sudo-off.service >/dev/null 2>&1; then echo "       boot-time removal: installed"; else echo "       boot-time removal: not installed"; fi
 }
-case $cmd in
-  on|off|status) trap state EXIT ;;
-esac
+trap state EXIT
 
 case $cmd in
   status) exit 0 ;;
