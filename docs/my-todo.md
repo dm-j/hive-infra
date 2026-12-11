@@ -136,7 +136,7 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## Z. Before the maple agent trial (added 2026-12-10)
 
-**Z1. Let the spare see vault-tools v0.6.8.** The spare builds from a local checkout, which does not have the new tag yet.
-* Steps: `ssh david@hive`, then `git -C ~/hive-vault-dev fetch --tags origin && git -C ~/hive-vault-dev tag -l v0.6.8`, then `cd ~/hive-infra && git pull`.
-* Done when: the second command prints `v0.6.8`. Then tell Claude, who runs the dry run for maple (`docs/digest-trial.md`). Nothing is applied until you say so.
+**Z1. The spare needs source checkouts and a current copy of hive-infra.** Done 2026-12-10 for the source: `~/hive-vault-dev` (has v0.6.8 at bbf47ae) and `~/hive-nanoclaw-dev` (has hive-v0.1.12) were cloned with the read-only token. `~/hive-console-dev` was NOT (no repository `dm-j/hive-console` is readable with that token); the dry run will say whether maple needs it.
+* Still to do: `~/hive-infra` on the spare is a copy, not a git checkout, and predates the merges. Replace it with a clone of `main` (or copy it across again), keeping `dev-readonly-token` and `logs/`.
+* Done when: `grep hive_vault_tools_version ~/hive-infra/inventories/hive/group_vars/all.yml` prints `v0.6.8`. Then tell Claude, who runs the dry run for maple (`docs/digest-trial.md`). Nothing is applied until you say so.
 
