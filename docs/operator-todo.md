@@ -1,3 +1,6 @@
+> **Your action list is now `docs/my-todo.md`** (one place, ordered, with the exact steps). This file keeps the history, the design notes and the roadmap; do not
+> use it as a checklist. Written 2026-11-26.
+
 # Operator to-do (things only you can do)
 
 ## RESUME HERE (written 2026-11-19, for when you pick this up again; your memory will have faded, this is meant to fix that)

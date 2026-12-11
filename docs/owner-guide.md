@@ -86,6 +86,8 @@ Either route needs the Tailscale app switched on, on the device you are using.
 
 ## 10. What is still open
 
+(The current, complete list of what is waiting for you, with exact steps, is `docs/my-todo.md`.)
+
 | Item | Who | Notes |
 |---|---|---|
 | Router check (section 2) | YOU | 5 minutes |
