@@ -3,6 +3,7 @@
 #   sudo scripts/hive-testsudo on       allow SUDO_USER to use sudo without a password; install a boot-time unit that takes it away again
 #   sudo scripts/hive-testsudo off      take it away now (and remove the unit)
 #   scripts/hive-testsudo status        what is in place (needs no sudo)
+# Every invocation ends with a STATE: line saying whether passwordless sudo is on or off.
 # Why it ends at boot: a power cut or a reboot is the one event that reliably happens when nobody is watching, so the permission cannot be forgotten.
 # It does NOT end by itself while the machine stays up: run `off` when you are done testing.
 # Guard: refuses on a machine that has the live tenant (nanotest): the live server keeps its password. Nothing is written outside the two files below.
@@ -11,11 +12,20 @@ FILE=/etc/sudoers.d/91-hive-test-nopasswd
 UNIT=/etc/systemd/system/hive-test-sudo-off.service
 cmd=${1:-status}
 
+# The state, printed at the end of EVERY invocation (also after a refusal or a "no"), so the last line always says where things stand.
+# As root the file is read directly; as the operator the sudoers directory is not readable, so ask sudo itself (-k: ignore any cached password).
+state() {
+  local on=0
+  if [[ $EUID -eq 0 ]]; then [[ -f $FILE ]] && on=1; else sudo -n -k true 2>/dev/null && on=1; fi
+  echo; if (( on )); then echo "STATE: passwordless sudo is ON (until the next reboot, or: sudo $0 off)"; else echo "STATE: passwordless sudo is OFF (sudo asks for a password)"; fi
+  if systemctl is-enabled hive-test-sudo-off.service >/dev/null 2>&1; then echo "       boot-time removal: installed"; else echo "       boot-time removal: not installed"; fi
+}
 case $cmd in
-  status)
-    [[ -f $FILE ]] && echo "passwordless sudo: ON ($(sudo -n cat "$FILE" 2>/dev/null | grep -v '^#' || echo 'file present'))" || echo "passwordless sudo: off"
-    [[ -f $UNIT ]] && echo "boot-time removal: installed ($(systemctl is-enabled hive-test-sudo-off.service 2>&1))" || echo "boot-time removal: not installed"
-    exit 0 ;;
+  on|off|status) trap state EXIT ;;
+esac
+
+case $cmd in
+  status) exit 0 ;;
   on|off) ;;
   *) echo "usage: sudo $0 on|off   |   $0 status" >&2; exit 64 ;;
 esac
