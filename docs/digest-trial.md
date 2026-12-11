@@ -25,8 +25,7 @@ Design: `docs/agent-creation.md`. All the code below is on branches (`hive-infra
 
 1. **Ask for the agent.** Chat with the concierge on `maple` (`bash scripts/install-hive.sh chat maple`). It writes an `agent` request. Look: `scripts/hive requests maple`.
    (The request carries a name, folder, time zone, hours and an `about` text. Pronouns, capacity, involvement and manner are not asked yet; `agent add` takes them as options, default they / personal helper / answers when asked / warm.)
-2. **The vault-tools build** (needs your go-ahead; main lines): merge `digest-own-writers` into `main`, tag it (`v0.6.8`), then in `hive-infra` set `hive_vault_tools_version` and
-   `hive_vault_tools_commit` (the pin is the tag AND the commit hash). Without this the digest cannot run by prefix, while paused, or by hand.
+2. **The vault-tools build** (done 2026-12-10: `digest-own-writers` is merged into vault-tools `main`, tagged `v0.6.8`, and hive-infra pins `v0.6.8` + `bbf47ae`). **On the spare, `hive_vault_tools_repo` is the local checkout `/home/david/hive-vault-dev`, so fetch there first:** `git -C ~/hive-vault-dev fetch --tags origin` (see `my-todo.md`).
 3. **Declare the agent:** `scripts/hive agent add maple --latest --owner <first name> --pronouns <she|he|they|it|none> [--manner ...] [--rules "..."]`. Read the persona, type `create`.
 4. **HOST: dry run, then apply:** `scripts/hive dryrun` (read the plan: it should render `owner/<folder>`, create the group, enable projected, restart the manager and transcript
    containers for the new settings), then `scripts/hive apply`, then `scripts/hive verify`.

@@ -131,3 +131,12 @@ a fork release for anything new, merging to `main`.
 
 Start Claude in `~/hive-infra` and describe what you did and what you saw (error text is fine, **secrets are not**). For the install test, send
 `~/.config/hive-install/install.log` (it holds no secrets). Everything else Claude can look up in `docs/status.md` (where we are) and `docs/decisions.md` (why).
+
+---
+
+## Z. Before the maple agent trial (added 2026-12-10)
+
+**Z1. Let the spare see vault-tools v0.6.8.** The spare builds from a local checkout, which does not have the new tag yet.
+* Steps: `ssh david@hive`, then `git -C ~/hive-vault-dev fetch --tags origin && git -C ~/hive-vault-dev tag -l v0.6.8`, then `cd ~/hive-infra && git pull`.
+* Done when: the second command prints `v0.6.8`. Then tell Claude, who runs the dry run for maple (`docs/digest-trial.md`). Nothing is applied until you say so.
+
