@@ -28,6 +28,12 @@ if [[ $cmd == on ]]; then
   [[ $who =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "unexpected user name" >&2; exit 1; }
   if [[ -e /etc/hive/tenants.d/nanotest.json ]]; then echo "refusing: this machine has the live tenant nanotest." >&2; exit 1; fi
 
+  echo "This grants \"$who\" sudo WITHOUT A PASSWORD on $(hostname), until further notice:"
+  echo "  - it lasts until the next reboot (the boot-time unit removes it), or until you run:  sudo $0 off"
+  echo "  - while it lasts, anything running as $who can become root without asking."
+  read -r -p "Type 'yes' to grant it: " ans </dev/tty || ans=""
+  [[ $ans == yes ]] || { echo "Nothing was changed."; exit 0; }
+
   # The boot unit first: if it cannot be installed, the permission is not granted.
   cat > "$UNIT" <<EOF
 [Unit]
