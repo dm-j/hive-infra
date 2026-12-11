@@ -109,7 +109,9 @@ trap cleanup EXIT
 need_sudo() {
   [[ -n $PWFILE || $NOPASS == 1 ]] && return
   load_private
-  if sudo -n true 2>/dev/null; then NOPASS=1; return; fi
+  # -k: ignore any cached password. A cached one makes a plain `sudo -n true` succeed here, but Ansible runs without this terminal and cannot use it
+  # (it then fails with "a password is required"). Only truly passwordless sudo may skip the password prompt.
+  if sudo -n -k true 2>/dev/null; then NOPASS=1; return; fi
   local dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
   PWFILE=$(umask 077; mktemp "$dir/hive-infra.XXXXXX")
   local pw
