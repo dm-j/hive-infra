@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const { validateRequest, render } = await import(join(dirname(fileURLToPath(import.meta.url)), '../scripts/hive-requests.mjs'));
+const { validateRequest, render } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../scripts/hive-requests.mjs')).href);
 const base = { version: 1, kind: 'agent', summary: 'A personal assistant for Sam.', created: '2026-11-24T21:30:00Z',
   details: { folder: 'sam', name: 'Juniper', timezone: 'America/Chicago', about: 'Warm and brisk. Reminders and family planning.', quiet_hours: { from: '23:00', to: '07:00' }, others_may_use: ['Alex'] } };
 const check = (o, name = '20261124-sam-agent.json') => validateRequest(name, JSON.stringify(o));

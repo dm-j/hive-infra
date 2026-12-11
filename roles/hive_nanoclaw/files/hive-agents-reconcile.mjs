@@ -17,6 +17,9 @@ import { readFileSync } from 'node:fs';
 const WIRING_FIELDS = ['engage_mode', 'engage_pattern', 'sender_scope', 'ignored_message_policy', 'session_mode', 'threads', 'priority'];
 const MG_FIELDS = ['unknown_sender_policy'];
 const CONFIG_FIELDS = { cli_scope: ['disabled', 'group', 'global'], model: /^[A-Za-z0-9._/-]{1,80}$/, provider: /^[a-z0-9][a-z0-9_-]{0,31}$/ };
+// A projected-context agent (the Pi provider rebuilds its context each turn from a briefing, a literal tail and the new message): `projected: true` or
+// `projected: {n, cueTurns, ...}` (the keys of `ncl projected enable`; the rest default). Needs provider pi.
+const PROJECTED_INTS = { n: [2, 100], cueTurns: [1, 50], keep: [0, 12], ttlMs: [10000, 3600000], briefDeadlineMs: [1000, 120000] };
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SHIM_RE = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
 
@@ -40,6 +43,16 @@ export function validateDecl(decl) {
         else if (Array.isArray(rule) ? !rule.includes(v) : !(typeof v === 'string' && rule.test(v))) errors.push(`${at}.config.${k}: not an allowed value`);
       }
     }
+    if (a.projected !== undefined && a.projected !== true) {
+      const p = a.projected;
+      if (!p || typeof p !== 'object' || Array.isArray(p)) errors.push(`${at}: projected must be true or an object of settings`);
+      else for (const [k, v] of Object.entries(p)) {
+        if (k === 'retention') { if (!['count', 'window'].includes(v)) errors.push(`${at}.projected.retention: count or window`); }
+        else if (!PROJECTED_INTS[k]) errors.push(`${at}.projected: unknown setting ${k}`);
+        else if (!Number.isInteger(v) || v < PROJECTED_INTS[k][0] || v > PROJECTED_INTS[k][1]) errors.push(`${at}.projected.${k}: an integer from ${PROJECTED_INTS[k][0]} to ${PROJECTED_INTS[k][1]}`);
+      }
+    }
+    if (a.projected !== undefined && (a.config || {}).provider !== undefined && a.config.provider !== 'pi') errors.push(`${at}: projected needs config.provider pi`);
     if (a.shims !== undefined && !(Array.isArray(a.shims) && a.shims.every((x) => typeof x === 'string' && SHIM_RE.test(x)))) errors.push(`${at}: shims must be a list of ids written server/name`);
     // A template ref is a path relative to the templates directory (hive/concierge, sales/sdr): plain segments, no `.`/`..`, no absolute path.
     if (a.template !== undefined && !(typeof a.template === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(a.template))) errors.push(`${at}: template must be a relative reference such as hive/concierge`);
@@ -57,8 +70,9 @@ export function validateDecl(decl) {
 function makeNcl(dir) {
   const hook = process.env.HIVE_NCL;
   return (args) => {
+    // A hook ending .cjs is run by this node (tests on a machine where a script cannot be executed directly).
     const r = hook
-      ? spawnSync(hook, [...args, '--json'], { encoding: 'utf8' })
+      ? (hook.endsWith('.cjs') ? spawnSync(process.execPath, [hook, ...args, '--json'], { encoding: 'utf8' }) : spawnSync(hook, [...args, '--json'], { encoding: 'utf8' }))
       : spawnSync('corepack', ['pnpm', 'exec', 'tsx', 'src/cli/client.ts', ...args, '--json'], { cwd: dir, encoding: 'utf8' });
     let out;
     try { out = JSON.parse(r.stdout); } catch { throw new Error(`ncl ${args.slice(0, 2).join(' ')}: no JSON reply (exit ${r.status}) ${String(r.stderr).slice(0, 200)}`); }
@@ -84,6 +98,14 @@ export function diff(decl, state) {
       if (same(cfg[k], v)) continue;
       if (cfg[k] === null || cfg[k] === undefined) findings.push({ kind: 'config-unset', folder: a.folder, what: `config ${k} is unset, declared ${v}`, config: k });
       else findings.push({ kind: 'drift', folder: a.folder, what: `config ${k} is ${cfg[k]}, declared ${v}`, config: k });
+    }
+    // Projected is additive like grants: declared and not enabled is switched on (the group is created first); settings that differ are only reported.
+    if (a.projected !== undefined) {
+      const row = g && state.projected?.[a.folder];
+      if (!row || !row.enabled) findings.push({ kind: 'projected-off', folder: a.folder });
+      else if (typeof a.projected === 'object') {
+        for (const [k, v] of Object.entries(a.projected)) if (!same(row.settings?.[k], v)) findings.push({ kind: 'drift', folder: a.folder, what: `projected ${k} is ${row.settings?.[k]}, declared ${v}` });
+      }
     }
     const plan = state.plans?.[a.folder];
     if (plan) {
@@ -135,7 +157,9 @@ function readState(ncl, decl) {
     if (a.template && g) plans[a.folder] = ncl(['groups', 'create', '--template', a.template, '--id', g.id]);
   }
   const shims = decl.some((a) => Array.isArray(a.shims)) ? ncl(['shims', 'list']) : [];
-  return { groups, configs, shims, plans, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
+  const projected = {};
+  for (const a of decl) if (a.projected !== undefined && groups.some((g) => g.folder === a.folder)) projected[a.folder] = ncl(['projected', 'show', '--group', a.folder]);
+  return { groups, configs, shims, plans, projected, messagingGroups: ncl(['messaging-groups', 'list']), wirings: ncl(['wirings', 'list']) };
 }
 
 const flag = (k) => `--${k.replaceAll('_', '-')}`;
@@ -163,6 +187,13 @@ function applyOne(ncl, decl, findings, log) {
     const g = ncl(['groups', 'list', '--folder', f.folder])[0];
     ncl(['groups', 'config', 'update', '--id', g.id, flag(f.config), a.config[f.config]]);
     log(`configured ${f.folder}: ${f.config}=${a.config[f.config]} (was unset; takes effect when the group restarts)`);
+  }
+  for (const f of by('projected-off')) {
+    const a = decl.find((x) => x.folder === f.folder);
+    const args = ['projected', 'enable', '--group', f.folder];
+    if (typeof a.projected === 'object') for (const [k, v] of Object.entries(a.projected)) args.push(flag(k), String(v));
+    ncl(args);
+    log(`projected ${f.folder} (takes effect when the group restarts)`);
   }
   // A group behind its (system) template is restamped from it; nothing the template does not own is touched (memory, sessions, wiring).
   for (const f of by('template-stale')) {

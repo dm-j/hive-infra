@@ -152,6 +152,12 @@ services:
 {% if dep.digest | default(false) %}
       MANAGER_DIGEST_WRITERS: "{{ dep.transcript_groups | map(attribute='writer') | join(',') }}"
       MANAGER_DIGEST_ZONE: "{{ dep.transcript_timezone | default(dep.home_timezone | default(hs_tr_tz.stdout | default('UTC'))) }}"
+{% if dep.digest_by_prefix | default(false) %}
+      MANAGER_DIGEST_PREFIX: "{{ inventory_hostname }}-{{ dep.name }}"
+{% endif %}
+{% if dep.digest_when_paused | default(false) %}
+      MANAGER_DIGEST_WHEN_PAUSED: "1"
+{% endif %}
 {% endif %}
 {% if dep.agent_writers is defined %}
       AGENT_WRITERS: "{{ dep.agent_writers | join(',') }}"

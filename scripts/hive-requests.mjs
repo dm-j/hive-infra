@@ -13,7 +13,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const KINDS = ['agent', 'channel', 'timezone', 'capability', 'other'];
 const SHIM_ID = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
 // Shapes that look like credentials: long unbroken tokens, well-known prefixes, bot tokens, key blocks.
-const SECRETISH = [/[A-Za-z0-9_-]{32,}/, /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\b\d{8,10}:[A-Za-z0-9_-]{30,}/,
+export const SECRETISH = [/[A-Za-z0-9_-]{32,}/, /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\b\d{8,10}:[A-Za-z0-9_-]{30,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abprs]-[A-Za-z0-9-]{10,}/];
 const LIMIT = { summary: 300, about: 2000, notes: 500, text: 2000, name: 80, goal: 1000, limits: 1000, example: 300 };
 

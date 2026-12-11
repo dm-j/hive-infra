@@ -209,9 +209,13 @@ hive_vault_manager_entities_hour: 5
 # Daily digests of the deployment's OWN agents' transcripts (`digest: true` on a deployment, DORMANT by default; needs `transcript: true` and
 # `manager: true`). The writers are the deployment's `transcript_groups` (one source of truth: a host never digests another host's writers, so
 # hosts cannot collide and a partition rejoins cleanly). Runs once per local day (the transcript zone) this many minutes after midnight, plus
-# 0 to 5 random minutes, or at start-up if missed. The prompt variant is part of the pinned build (prompts/digest/); `memory` adopted 2026-11-24.
+# 0 to 5 random minutes, or at start-up if missed: 180 = 03:00 local (operator, 2026-12-10; it was 7). The previous local day only; a day with no
+# transcript, or only noise, wakes no model. The prompt variant is part of the pinned build (prompts/digest/); `memory` adopted 2026-11-24.
+# Two more deployment keys (need a vault-tools build that has them, hive-vault-tools branch digest-own-writers): `digest_by_prefix: true` also
+# digests every agent whose writer id starts with <host>-<tenant>- (agents made after the host was declared); `digest_when_paused: true` lets the
+# digest run while the manager is paused (the digest only appends and cites; the entity, name and judge jobs stay paused).
 hive_vault_manager_digest_variant: memory
-hive_vault_manager_digest_after_min: 7
+hive_vault_manager_digest_after_min: 180
 # Health: the heartbeat must be newer than this (a pass can include a model call).
 hive_vault_manager_health_stale_s: 1200
 
@@ -245,6 +249,9 @@ hive_nanoclaw_node_bin: /opt/hive/node/current/bin
 # Declared agents (per deployment `agents:` list): the reconcile script is root-owned; each declaration is a root-owned, non-secret file.
 hive_nanoclaw_reconcile_bin: /opt/hive/bin/hive-agents-reconcile.mjs
 hive_nanoclaw_agents_dir: /etc/hive/agents
+# Owner-made agents (docs/agent-creation.md): a declared agent with `answers_file` (the owner's answers, in the tenant's own files, never in /etc) has its persona
+# rendered by this root-owned script (plus the module it imports) into the tenant's templates, as `template: owner/<folder>`, before the reconcile stamps it.
+hive_nanoclaw_assistant_bin: /opt/hive/bin/hive-assistant.mjs
 # SSH entry (role hive_ssh_entry): root-owned key files and the chat command, shared with verification.
 hive_ssh_entry_keys_dir: /etc/ssh/authorized_keys
 hive_ssh_entry_chat_bin: /opt/hive/bin/hive-chat

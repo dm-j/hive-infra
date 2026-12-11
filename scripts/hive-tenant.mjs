@@ -87,6 +87,9 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
         // Search, the briefing API and the manager. The manager is deployed PAUSED: nothing writes to the vault until the operator unpauses it.
         search: true, seeker: true, manager: true, manager_paused: true,
         transcript: true, transcript_conversations: [],
+        // Memory for projected-context agents (docs/agent-creation.md): every agent group is recorded, and its previous day is digested at 03:00 local time even
+        // while the manager's other jobs stay paused. The last two keys need a vault-tools build that has them; older builds ignore them.
+        transcript_all_groups: true, digest: true, digest_by_prefix: true, digest_when_paused: true,
         transcript_groups: [{ folder: 'concierge', writer: `hive-${name}-concierge`, agent_name: 'Concierge' }],
       }),
       nanoclaw: true,

@@ -199,6 +199,14 @@
       {%- for g in (dep.transcript_groups | default([])) -%}
       {%- if g.folder in ids -%}{%- set _ = out.append({'id': ids[g.folder], 'writer': g.writer, 'agentName': g.agent_name}) -%}{%- endif -%}
       {%- endfor -%}
+      {#- transcript_all_groups: every group NanoClaw holds is recorded, writer <host>-<tenant>-<folder> (what a declared one would be), so an agent made in conversation
+          needs no declaration. The declared entries above win; a writer id must stay within 64 characters. -#}
+      {%- if dep.transcript_all_groups | default(false) -%}
+      {%- set have = out | map(attribute='id') | list -%}
+      {%- for g in (json | from_json).data | default([]) if g.id not in have and ((inventory_hostname ~ '-' ~ dep.name ~ '-' ~ g.folder) | length) <= 64 -%}
+      {%- set _ = out.append({'id': g.id, 'writer': inventory_hostname ~ '-' ~ dep.name ~ '-' ~ g.folder, 'agentName': (g.name | default(g.folder, true))}) -%}
+      {%- endfor -%}
+      {%- endif -%}
       {{ out }}
   when: hs_transcript and not ansible_check_mode
 

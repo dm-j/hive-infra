@@ -411,6 +411,41 @@
     - not ansible_check_mode
     - nc_unit is changed or nc_build or nc_checkout is changed or nc_retag is changed or hive_nanoclaw_commit not in (nc_marker.stdout | default(''))
 
+# --- owner-made agents: the persona is BUILT by code from the owner's fixed answers (scripts/hive-assistant.mjs), then stamped like any template ---
+- name: "{{ dep.name }} | owner agents: is the skeleton template there? (a first dry run has not copied it yet)"
+  ansible.builtin.stat:
+    path: "{{ dep.home }}/{{ hive_nanoclaw_templates_dir_name }}/hive/assistant/plugin.json"
+  become_user: "{{ dep.name }}"
+  register: nc_asst_skel
+  when: dep.agents | default([]) | selectattr('answers_file', 'defined') | list | length > 0
+
+- name: "{{ dep.name }} | owner agents: is each declared answers file there?"
+  ansible.builtin.stat:
+    path: "{{ item.answers_file }}"
+  become_user: "{{ dep.name }}"
+  loop: "{{ dep.agents | default([]) | selectattr('answers_file', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.folder }}"
+  register: nc_asst_answers
+  when: dep.agents | default([]) | selectattr('answers_file', 'defined') | list | length > 0
+
+- name: "{{ dep.name }} | owner agents: render each persona template from its answers (writes only when it would change; a dry run writes nothing)"
+  ansible.builtin.command:
+    argv: >-
+      {{ [hive_nanoclaw_node_bin ~ '/node', hive_nanoclaw_assistant_bin, 'render', item.item.answers_file,
+          dep.home ~ '/' ~ hive_nanoclaw_templates_dir_name ~ '/' ~ item.item.template,
+          dep.home ~ '/' ~ hive_nanoclaw_templates_dir_name ~ '/hive/assistant']
+         + (['--check'] if ansible_check_mode else []) }}
+  become_user: "{{ dep.name }}"
+  check_mode: false
+  loop: "{{ (nc_asst_answers.results | default([])) | selectattr('stat.exists') | list if (nc_asst_skel.stat.exists | default(false)) else [] }}"
+  loop_control:
+    label: "{{ item.item.folder }}"
+  register: nc_asst_render
+  changed_when: "(nc_asst_render.stdout | default('')) is search('^(wrote|would-write) ')"
+  failed_when: "nc_asst_render.rc != 0"
+  when: nc_asst_answers.results is defined
+
 - name: "{{ dep.name }} | declared agents file (root-owned, not secret; keyed by folder, never by NanoClaw id)"
   ansible.builtin.copy:
     content: "{{ dep.agents | default([]) | to_nice_json }}\n"
@@ -451,7 +486,7 @@
   check_mode: false
   register: nc_agents
   # Every mutation the reconciler logs starts a line with one of these verbs (see applyOne); `missing-` is what a dry run would create.
-  changed_when: "nc_agents.stdout is search('^(created|wired|granted|configured|restamped|missing-)', multiline=True)"
+  changed_when: "nc_agents.stdout is search('^(created|wired|granted|configured|restamped|projected|missing-)', multiline=True)"
   # rc 1 means drift or pending creation (reported, not a failure); a crashed script also exits 1, so the summary line must be there.
   # A dry run before the first apply has no script on the host yet, so it cannot demand the line.
   failed_when: >-
