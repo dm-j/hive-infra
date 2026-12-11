@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Passwordless sudo for the operator on a TEST machine, for a while: it removes itself at the next boot.
+#   sudo scripts/hive-testsudo on       allow SUDO_USER to use sudo without a password; install a boot-time unit that takes it away again
+#   sudo scripts/hive-testsudo off      take it away now (and remove the unit)
+#   scripts/hive-testsudo status        what is in place (needs no sudo)
+# Why it ends at boot: a power cut or a reboot is the one event that reliably happens when nobody is watching, so the permission cannot be forgotten.
+# It does NOT end by itself while the machine stays up: run `off` when you are done testing.
+# Guard: refuses on a machine that has the live tenant (nanotest): the live server keeps its password. Nothing is written outside the two files below.
+set -euo pipefail
+FILE=/etc/sudoers.d/91-hive-test-nopasswd
+UNIT=/etc/systemd/system/hive-test-sudo-off.service
+cmd=${1:-status}
+
+case $cmd in
+  status)
+    [[ -f $FILE ]] && echo "passwordless sudo: ON ($(sudo -n cat "$FILE" 2>/dev/null | grep -v '^#' || echo 'file present'))" || echo "passwordless sudo: off"
+    [[ -f $UNIT ]] && echo "boot-time removal: installed ($(systemctl is-enabled hive-test-sudo-off.service 2>&1))" || echo "boot-time removal: not installed"
+    exit 0 ;;
+  on|off) ;;
+  *) echo "usage: sudo $0 on|off   |   $0 status" >&2; exit 64 ;;
+esac
+
+[[ $EUID -eq 0 ]] || { echo "run it with sudo:  sudo $0 $cmd" >&2; exit 1; }
+
+if [[ $cmd == on ]]; then
+  who=${SUDO_USER:-}
+  [[ -n $who && $who != root ]] || { echo "run it as your own user through sudo (SUDO_USER is empty)" >&2; exit 1; }
+  [[ $who =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "unexpected user name" >&2; exit 1; }
+  if [[ -e /etc/hive/tenants.d/nanotest.json ]]; then echo "refusing: this machine has the live tenant nanotest." >&2; exit 1; fi
+
+  # The boot unit first: if it cannot be installed, the permission is not granted.
+  cat > "$UNIT" <<EOF
+[Unit]
+Description=Remove the temporary passwordless sudo for testing (hive-testsudo)
+ConditionPathExists=$FILE
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f $FILE
+ExecStartPost=/usr/bin/systemctl disable hive-test-sudo-off.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 "$UNIT"
+  systemctl daemon-reload
+  # Enabling only links it into multi-user.target; it does not run now (so it does not remove what we are about to write).
+  systemctl enable hive-test-sudo-off.service >/dev/null 2>&1
+
+  tmp=$(mktemp); chmod 0440 "$tmp"
+  printf '# Temporary, for testing (scripts/hive-testsudo). Removed at the next boot.\n%s ALL=(ALL) NOPASSWD: ALL\n' "$who" > "$tmp"
+  visudo -cf "$tmp" >/dev/null || { rm -f "$tmp"; echo "sudoers syntax check failed; nothing changed" >&2; exit 1; }
+  install -m 0440 -o root -g root "$tmp" "$FILE"; rm -f "$tmp"
+  echo "ON for $who. It is removed automatically at the next boot, or now with:  sudo $0 off"
+else
+  rm -f "$FILE"
+  systemctl disable hive-test-sudo-off.service >/dev/null 2>&1 || true
+  rm -f "$UNIT"; systemctl daemon-reload
+  echo "OFF. sudo asks for a password again."
+fi
