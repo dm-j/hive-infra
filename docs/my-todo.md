@@ -140,3 +140,8 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 * Still to do: `~/hive-infra` on the spare is a copy, not a git checkout, and predates the merges. Replace it with a clone of `main` (or copy it across again), keeping `dev-readonly-token` and `logs/`.
 * Done when: `grep hive_vault_tools_version ~/hive-infra/inventories/hive/group_vars/all.yml` prints `v0.6.8`. Then tell Claude, who runs the dry run for maple (`docs/digest-trial.md`). Nothing is applied until you say so.
 
+**Z2. Do not forget: the vault-tools failure-logging branch (agreed 2026-12-11, NOT started).** A failed digest today keeps no reason (`runNightly` drops the error; the manager's log has only counts; nothing persists). The plan: return and log a failures list with an error class (timeout, router HTTP status, DNS or connection, bad JSON, validation rejection), per-call metadata without prompt or transcript text, a failure history file in the manager's state folder, a PENDING line in `verify`, and retries with backoff for transient classes. It becomes `hive-vault-tools` v0.6.9 and a pin bump here.
+* What you do: tell Claude "start the vault-tools logging branch". Claude builds and tests it on a branch and tells you when it is ready to merge.
+* Done when: `digest now` after a forced failure prints the cause, and the manager's log line carries it.
+
+**Z3. Later, not urgent (2026-12-11):** ask the Operator Claude Code on the host to point a model role at your desktop's big model (a router role pointing at a `100.x` address), so the digest catch-up does not use your Ollama allowance. Model routing is the Operator's kind of job: small configuration changes you approve one at a time.

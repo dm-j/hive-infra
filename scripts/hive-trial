@@ -104,19 +104,28 @@ stage_digest() {
   confirm "The next step calls the tenant's model (about one call per day digested) and writes digests into the vault."
   say "Digest"; scripts/hive digest-now "$TENANT"
   say "Again (it should find nothing new, up to the oldest-and-newest-day limit per run)"; scripts/hive digest-now "$TENANT" || true
-  say "Citations: every ^id in a digest must be a block in that day's transcripts"
-  local bad=0 total=0 f day ids id
-  while IFS= read -r f; do
-    day=$(echo "$f" | sed -E 's#.*/Digests/([0-9]{4})/([0-9]{2})/([0-9]{2})/.*#\1/\2/\3#')
-    ids=$(sudo grep -o '\^[A-Za-z0-9-]*' "$f" | sort -u || true)
-    for id in $ids; do
-      total=$((total+1))
-      sudo grep -rqF -- "$id" "$vault/20-Daily/Transcripts/$day/$w" 2>/dev/null || { echo "  MISSING in $day: $id"; bad=$((bad+1)); }
-    done
-    echo "  checked $f"
-  done < <(sudo find "$vault/20-Daily/Digests" -name "$w.md" 2>/dev/null | sort)
-  echo "citations: $total checked, $bad missing."
-  (( bad == 0 )) || exit 1
+  say "Citations: every [[path#^id]] in a digest must be a block in that transcript file"
+  local out
+  out=$(sudo python3 - "$vault" "$w" <<'PY'
+import re, os, glob, sys
+V, W = sys.argv[1], sys.argv[2]
+tot = bad = 0
+for f in sorted(glob.glob(V + "/20-Daily/Digests/*/*/*/" + W + ".md")):
+    t = open(f, encoding="utf8").read()
+    cites = re.findall(r"\[\[([^\]#]+)#\^([A-Za-z0-9-]+)\]\]", t)
+    cache = {}; miss = []
+    for path, i in cites:
+        p = V + "/" + path + ".md"
+        if p not in cache: cache[p] = open(p, encoding="utf8").read() if os.path.exists(p) else None
+        if cache[p] is None or not re.search(r"^\^" + re.escape(i) + r"\s*$", cache[p], re.M): miss.append(path + "#^" + i)
+    print("  %s: %d citations, %d missing" % (os.path.relpath(f, V + "/20-Daily/Digests"), len(cites), len(miss)))
+    for m in miss[:5]: print("    MISSING " + m)
+    tot += len(cites); bad += len(miss)
+print("citations: %d checked, %d missing." % (tot, bad))
+sys.exit(1 if bad else 0)
+PY
+  ) || { echo "$out"; exit 1; }
+  echo "$out"
 }
 
 stage_reset() {
