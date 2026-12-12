@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Repeatable run of the owner-agent trial on a test tenant (docs/digest-trial.md), one stage at a time or all in order.
+# Run it on the machine that hosts the tenant (the spare), from the checkout:  scripts/hive-trial <stage> [tenant]
+#
+#   check     read-only: what is deployed, pins, containers, DNS from the gateway, the concierge's agent request
+#   declare   scripts/hive agent add (shows the persona, asks you to type 'create'; HIVE_YES=1 skips that)
+#   plan      scripts/hive dryrun (nothing changes)
+#   apply     scripts/hive apply, then verify (asks you to type 'apply')
+#   seed      copy your sample transcripts into the tenant's vault (see FIXTURES below)
+#   digest    list what is due, run the digest by hand, check that each cited block exists in its transcript
+#   reset     undo the trial's files so it can be run again from "declare" (asks first; see what it leaves behind)
+#   all       check, declare, plan, apply, seed, digest (stops at the first failure; each host change still asks)
+#
+# Choices come from the environment (or ~/.config/hive-trial/trial.env, which is sourced if present; no secrets in it):
+#   REQUEST_FILE=path to an agent request to use instead of the concierge's newest
+#   TENANT=maple  OWNER=<first name>  PRONOUNS=<she|he|they|it|none>  [MANNER=..] [RULES="..."] [AGENT_ARGS="extra scripts/hive agent add options"]
+#   FIXTURES=~/hive-trial/transcripts   your sample transcripts, laid out  <FIXTURES>/YYYY-MM-DD/<conversation>.md
+#                                       (a conversation name is lowercase letters, digits, hyphens; the file is in the format of docs/digest-trial.md
+#                                       step 5; its `instance:` line is rewritten to the agent's writer id, so the same fixtures work for any run)
+# Every stage that changes the host or the vault says so first. Nothing here prints a secret.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+CONF=${HIVE_TRIAL_ENV:-$HOME/.config/hive-trial/trial.env}
+[[ -r $CONF ]] && . "$CONF"
+STAGE=${1:-}; [[ $# -gt 0 ]] && shift
+TENANT=${1:-${TENANT:-maple}}
+OWNER=${OWNER:-}; PRONOUNS=${PRONOUNS:-they}
+FIXTURES=${FIXTURES:-$HOME/hive-trial/transcripts}
+TDIR=${HIVE_TENANTS_DIR:-/etc/hive/tenants.d}
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'hive-trial: %s\n' "$*" >&2; exit 1; }
+confirm() { local a; read -r -p "$1 Type 'yes' to go on: " a; [[ $a == yes ]] || { echo "Stopped; nothing was changed."; exit 0; }; }
+NODE=$(command -v node || true); [[ -n $NODE ]] || NODE=/opt/hive/node/current/bin/node
+[[ -x $NODE ]] || die "node is not installed"
+uid() { id -u "$TENANT" 2>/dev/null || die "unknown user $TENANT"; }
+tdock() { local u; u=$(uid); sudo -u "$TENANT" env XDG_RUNTIME_DIR=/run/user/$u DOCKER_HOST=unix:///run/user/$u/docker.sock /usr/bin/docker "$@"; }
+tenant_get() { sudo cat "$TDIR/$TENANT.json" | "$NODE" -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=t.deployment;const f=process.argv[1];console.log(f==="vault"?d.vault_path:f==="folders"?(d.agents||[]).filter(a=>a.template&&a.template.startsWith("owner/")).map(a=>a.folder).join(" "):"")' "$1"; }
+# The folder of the newest owner agent declared for this tenant (the one this trial made).
+folder() { local f; f=$(tenant_get folders | awk '{print $NF}'); [[ -n $f ]] || die "no owner agent is declared for $TENANT yet (stage: declare)"; echo "$f"; }
+writer() { echo "hive-$TENANT-$(folder)"; }
+
+stage_check() {
+  say "Checkout"; git log -1 --format='%h %s' ; git status -sb | head -3
+  grep -E 'hive_vault_tools_(version|commit)' inventories/hive/group_vars/all.yml
+  say "Tenant $TENANT"; uid >/dev/null; tdock ps --format '{{.Names}}  {{.Status}}'
+  say "Can the gateway resolve the provider's name?"
+  if tdock exec onecli getent hosts ollama.com; then echo "dns=ok"; else echo "dns=FAILED (or no getent): restart the tenant's Docker (docs/my-todo.md Z2)"; fi
+  say "The concierge's requests"; scripts/hive requests "$TENANT" || true
+  say "Owner agents declared"; tenant_get folders || true
+}
+
+stage_declare() {
+  [[ -n $OWNER ]] || die "set OWNER (the owner's first name) in the environment or $CONF"
+  # REQUEST_FILE: a request written by hand (when the concierge could only reply in chat); default is the newest agent request the concierge filed.
+  local REQ=(--latest); [[ -n ${REQUEST_FILE:-} ]] && REQ=(--request "$REQUEST_FILE")
+  local extra=(); [[ -n ${MANNER:-} ]] && extra+=(--manner "$MANNER"); [[ -n ${RULES:-} ]] && extra+=(--rules "$RULES")
+  # shellcheck disable=SC2086
+  scripts/hive agent add "$TENANT" "${REQ[@]}" --owner "$OWNER" --pronouns "$PRONOUNS" "${extra[@]}" ${AGENT_ARGS:-}
+}
+
+stage_plan() { scripts/hive dryrun; }
+
+stage_apply() { scripts/hive apply; scripts/hive verify; }
+
+stage_seed() {
+  [[ -d $FIXTURES ]] || die "no fixtures directory $FIXTURES (layout: <FIXTURES>/YYYY-MM-DD/<conversation>.md)"
+  local w vault today d y m dd c base n=0 tmp
+  w=$(writer); vault=$(tenant_get vault); [[ -n $vault ]] || die "the tenant declares no vault"
+  today=$(date +%F)
+  say "Seeding $w in $vault (these writes are into the owner's vault, as $TENANT)"
+  shopt -s nullglob
+  for d in "$FIXTURES"/????-??-??; do
+    base=$(basename "$d"); [[ $base < $today ]] || { echo "skip $base: today and later are never digested"; continue; }
+    IFS=- read -r y m dd <<<"$base"
+    for c in "$d"/*.md; do
+      n=$((n+1)); local conv; conv=$(basename "$c" .md)
+      [[ $conv =~ ^[a-z0-9-]+$ ]] || die "conversation name '$conv' must be lowercase letters, digits and hyphens"
+      tmp=$(mktemp); sed -E "s/^instance:.*/instance: $w/" "$c" > "$tmp"; chmod 0644 "$tmp"
+      sudo -u "$TENANT" install -d -m 0755 "$vault/20-Daily/Transcripts/$y/$m/$dd/$w"
+      sudo -u "$TENANT" install -m 0644 "$tmp" "$vault/20-Daily/Transcripts/$y/$m/$dd/$w/$conv.md"; rm -f "$tmp"
+      echo "  $base/$conv"
+    done
+  done
+  (( n > 0 )) || die "no *.md files under $FIXTURES/YYYY-MM-DD/"
+  echo "$n file(s) seeded."
+}
+
+stage_digest() {
+  local w vault; w=$(writer); vault=$(tenant_get vault)
+  # Look before calling a model: are there transcripts for this writer on THIS server, on a day that is already over?
+  say "Transcripts on this server for $w (read-only)"
+  local today files past
+  today=$(date +%F)
+  files=$(sudo find "$vault/20-Daily/Transcripts" -type f -path "*/$w/*.md" 2>/dev/null | sort || true)
+  [[ -n $files ]] || die "no transcript files for $w under $vault/20-Daily/Transcripts: nothing to digest (stage: seed, or talk to the agent first)"
+  past=$(while IFS= read -r f; do d=$(echo "$f" | sed -E "s#.*/Transcripts/([0-9]{4})/([0-9]{2})/([0-9]{2})/.*#\1-\2-\3#"); [[ $d < $today ]] && echo "$f"; done <<<"$files")
+  echo "$(wc -l <<<"$files") transcript file(s), $(grep -c . <<<"$past") on days before today (today is never digested)."
+  [[ -n $past ]] || die "every transcript is from today or later: nothing is due until local midnight has passed"
+  say "Due (read-only)"
+  local due; due=$(scripts/hive digest-now "$TENANT" --due | tee /dev/stderr)
+  grep -q "\"date\"" <<<"$due" || die "the manager reports nothing due (already digested, or the days are foreign writers): not calling the model"
+  confirm "The next step calls the tenant's model (about one call per day digested) and writes digests into the vault."
+  say "Digest"; scripts/hive digest-now "$TENANT"
+  say "Again (it should find nothing new, up to the oldest-and-newest-day limit per run)"; scripts/hive digest-now "$TENANT" || true
+  say "Citations: every ^id in a digest must be a block in that day's transcripts"
+  local bad=0 total=0 f day ids id
+  while IFS= read -r f; do
+    day=$(echo "$f" | sed -E 's#.*/Digests/([0-9]{4})/([0-9]{2})/([0-9]{2})/.*#\1/\2/\3#')
+    ids=$(sudo grep -o '\^[A-Za-z0-9-]*' "$f" | sort -u || true)
+    for id in $ids; do
+      total=$((total+1))
+      sudo grep -rqF -- "$id" "$vault/20-Daily/Transcripts/$day/$w" 2>/dev/null || { echo "  MISSING in $day: $id"; bad=$((bad+1)); }
+    done
+    echo "  checked $f"
+  done < <(sudo find "$vault/20-Daily/Digests" -name "$w.md" 2>/dev/null | sort)
+  echo "citations: $total checked, $bad missing."
+  (( bad == 0 )) || exit 1
+}
+
+stage_reset() {
+  local f w vault; f=$(folder); w=$(writer); vault=$(tenant_get vault)
+  say "Reset removes, for $TENANT / $f:"
+  echo "  - its seeded transcripts and digests under $vault/20-Daily/{Transcripts,Digests}/*/*/*/$w*"
+  echo "  - the manager's digest ledger inside its container (the next digest re-does every writer's days: a few model calls)"
+  echo "  - its answers file in the tenant's home, and its entry in $TDIR/$TENANT.json (agent and transcript group)"
+  echo "It does NOT remove the NanoClaw agent group, if an apply already created it (the reconciler never deletes). A re-declared agent with the"
+  echo "same folder reuses that group; to start truly clean use a new folder name (AGENT_ARGS=\"--folder juniper2\")."
+  confirm "This deletes files from the tenant's vault."
+  sudo find "$vault/20-Daily/Transcripts" "$vault/20-Daily/Digests" -depth \( -name "$w" -o -name "$w.md" \) -exec rm -rf {} + 2>/dev/null || true
+  tdock exec manager rm -f /state/git/digest.json || true
+  sudo rm -f "/home/$TENANT/hive-agents/$f.json"
+  local tmp; tmp=$(mktemp)
+  sudo cat "$TDIR/$TENANT.json" | "$NODE" -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8"));const f=process.argv[1],d=t.deployment;d.agents=d.agents.filter(a=>a.folder!==f);d.transcript_groups=(d.transcript_groups||[]).filter(g=>g.folder!==f);console.log(JSON.stringify(t,null,2))' "$f" > "$tmp"
+  diff -u <(sudo cat "$TDIR/$TENANT.json") "$tmp" || true
+  confirm "Write that declaration?"
+  sudo install -m 0644 "$tmp" "$TDIR/$TENANT.json"; rm -f "$tmp"
+  echo "Reset. Run: scripts/hive-trial declare   (the concierge's request is still there; scripts/hive-trial check lists it)."
+}
+
+case $STAGE in
+  check) stage_check ;;
+  declare) stage_declare ;;
+  plan) stage_plan ;;
+  apply) stage_apply ;;
+  seed) stage_seed ;;
+  digest) stage_digest ;;
+  reset) stage_reset ;;
+  all) stage_check; stage_declare; stage_plan; confirm "Apply to $(hostname)?"; stage_apply; stage_seed; stage_digest ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; [[ -z $STAGE ]] || exit 64 ;;
+esac

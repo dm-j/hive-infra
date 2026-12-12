@@ -69,3 +69,10 @@ Design: `docs/agent-creation.md`. All the code below is on branches (`hive-infra
 * The concierge as deployed does not ask for pronouns, capacity or involvement (slice 2 of the design), so step 3 supplies them.
 * The persona's text is built by code from fixed choices; the owner's own words (`about`, rules) are placed between markers and cannot close them.
 * If step 4 fails on the `render` task: the answers file must exist at the path in the declaration, readable by the tenant; the error names the field that is wrong.
+
+## Running it repeatedly: `scripts/hive-trial` (added 2026-12-11)
+
+Stages: `check`, `declare`, `plan`, `apply`, `seed`, `digest`, `reset`, `all` (the header of the script explains each). Put your choices in `~/.config/hive-trial/trial.env`
+(`TENANT=maple`, `OWNER=...`, `PRONOUNS=...`, `FIXTURES=~/hive-trial/transcripts`) and your sample transcripts in `<FIXTURES>/YYYY-MM-DD/<conversation>.md`.
+`reset` removes the declaration, answers, transcripts, digests and ledger, but not a NanoClaw group an apply has already made: use a new `--folder` for a truly clean run.
+Unproven until first run on the spare: every stage (written on a machine without Ansible or Docker; syntax-checked only).
