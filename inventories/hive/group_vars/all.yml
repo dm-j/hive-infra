@@ -123,8 +123,8 @@ hive_source_wanted: >-
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: "{{ hive_source_base }}/hive-vault-tools.git"
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.6.9
-hive_vault_tools_commit: 2748da7477df439258f301c38551286a04eed8e5
+hive_vault_tools_version: v0.6.10
+hive_vault_tools_commit: 867000560ebc9b7c552930d2346720df8ca4cbf3
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"

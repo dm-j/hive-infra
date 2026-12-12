@@ -988,6 +988,7 @@
                   'MANAGER_DIGEST_ZONE=' ~ digest_zone] if (dep.digest | default(false)) else [])
               + (['MANAGER_DIGEST_PREFIX=' ~ inventory_hostname ~ '-' ~ dep.name] if (dep.digest | default(false)) and (dep.digest_by_prefix | default(false)) else [])
               + (['MANAGER_DIGEST_WHEN_PAUSED=1'] if (dep.digest | default(false)) and (dep.digest_when_paused | default(false)) else [])
+              + (['MANAGER_DIGEST_MODEL=' ~ dep.digest_model] if (dep.digest | default(false)) and (dep.digest_model | default('')) else [])
               + (['AGENT_WRITERS=' ~ (dep.agent_writers | join(','))] if dep.agent_writers is defined else [])) | sort | join(',') }}
       ansible.builtin.assert:
         that:
