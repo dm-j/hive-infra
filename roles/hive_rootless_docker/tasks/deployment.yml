@@ -44,6 +44,15 @@
   register: hive_rootless_docker_dns
   when: hive_docker_dns | length > 0
 
+- name: "{{ deployment.name }} | drop-in directory for user@UID.service"
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user@{{ deployment.uid }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: hive_tailscale_enabled | default(false) | bool
+
 - name: "{{ deployment.name }} | the tenant's service manager starts after tailscaled (user@UID.service drop-in)"
   ansible.builtin.copy:
     content: |
