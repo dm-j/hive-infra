@@ -41,6 +41,7 @@
 #                          turn the concierge's agent request into an owner's agent: shows the persona, asks, writes the owner's answers (in the tenant's
 #                          home) and the declaration; builds nothing (then: scripts/hive dryrun, scripts/hive apply). Choices the request lacks have defaults.
 #   scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due]
+#   scripts/hive digest-failures <tenant> [--hours N]      why digests failed (class, attempts, short reason; never transcript text)
 #                          run the nightly digest pass once, by hand, inside the tenant's manager container (needs the vault-tools build with `digest now`);
 #                          --due only lists what is due and writes nothing. Uses the manager's own settings, ledger and writers, so the 03:00 job will not repeat it.
 #   scripts/hive requests <deployment>
@@ -622,6 +623,13 @@ PY
     # umask 022: a docker exec process starts with umask 0, which made the digests (0666) and their day folders (0777) world-writable; the manager's own daemon runs with 022.
     # The command runs in the manager's own container (its environment already holds the vault map, writers, prefix, zone, model and router), as the tenant.
     as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c       'umask 022; DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_ZONE=$MANAGER_DIGEST_ZONE DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest "$@"' _ "$sub" "${today[@]}"
+    ;;
+
+  digest-failures)
+    t=${1:?usage: scripts/hive digest-failures <tenant> [--hours N]}; shift
+    id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
+    need_sudo; uid=$(id -u "$t")
+    as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c 'DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest failures "$@"' _ "$@"
     ;;
 
   requests)

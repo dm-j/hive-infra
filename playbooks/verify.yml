@@ -771,6 +771,18 @@
         echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
         echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
         hb=$SVC_DIR/manager/heartbeat.json
+        fpy="import json,sys,time,datetime as D,collections as C
+        c=C.Counter()
+        for p in (sys.argv[1]+'.1',sys.argv[1]):
+          try:
+            for l in open(p):
+              try:
+                r=json.loads(l)
+                if time.time()-D.datetime.fromisoformat(r['at'].replace('Z','+00:00')).timestamp()<86400: c[r.get('class','error')]+=1
+              except Exception: pass
+          except Exception: pass
+        print(sum(c.values()),','.join(k+'x'+str(n) for k,n in sorted(c.items())))"
+        echo "manager.digest_failures=$(python3 -c "$fpy" $SVC_DIR/manager/git/digest-failures.jsonl 2>/dev/null || echo '0 ')"
         if [ -s $hb ]; then
           echo "manager.hb_age_s=$(( $(date +%s) - $(stat -c %Y $hb) ))"
           echo "manager.hb_state=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('state'))" $hb)"
@@ -984,6 +996,16 @@
         fail_msg: "Manager config of {{ dep.name }} deviates from the declaration (want {{ want_list }}): {{ o | select('match', '^manager.cfg=') | list }}"
         success_msg: "{{ dep.name }}: manager config as declared ({{ want_list }})."
         quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): digest attempts that failed in the last 24 hours"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: digests: {{ item.stdout_lines | select('match', '^manager.digest_failures=') | first | regex_replace('^manager.digest_failures=', '') }}
+          failed model attempt(s) in the last 24 h (a retry may have cured some). Reasons: scripts/hive digest-failures {{ item.item.name }}.
+      when: (item.stdout_lines | select('match', '^manager.digest_failures=[1-9]') | list | length) > 0
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
       loop_control:
         label: "{{ item.item.name }}"

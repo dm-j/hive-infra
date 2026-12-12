@@ -102,7 +102,7 @@ stage_digest() {
   local due; due=$(scripts/hive digest-now "$TENANT" --due | tee /dev/stderr)
   grep -q "\"date\"" <<<"$due" || die "the manager reports nothing due (already digested, or the days are foreign writers): not calling the model"
   confirm "The next step calls the tenant's model (about one call per day digested) and writes digests into the vault."
-  say "Digest"; scripts/hive digest-now "$TENANT"
+  say "Digest"; scripts/hive digest-now "$TENANT" || { say "It failed. Recent failure reasons (class, attempts, short detail)"; scripts/hive digest-failures "$TENANT" --hours 2 || true; die "digest failed (see above)"; }
   say "Again (it should find nothing new, up to the oldest-and-newest-day limit per run)"; scripts/hive digest-now "$TENANT" || true
   say "Citations: every [[path#^id]] in a digest must be a block in that transcript file"
   local out

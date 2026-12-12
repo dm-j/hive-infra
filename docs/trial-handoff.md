@@ -41,7 +41,7 @@ this file is Claude's: state, findings, the plan for the next build, and the ord
 ## Branches
 
 * hive-infra `main`: all trial branches merged except `trial-convert` (the transcript converter). Merged branches still exist on GitHub; delete when the operator agrees.
-* hive-vault-tools `main` = 4078263: includes `digest-typed-lines` (merged, **untagged**). Latest tag v0.6.8 = bbf47ae. Next tag: v0.6.9 (typed lines + the logging branch).
+* hive-vault-tools `main` = 2748da7 = tag v0.6.9 (typed lines + failure logging: classes timeout/connection/http/no-submission/rejected/error; retries for transient ones; `digest-failures.jsonl`; `digest failures`). Not yet applied anywhere.
 * The spare's `~/hive-infra` is on `main`.
 
 ## Typed digest lines (merged into vault-tools main, not yet deployed)
@@ -50,7 +50,7 @@ Operator decision 2026-12-11 (from the Thunderdome tests: same answer quality, a
 `- PREFERENCE: David Markham-Jones views firearms as "toys" ... [[path#^id]] ^009`. Labels: SUMMARY, DECISION, ACTION, OPEN, PREFERENCE, FACT, CORRECTION, EVENT; another variant's titles become their own uppercase label.
 Summary items are lines like the rest. An item is one line in the file, however long; never wrap it. Late arrivals append typed lines and continue the `^NNN` ids.
 
-## The logging branch (not started; build on top of `main` in hive-vault-tools, ship together with typed lines as v0.6.9)
+## The logging branch (BUILT and merged 2026-12-11, v0.6.9 = 2748da7; hive-infra branch digest-failures-visible has the pins and the display; was: build on top of `main` in hive-vault-tools, ship together with typed lines as v0.6.9)
 
 Goal: when a digest fails, the cause is recorded and visible without re-running (and paying for) the day.
 1. `digestDay` and `runNightly` return and keep a `failures` list: writer, day, error class, attempt count, first few rejection reasons. `digest now` prints it; the manager's log line carries it.
@@ -79,3 +79,6 @@ Goal: when a digest fails, the cause is recorded and visible without re-running 
 * A cleanup stage for `hive-trial` that also removes a NanoClaw group and its folder (the reconciler never deletes): find how NanoClaw deletes a group (`ncl groups delete`?) before writing it; never touch the Concierge.
 * Docs: demote the preseed/USB builder to "experimental" in `docs/blank-to-agent.md` (the operator has not answered yet); add to `docs/operator-todo.md` the roadmap note that model routing (for example a role pointing at the operator's desktop) is a job for the Operator Claude Code on the host.
 * Merge `trial-convert` when the operator agrees.
+
+## Status 2026-12-11 (after the logging build)
+Done: vault-tools v0.6.9 tagged; hive-infra branch `digest-failures-visible` (pins, `scripts/hive digest-failures`, verify PENDING line, `hive-trial digest` prints reasons on failure). Not tested on a host: the verify python snippet (no python on the Windows checkout). Next: merge the branch (operator), deploy steps 3-4 above, then re-run `role/medium-worker` on 2026-08-08 and read why it fails (`scripts/hive digest-failures maple`).
