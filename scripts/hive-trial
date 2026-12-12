@@ -12,6 +12,7 @@
 #   all       check, declare, plan, apply, seed, digest (stops at the first failure; each host change still asks)
 #
 # Choices come from the environment (or ~/.config/hive-trial/trial.env, which is sourced if present; no secrets in it):
+#   REQUEST_FILE=path to an agent request to use instead of the concierge's newest
 #   TENANT=maple  OWNER=<first name>  PRONOUNS=<she|he|they|it|none>  [MANNER=..] [RULES="..."] [AGENT_ARGS="extra scripts/hive agent add options"]
 #   FIXTURES=~/hive-trial/transcripts   your sample transcripts, laid out  <FIXTURES>/YYYY-MM-DD/<conversation>.md
 #                                       (a conversation name is lowercase letters, digits, hyphens; the file is in the format of docs/digest-trial.md
@@ -52,9 +53,11 @@ stage_check() {
 
 stage_declare() {
   [[ -n $OWNER ]] || die "set OWNER (the owner's first name) in the environment or $CONF"
+  # REQUEST_FILE: a request written by hand (when the concierge could only reply in chat); default is the newest agent request the concierge filed.
+  local REQ=(--latest); [[ -n ${REQUEST_FILE:-} ]] && REQ=(--request "$REQUEST_FILE")
   local extra=(); [[ -n ${MANNER:-} ]] && extra+=(--manner "$MANNER"); [[ -n ${RULES:-} ]] && extra+=(--rules "$RULES")
   # shellcheck disable=SC2086
-  scripts/hive agent add "$TENANT" --latest --owner "$OWNER" --pronouns "$PRONOUNS" "${extra[@]}" ${AGENT_ARGS:-}
+  scripts/hive agent add "$TENANT" "${REQ[@]}" --owner "$OWNER" --pronouns "$PRONOUNS" "${extra[@]}" ${AGENT_ARGS:-}
 }
 
 stage_plan() { scripts/hive dryrun; }
