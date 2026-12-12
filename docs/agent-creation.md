@@ -172,7 +172,7 @@ scheduled task and a channel that can deliver it. Not yet run through NanoClaw: 
 ## Open questions (need an answer before slice 3)
 
 * **Can the owner change the answers later** (new pronouns, more involvement)? Probably a `persona` request kind, owner-approved the same way. Not in the first version.
-* **Which model role?** Default `role/medium-worker` like the concierge, or `role/conversational-agent`? Undecided.
+* **Which model role?** Decided 2026-12-11 (operator): an owner-made agent defaults to `role/conversational-agent`. The concierge keeps `role/medium-worker` until decided.
 * **Does the owner see a preview?** Yes: the concierge reads the answers back (slice 2) and the apply command shows the full rendered persona (slice 3).
 * **Spend and abuse.** Each agent costs tokens. A per-tenant cap on the number of agents (say 5) keeps an owner or a confused model from creating many; the cap is the operator's setting.
 

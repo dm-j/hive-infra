@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { validateAnswers, slugOf, FOCUS } from './hive-assistant.mjs';
 
-const MODEL = 'role/medium-worker';
+const MODEL = 'role/conversational-agent';
 
 export function answersFrom({ request = null, tenant, opts = {} }) {
   const d = request?.details ?? {};

@@ -22,7 +22,7 @@ test('a request becomes answers (defaults for what it does not carry), and the a
   assert.equal(r.answers.focus_other, request.details.about);
   const a = r.tenant.deployment.agents.find((x) => x.folder === 'juniper');
   assert.equal(a.template, 'owner/juniper'); assert.equal(a.projected, true);
-  assert.deepEqual(a.config, { cli_scope: 'disabled', provider: 'pi', model: 'role/medium-worker' });
+  assert.deepEqual(a.config, { cli_scope: 'disabled', provider: 'pi', model: 'role/conversational-agent' });
   assert.equal(a.shims, undefined); assert.equal(a.wirings, undefined, 'no shims, no wiring');
   assert.equal(a.answers_file, '/home/maple/hive-agents/juniper.json');
   assert.deepEqual(r.tenant.deployment.transcript_groups.find((g) => g.folder === 'juniper'), { folder: 'juniper', writer: 'hive-maple-juniper', agent_name: 'Juniper' });
