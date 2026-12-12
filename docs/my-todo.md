@@ -155,3 +155,25 @@ Claude's own notes, state and plan are in `docs/trial-handoff.md`. This section 
 * The Concierge on maple could not write its request file; Claude will investigate (see the handoff). Nothing for you to do yet.
 * Copy this file to the Syncthing root on the live server (`/home/nanotest/Hive/my-todo.md`) the next time you are on that machine; Claude cannot reach it from here.
 * Older and still open: demote the USB/preseed builder to "experimental" in `docs/blank-to-agent.md` (say yes or no); save maple's backup password (`scripts/hive backup-key maple`, then `--acknowledge`).
+
+## Y. Before the Lumen tenant (drafted 2026-12-12; Claude's list, from `docs/status.md`, the trial and `docs/portable-agents.md`)
+
+**Decisions only you can make**
+* **Y1. Where Lumen lives.** A new tenant on this server (`hive`) next to `nanotest`, or on the new machine? Agent names must be unique across your vault (`docs/portable-agents.md`): the old `lumen` on `nanotest` and a new one cannot both run on the same vault. Say which one stops, and when.
+* **Y2. Importing the curated vault** (`status.md`: "Option A/B decision is open"). The old notes need a path into the facts/entities model, or they stay as plain files. Not started.
+* **Y3. Lumen's persona and identity.** Persona files live in `~/hive-private/`; "composable identities and includes from the instance directory" (`portable-agents.md` items 4 to 7) still await discussion. Lumen's identity is richer than Marshall's one-paragraph persona.
+* **Y4. Channels.** Telegram is "Not started" and is "the biggest single gap for usefulness". Decide which channel(s) Lumen needs on day one; the CLI-only chat we use now is a test tool.
+
+**Must be built or finished (Claude, on your say-so)**
+* **Y5. Deploy the digest chain (v0.6.10)** and test the fallback both ways (Strata up, Strata down). In progress; apply needs your go-ahead.
+* **Y6. A real catch-up of Lumen's history.** Your two sample days took 33 s (cheap-worker) or 354 s (Strata) each. Count the days first; convert all old day files (`trial-convert` is not merged); run the catch-up; check formats and citations. Decide the model for it (Strata is free but slow).
+* **Y7. Does Marshall's memory work well enough?** The first broad question ("what do you know about me?") was thin; specific ones were right. Needs a proper question set, and a look at whether he searches or only receives injected context.
+* **Y8. The agent-creation slices not built:** the Concierge asking pronouns, capacity, involvement and manner; a host-side `create_agent` shim; a way to chat with a second agent (today the CLI wiring is swapped by hand; the Concierge is currently unwired); a cap on agents per tenant (suggest 5); the per-tenant 03:00 option.
+* **Y9. Known faults from the trial:** the Concierge on maple could not write its request file (cause not found); `inference-check` gives a false ECONNREFUSED; `hive-trial reset` is untested end to end and cannot remove a NanoClaw group.
+
+**Needed on the real machine for any new tenant** (see `docs/blank-to-agent.md`; the blank-machine install itself has never been run)
+* A tenant declaration, then apply; the Ollama key as a OneCLI secret for `ollama.com`; the Strata secret if `strata-local` is wanted; the restic backup password saved off the machine (`scripts/hive backup-key`); Syncthing pairing for the vault; the Docker DNS pin takes effect only at the next Docker restart.
+
+**Not blocking** (designed, can wait): weekly/monthly rollups; sealing days; transcripts in search; the citation-support verifier; time-zone travelling; images; Reachy embodiments.
+
+**Housekeeping from the trial:** turn passwordless sudo off (`sudo scripts/hive-testsudo off`); delete merged GitHub branches; merge `trial-convert`; delete the scratch digest files in maple's manager `/tmp`; `docs/blank-to-agent.md` "experimental" decision; restore the Concierge CLI wiring when the Marshall tests are done.
