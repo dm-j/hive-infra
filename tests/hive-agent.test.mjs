@@ -48,3 +48,10 @@ test('a tenant without a vault is refused: the agent would remember nothing', ()
   const r = m.plan({ tenantFile: file(t), requestFile: file(request), opts: { owner: 'Margaret' } });
   assert.ok(r.errors.some((e) => e.includes('remember nothing')));
 });
+test("an older tenant gets the digest settings it lacks; a choice it already made is kept", () => {
+  const old = tenant(); for (const k of ["digest", "digest_by_prefix", "digest_when_paused"]) delete old.deployment[k];
+  const r = m.plan({ tenantFile: file(old), requestFile: file(request), opts: {} });
+  assert.deepEqual([r.tenant.deployment.digest, r.tenant.deployment.digest_by_prefix, r.tenant.deployment.digest_when_paused], [true, true, true]);
+  old.deployment.digest_when_paused = false;
+  assert.equal(m.plan({ tenantFile: file(old), requestFile: file(request), opts: {} }).tenant.deployment.digest_when_paused, false);
+});
