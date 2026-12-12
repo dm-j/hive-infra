@@ -89,7 +89,18 @@ stage_seed() {
 
 stage_digest() {
   local w vault; w=$(writer); vault=$(tenant_get vault)
-  say "Due (read-only)"; scripts/hive digest-now "$TENANT" --due
+  # Look before calling a model: are there transcripts for this writer on THIS server, on a day that is already over?
+  say "Transcripts on this server for $w (read-only)"
+  local today files past
+  today=$(date +%F)
+  files=$(sudo find "$vault/20-Daily/Transcripts" -type f -path "*/$w/*.md" 2>/dev/null | sort || true)
+  [[ -n $files ]] || die "no transcript files for $w under $vault/20-Daily/Transcripts: nothing to digest (stage: seed, or talk to the agent first)"
+  past=$(while IFS= read -r f; do d=$(echo "$f" | sed -E "s#.*/Transcripts/([0-9]{4})/([0-9]{2})/([0-9]{2})/.*#\1-\2-\3#"); [[ $d < $today ]] && echo "$f"; done <<<"$files")
+  echo "$(wc -l <<<"$files") transcript file(s), $(grep -c . <<<"$past") on days before today (today is never digested)."
+  [[ -n $past ]] || die "every transcript is from today or later: nothing is due until local midnight has passed"
+  say "Due (read-only)"
+  local due; due=$(scripts/hive digest-now "$TENANT" --due | tee /dev/stderr)
+  grep -q "\"date\"" <<<"$due" || die "the manager reports nothing due (already digested, or the days are foreign writers): not calling the model"
   confirm "The next step calls the tenant's model (about one call per day digested) and writes digests into the vault."
   say "Digest"; scripts/hive digest-now "$TENANT"
   say "Again (it should find nothing new, up to the oldest-and-newest-day limit per run)"; scripts/hive digest-now "$TENANT" || true
