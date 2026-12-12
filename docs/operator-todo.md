@@ -309,3 +309,7 @@ Follow `docs/blank-to-agent.md` on the sacrificial desktop, as a newcomer would,
 read-only, short expiry) and paste it when the installer asks. Have an Ollama Cloud API key (with a spending limit) ready. Afterwards: copy the backup
 password off the machine (`scripts/hive backup-key NAME`, then `--acknowledge`), run `scripts/hive backup-restore-test NAME`, revoke the token,
 and send the failures to Claude (the last 60 lines of `~/.config/hive-install/install.log`; the `hive-install` skill knows the traps).
+
+## Roadmap note (2026-12-11): model routing is the Operator's job
+
+Changes such as "point this role at my desktop's big model" (a PrefixRouter role with a `100.x` target, to spare the Ollama allowance for the digest catch-up) are the small configuration changes the Operator Claude Code on the host is for: the operator asks in plain words, the Operator proposes the exact change, the operator approves it, `verify` checks it. Low priority; see `docs/my-todo.md` Z3 and `docs/trial-handoff.md`.

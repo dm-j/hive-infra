@@ -134,14 +134,24 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ---
 
-## Z. Before the maple agent trial (added 2026-12-10)
+## Z. The maple agent trial (updated 2026-12-11, late)
 
-**Z1. The spare needs source checkouts and a current copy of hive-infra.** Done 2026-12-10 for the source: `~/hive-vault-dev` (has v0.6.8 at bbf47ae) and `~/hive-nanoclaw-dev` (has hive-v0.1.12) were cloned with the read-only token. `~/hive-console-dev` was NOT (no repository `dm-j/hive-console` is readable with that token); the dry run will say whether maple needs it.
-* Still to do: `~/hive-infra` on the spare is a copy, not a git checkout, and predates the merges. Replace it with a clone of `main` (or copy it across again), keeping `dev-readonly-token` and `logs/`.
-* Done when: `grep hive_vault_tools_version ~/hive-infra/inventories/hive/group_vars/all.yml` prints `v0.6.8`. Then tell Claude, who runs the dry run for maple (`docs/digest-trial.md`). Nothing is applied until you say so.
+Claude's own notes, state and plan are in `docs/trial-handoff.md`. This section is only what **you** do or decide.
 
-**Z2. Do not forget: the vault-tools failure-logging branch (agreed 2026-12-11, NOT started).** A failed digest today keeps no reason (`runNightly` drops the error; the manager's log has only counts; nothing persists). The plan: return and log a failures list with an error class (timeout, router HTTP status, DNS or connection, bad JSON, validation rejection), per-call metadata without prompt or transcript text, a failure history file in the manager's state folder, a PENDING line in `verify`, and retries with backoff for transient classes. It becomes `hive-vault-tools` v0.6.9 and a pin bump here.
-* What you do: tell Claude "start the vault-tools logging branch". Claude builds and tests it on a branch and tells you when it is ready to merge.
-* Done when: `digest now` after a forced failure prints the cause, and the manager's log line carries it.
+**Z1. The spare (done 2026-12-11; keep for rebuilds).** The spare uses the `test-server` inventory. Its GitHub repositories are private and root has no credentials, so `~/.config/hive-install/extra-vars.yml` points Ansible at local clones: `~/hive-nanoclaw-dev`, `~/hive-vault-dev`, `~/PrefixRouter-dev` (cloned with the read-only token; `hive_nanoclaw_repo`, `hive_vault_tools_repo`, `hive_prefixrouter_repo`). `~/hive-infra` is a real clone of `main`. `~/hive-console-dev` was not cloned (no readable repository). Old copy: `~/hive-infra.old-20261210`.
+* Done when: `scripts/hive-trial check` runs on the spare. To delete when you are happy: `rm -rf ~/hive-infra.old-20261210`.
 
-**Z3. Later, not urgent (2026-12-11):** ask the Operator Claude Code on the host to point a model role at your desktop's big model (a router role pointing at a `100.x` address), so the digest catch-up does not use your Ollama allowance. Model routing is the Operator's kind of job: small configuration changes you approve one at a time.
+**Z2. Do not forget: the vault-tools logging branch (agreed 2026-12-11, NOT started).** A failed digest keeps no reason today. The plan is in `docs/trial-handoff.md` (section "The logging branch") and ships together with the typed digest lines (already merged into vault-tools `main`) as v0.6.9.
+* What you do: tell Claude "start the vault-tools logging branch", and later approve the deploy steps one at a time (apply on the spare, deleting the three old digests so they regenerate in the new format; you have already said the old digests may be deleted).
+* Done when: `digest now` after a forced failure prints the cause and the manager's log line carries it; the three digests are regenerated with lines like `- PREFERENCE: ...` and no section headers.
+
+**Z3. Later, not urgent:** ask the Operator Claude Code on the host to point a model role at your desktop's big model (a router role pointing at a `100.x` address), so the digest catch-up does not use your Ollama allowance. Model routing is the Operator's kind of job: small configuration changes you approve one at a time.
+
+**Z4. Decisions and chores waiting for you**
+* `role/medium-worker` could not make a digest (twice); the digest stays on `role/cheap-worker`. Revisit when the logging branch shows why.
+* Passwordless sudo on the spare is ON until the next reboot. Turn it off when you stop testing: `sudo scripts/hive-testsudo off` (`scripts/hive-testsudo status` shows the state).
+* Merged branches are still on GitHub (`concierge-creates-agents`, `roadmap-remote-install`, `my-todo`, `fix-z1`, `fix-sudo-cache`, `boot-dns`, `trial-script`, `fix-dropin-dir`, `agent-add-enables-digest`, `agent-default-model`, `trial-citations`, `digest-umask`; vault-tools `digest-own-writers`, `digest-typed-lines`). Say "delete the merged branches" and Claude does it.
+* `trial-convert` (the converter for your old day files) is not merged: say "merge trial-convert" when you want it.
+* The Concierge on maple could not write its request file; Claude will investigate (see the handoff). Nothing for you to do yet.
+* Copy this file to the Syncthing root on the live server (`/home/nanotest/Hive/my-todo.md`) the next time you are on that machine; Claude cannot reach it from here.
+* Older and still open: demote the USB/preseed builder to "experimental" in `docs/blank-to-agent.md` (say yes or no); save maple's backup password (`scripts/hive backup-key maple`, then `--acknowledge`).

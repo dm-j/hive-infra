@@ -76,3 +76,7 @@ Stages: `check`, `declare`, `plan`, `apply`, `seed`, `digest`, `reset`, `all` (t
 (`TENANT=maple`, `OWNER=...`, `PRONOUNS=...`, `FIXTURES=~/hive-trial/transcripts`) and your sample transcripts in `<FIXTURES>/YYYY-MM-DD/<conversation>.md`.
 `reset` removes the declaration, answers, transcripts, digests and ledger, but not a NanoClaw group an apply has already made: use a new `--folder` for a truly clean run.
 Unproven until first run on the spare: every stage (written on a machine without Ansible or Docker; syntax-checked only).
+
+## Where the trial stands (2026-12-11)
+
+The agent (Marshall) is declared, applied and verified on the spare; two real days of transcripts are seeded; three digests exist (old format, all 145 citations resolve). The next build (typed digest lines and failure logging, v0.6.9) and the deploy steps are in `docs/trial-handoff.md`; the operator's own to-do is `docs/my-todo.md` section Z.

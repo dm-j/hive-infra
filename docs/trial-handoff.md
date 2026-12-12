@@ -1,0 +1,81 @@
+# The maple agent trial: where it stands and what is left (written 2026-12-11, late; update it as you go)
+
+This file exists so that work survives a loss of conversation context. Read it first when resuming. The operator's own to-do list is `docs/my-todo.md` (section Z);
+this file is Claude's: state, findings, the plan for the next build, and the order of the steps.
+
+## Setup that is easy to forget
+
+* The test machine ("the spare") is ssh alias `hive` (david@hive). Its only tenant is `maple` (uid 1001). It uses `HIVE_INVENTORY=inventories/test-server/hosts.yml`.
+* The GitHub repositories are private and root has no credentials. `~/.config/hive-install/extra-vars.yml` on the spare points Ansible at local clones:
+  `hive_nanoclaw_repo: /home/david/hive-nanoclaw-dev`, `hive_vault_tools_repo: /home/david/hive-vault-dev`, `hive_prefixrouter_repo: /home/david/PrefixRouter-dev`.
+  A new pin means fetching tags in the matching clone first (`git -C ~/hive-vault-dev fetch --tags origin`, using the read-only token as below). The NanoClaw build under
+  `/opt/hive/nanoclaw/<commit12>/repo` has `origin` set to the local clone (set with sudo).
+* Read-only token: `~/hive-infra/dev-readonly-token` on the spare (0600). Use it only through `git -c credential.helper='!f(){ echo username=x-access-token; echo password=$(cat $HOME/hive-infra/dev-readonly-token); };f'` with `GIT_TERMINAL_PROMPT=0`. Never print it or put it in a git config.
+* Passwordless sudo on the spare was switched ON by `sudo scripts/hive-testsudo on` (2026-12-11). It ends at the next reboot, or with `sudo scripts/hive-testsudo off`. Check: `scripts/hive-testsudo status`.
+* The trial is run with `scripts/hive-trial <stage>` (check, declare, plan, apply, seed, digest, reset, all); see the header of the script and `docs/digest-trial.md`.
+  Choices: `OWNER=David PRONOUNS=he REQUEST_FILE=~/hive-trial/marshall-request.json`; sample transcripts in `~/hive-trial/transcripts/YYYY-MM-DD/old-day.md`.
+  `scripts/hive-trial-convert.mjs` (on branch `trial-convert`, NOT merged) turned the operator's old day files into that layout through the vault tools' own parser and producer.
+* Windows PC quirks: CRLF working copies (normalise before patching), no Ansible, no Python; use a patch script file in the scratchpad rather than long `node -e` strings.
+
+## State of maple (2026-12-11 22:55 local)
+
+* Agent **Marshall** (folder `marshall`, writer `hive-maple-marshall`): declared with `template: owner/marshall`, `projected: true`, provider pi, **model `role/conversational-agent`**, `cli_scope: disabled`, no shims, no wiring (no way to chat with him yet).
+  His NanoClaw group exists (`ag-e82fe2e7-467e-479d-ac07-1308bca2d31f`). His persona file (`groups/marshall/CLAUDE.md`) had NOT appeared yet: NanoClaw may compose it at his first container start. Unproven.
+  The live model was changed with `ncl groups config update` and the declaration edited to match; the agents declaration file the reconciler reads is regenerated at the next apply, so `verify` may report a model difference until then.
+* maple's declaration (`/etc/hive/tenants.d/maple.json`) now has `digest`, `digest_by_prefix`, `digest_when_paused` all true. Manager digests at 03:00 local (`MANAGER_DIGEST_AFTER_MIN=180`), model `role/cheap-worker`, variant `memory`.
+* An apply ran and `verify` passed (2026-12-11 evening). It also created the boot-time DNS settings: `~/.config/docker/daemon.json` (DNS 100.100.100.100) and the `user@1001.service` start-order drop-in. Those take effect at the next Docker start (never restarted by apply).
+* Seeded transcripts: `Transcripts/2026/08/08/hive-maple-marshall/old-day.md` and `2026/12/02/...` (the operator's Lumen days, 126 and 48 messages). The Concierge's own chats are recorded as `hive-maple-concierge`.
+* Digests written (OLD format, section headers): `20-Daily/Digests/2026/08/08/hive-maple-marshall.md`, `2026/12/02/hive-maple-marshall.md`, `2026/12/10/hive-maple-concierge.md`. All 145 citations resolve. Ledger: `/home/maple/vault-services/manager/git/digest.json`; last nightly pass stamp `.../manager/git/digest-last-run` = 2026-12-11.
+  The operator authorised deleting these three files so they are regenerated in the new format (keep the transcripts). See "Deploy sequence": do it AFTER the new build runs, not before, or the 03:00 pass regenerates them in the old format.
+
+## Findings (all unfixed unless marked)
+
+1. **Failure reasons are lost.** `runNightly` (src/digest.mjs, `if (r.status === "failed") { out.failed++; continue; }`) drops `error` and `rejections`; `digest now` and the manager log print counts only; nothing persists. One of the first two digest runs failed on 2026-08-08 and could not be explained afterwards (a re-run succeeded). See "The logging branch".
+2. **`role/medium-worker` cannot produce a digest** for 2026-08-08: twice `no accepted digest for part 1`, 1 call, 54-58 s, 0 rejections (the model's answer never became a digest the code accepted). Cause unknown until the logging branch shows what came back.
+3. Model comparison on 2026-08-08 (one chunk, 126 blocks): `cheap-worker` (DeepSeek Flash) 56 items, 1501 words, 66 blocks cited, 33 s, best and cheapest; `conversational-agent` (Gemma 4) 18 items, 402 words, 7 s, got "Monday" wrong (2026-08-11; the Monday after Saturday 08-08 is 08-10) and has one "Decision" about 9mm versus .22LR/.380 not yet checked against the transcript. Operator decision: the digest stays on `role/cheap-worker` (cheap catch-up; later maybe a big model on the operator's desktop through the router; that is a job for the Operator Claude Code on the host).
+4. **The Concierge on maple could not write its request file** ("file writes were not available to me"; it also could not read `status.md` or the request format). It replied in chat only, so `scripts/hive requests maple` showed nothing and the request was transcribed by hand. Cause not found (the mount `groups/concierge` -> `/workspace/agent` is writable). Needs investigation; without it a real owner cannot create agents by talking to the Concierge.
+5. `scripts/hive inference-check` / `scripts/hive-inference-probe.mjs`: runs as the tenant, which cannot read a checkout in a private home; and it probes a published port that the router deliberately does not have (false alarm). Fix: run from a world-readable copy; probe through `docker exec` or the gateway.
+6. Fixed and merged: sudo password cache false positive; boot-time DNS (+ drop-in directory); digest files and folders world-writable (`docker exec` starts with umask 0; `digest-now` now runs `umask 022`); `agent add` sets the digest settings an older tenant lacks; owner-agent default model is `role/conversational-agent`; the trial citation check reads `[[path#^id]]` links.
+7. The test inventory needs an `extra-vars` local-repo override for each private repository (three so far). Consider a single `hive_source_local_dir` or a documented step in `docs/test-server.md`.
+
+## Branches
+
+* hive-infra `main`: all trial branches merged except `trial-convert` (the transcript converter). Merged branches still exist on GitHub; delete when the operator agrees.
+* hive-vault-tools `main` = 4078263: includes `digest-typed-lines` (merged, **untagged**). Latest tag v0.6.8 = bbf47ae. Next tag: v0.6.9 (typed lines + the logging branch).
+* The spare's `~/hive-infra` is on `main`.
+
+## Typed digest lines (merged into vault-tools main, not yet deployed)
+
+Operator decision 2026-12-11 (from the Thunderdome tests: same answer quality, about 40% fewer search calls): a digest has **no section headers**; every item is one line that starts with its type:
+`- PREFERENCE: David Markham-Jones views firearms as "toys" ... [[path#^id]] ^009`. Labels: SUMMARY, DECISION, ACTION, OPEN, PREFERENCE, FACT, CORRECTION, EVENT; another variant's titles become their own uppercase label.
+Summary items are lines like the rest. An item is one line in the file, however long; never wrap it. Late arrivals append typed lines and continue the `^NNN` ids.
+
+## The logging branch (not started; build on top of `main` in hive-vault-tools, ship together with typed lines as v0.6.9)
+
+Goal: when a digest fails, the cause is recorded and visible without re-running (and paying for) the day.
+1. `digestDay` and `runNightly` return and keep a `failures` list: writer, day, error class, attempt count, first few rejection reasons. `digest now` prints it; the manager's log line carries it.
+2. Error classes (set where the model call is made): `timeout`, `http` (status and a short body slice), `connection` (DNS, refused: the 502 we met), `no-submission` (the model never called `submit_digest`: probably medium-worker; record that it answered and how many characters, and whether a tool call was present), `bad-json`, `rejected` (validation errors from `validateDigest`, with the reasons).
+3. Per-call metadata: role, ms, chunk number, attempt. **Never** the prompt or the transcript text. Any quoted words in messages are truncated.
+4. A failure history in the manager's state folder (`digest-failures.jsonl`, one line per failed attempt: time, writer, day, class, attempt, short reason). Survives restarts; rotate at a small size.
+5. Show it: `hive-trial digest` and `scripts/hive digest-now` print the recent failures; `playbooks/verify.yml` adds a PENDING (informational) line, "digests: N failure(s) in the last 24 h (class ...)".
+6. Retries with backoff for transient classes (`timeout`, 5xx, `connection`) before giving up; none for `rejected` unless the code already retries (check first).
+7. Tests with a fake model failing each way. Then: re-run medium-worker on 2026-08-08 and read why it fails.
+
+## Deploy sequence for v0.6.9 (each host step needs the operator's go-ahead)
+
+1. Finish and test the logging branch; merge to vault-tools `main`; tag `v0.6.9`; note the commit hash.
+2. hive-infra: bump `hive_vault_tools_version` and `hive_vault_tools_commit` in `inventories/hive/group_vars/all.yml`; update `docs/release-log.md` if a release is logged; merge.
+3. On the spare: pull hive-infra `main`; `git -C ~/hive-vault-dev fetch --tags origin` (token helper); `scripts/hive-trial plan`; then `scripts/hive-trial apply` (rebuilds the image, recreates maple's manager) and verify.
+4. Delete the three old digest files and clear their ledger entries (`/home/maple/vault-services/manager/git/digest.json`; or delete the file), as maple, in `cd /` (find fails in the operator's home otherwise). Keep the transcripts. Then `scripts/hive-trial digest` (asks first), then check the format (no `##` headers, every line `- TYPE: ...`), the citation check, and file modes (0644/0755).
+5. Compare `role/medium-worker` again on 2026-08-08 with the logging in place; record the cause of its failure.
+6. Optional: the nightly pass runs after 03:00 local; check the manager log (`"digest":"done"`) the next day.
+
+## Other things still to do (Claude)
+
+* Update `docs/my-todo.md` Z1 to cover the test-server inventory and the extra-vars overrides (done 2026-12-11 in this commit); copy `docs/my-todo.md` to the Syncthing root on the live server when next there (`/home/nanotest/Hive/my-todo.md`; not reachable from the Windows PC).
+* Investigate why the Concierge could not write files (finding 4); fix `inference-check` (finding 5).
+* Slice 2 and later of `docs/agent-creation.md`: the Concierge asks pronouns, capacity, involvement, manner; a host-side `create_agent` shim; a way to chat with a second agent (a channel or a change to the chat command); channels offering; a cap on agents per tenant (suggest 5); a per-tenant digest hour option.
+* Confirm Marshall's persona is stamped (`groups/marshall/CLAUDE.md`) the first time his container runs; note the result here.
+* A cleanup stage for `hive-trial` that also removes a NanoClaw group and its folder (the reconciler never deletes): find how NanoClaw deletes a group (`ncl groups delete`?) before writing it; never touch the Concierge.
+* Docs: demote the preseed/USB builder to "experimental" in `docs/blank-to-agent.md` (the operator has not answered yet); add to `docs/operator-todo.md` the roadmap note that model routing (for example a role pointing at the operator's desktop) is a job for the Operator Claude Code on the host.
+* Merge `trial-convert` when the operator agrees.
