@@ -52,6 +52,9 @@ export function addAgent(tenant, answers) {
   const next = structuredClone(tenant);
   const nd = next.deployment;
   // No wiring: the terminal chat reaches only the agent wired to cli/local (the concierge). This agent is reached through a channel, once one is added.
+  // A tenant made before owner-made agents has none of the memory settings: without them the manager digests nothing (no writers, no prefix) and
+  // `scripts/hive digest-now` has nothing to run. Set what is missing; never turn off what the tenant already chose.
+  for (const k of ["digest", "digest_by_prefix", "digest_when_paused"]) if (nd[k] === undefined) nd[k] = true;
   nd.agents = [...(nd.agents ?? []), {
     folder, name: answers.name, template: `owner/${folder}`, answers_file: answersFile,
     config: { cli_scope: 'disabled', provider: 'pi', model: MODEL }, projected: true, timezone: answers.timezone,
