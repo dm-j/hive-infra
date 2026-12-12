@@ -622,7 +622,7 @@ PY
     uid=$(id -u "$t")
     # umask 022: a docker exec process starts with umask 0, which made the digests (0666) and their day folders (0777) world-writable; the manager's own daemon runs with 022.
     # The command runs in the manager's own container (its environment already holds the vault map, writers, prefix, zone, model and router), as the tenant.
-    as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c       'umask 022; DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_ZONE=$MANAGER_DIGEST_ZONE DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest "$@"' _ "$sub" "${today[@]}"
+    as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c       'umask 022; DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_ZONE=$MANAGER_DIGEST_ZONE DIGEST_MODEL=$MANAGER_DIGEST_MODEL DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest "$@"' _ "$sub" "${today[@]}"
     ;;
 
   digest-failures)

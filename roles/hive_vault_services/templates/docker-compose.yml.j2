@@ -158,6 +158,9 @@ services:
 {% if dep.digest_when_paused | default(false) %}
       MANAGER_DIGEST_WHEN_PAUSED: "1"
 {% endif %}
+{% if dep.digest_model | default('') %}
+      MANAGER_DIGEST_MODEL: "{{ dep.digest_model }}"
+{% endif %}
 {% endif %}
 {% if dep.agent_writers is defined %}
       AGENT_WRITERS: "{{ dep.agent_writers | join(',') }}"
