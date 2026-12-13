@@ -1426,6 +1426,26 @@
         label: "{{ item.0.item.name }}/{{ item.1 }}"
       when: item.1 in hive_system_shims
 
+- name: Verify each tenant's manifest of what is installed (docs/recipes.md)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The manifest on disk is exactly what this declaration would write (a change here means it was edited or the declaration moved on without an apply)
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/../roles/hive_manifest/templates/manifest.json.j2') }}\n"
+        dest: "{{ hive_manifest_dir }}/{{ dep.name }}.json"
+        owner: root
+        group: root
+        mode: "0644"
+      register: verify_manifest
+      failed_when: verify_manifest is changed
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        loop_var: dep
+        label: "{{ dep.name }}"
+
 - name: Verify the tenant web page (dormant unless a deployment declares `web:`)
   hosts: hive_hosts
   become: true

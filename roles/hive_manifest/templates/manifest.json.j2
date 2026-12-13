@@ -1,0 +1,53 @@
+{#- What is installed for one tenant. Built from the variables of this apply; hashes are of the files hive-infra ships. -#}
+{% set nc = dep.nanoclaw | default(false) | bool %}
+{% set files = playbook_dir ~ '/../roles/hive_nanoclaw/files/' %}
+{% set shim_ids = (dep.nanoclaw_shims.ceiling | default([])) if dep.nanoclaw_shims is defined else [] %}
+{% set ns = namespace(sys={}, web={}, agents=[]) %}
+{% for s in (shim_ids | intersect(hive_system_shims) | sort) %}
+{% set _ = ns.sys.update({s: lookup('ansible.builtin.file', files ~ 'system-shims/pool/' ~ s.split('/')[0] ~ '/' ~ s.split('/')[1] ~ '_host') | hash('sha256')}) %}
+{% endfor %}
+{% if dep.web is defined %}
+{% for f in ['auth', 'passwd', 'server', 'static', 'status'] %}
+{% set _ = ns.web.update({f ~ '.mjs': lookup('ansible.builtin.file', files ~ 'hive-web/' ~ f ~ '.mjs') | hash('sha256')}) %}
+{% endfor %}
+{% endif %}
+{% for a in dep.agents | default([]) %}
+{% set _ = ns.agents.append({'folder': a.folder, 'name': a.name | default(a.folder), 'template': a.template | default(''), 'model': (a.config | default({})).model | default(''), 'shims': a.shims | default([]) | sort}) %}
+{% endfor %}
+{% set m = {
+  'manifest_version': 1,
+  'tenant': dep.name,
+  'uid': dep.uid,
+  'host': {
+    'node': hive_node_version,
+    'restic': hive_restic_version,
+    'onecli_image': hive_onecli_image | default(''),
+    'prefixrouter_commit': hive_prefixrouter_commit,
+  },
+  'nanoclaw': ({
+    'version': hive_nanoclaw_version,
+    'commit': hive_nanoclaw_commit,
+    'agent_image': 'hive-nanoclaw-agent:' ~ hive_nanoclaw_commit[:12],
+    'host_runtime': 'built in the tenant from the pinned checkout',
+    'channels': dep.channels | default([]),
+  } if nc else none),
+  'vault_tools': ({
+    'version': hive_vault_tools_version,
+    'commit': hive_vault_tools_commit,
+    'image': 'hive-vault:' ~ hive_vault_tools_commit[:12],
+    'qmd': hive_vault_tools_qmd_version,
+    'embedding': (dep.embedding_mode | default('user')) ~ (' + remote' if (dep.embedding_remote | default(false) | bool) else ''),
+    'search': dep.search | default(false) | bool,
+    'seeker': dep.seeker | default(false) | bool,
+    'manager': dep.manager | default(false) | bool,
+    'manager_paused': dep.manager_paused | default(true) | bool,
+    'transcript': dep.transcript | default(false) | bool,
+    'digest': dep.digest | default(false) | bool,
+    'digest_model': dep.digest_model | default(''),
+    'search_transcripts': dep.search_transcripts | default(false) | bool,
+  } if (dep.vault_manager | default(false) | bool) else none),
+  'shims': {'ceiling': shim_ids | sort, 'system_shim_sha256': ns.sys},
+  'agents': ns.agents,
+  'web': ({'port': dep.web.port, 'code_sha256': ns.web} if dep.web is defined else none),
+} %}
+{{ m | to_nice_json }}

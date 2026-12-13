@@ -88,3 +88,6 @@
     # restic backups per deployment (root-owned local repository; optional tenant-configured remote): dormant unless a deployment declares `restic:`.
     - role: hive_restic
       tags: [restic, backup]
+    # What is installed for each tenant, written as a manifest (docs/recipes.md). Read-only for the tenant.
+    - role: hive_manifest
+      tags: [manifest]

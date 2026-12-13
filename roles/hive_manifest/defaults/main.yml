@@ -1,0 +1,2 @@
+# Where each tenant's manifest is written (root-owned, world-readable: the tenant and its Concierge may read it, nothing the tenant runs may change it).
+hive_manifest_dir: /var/lib/hive-manifest
