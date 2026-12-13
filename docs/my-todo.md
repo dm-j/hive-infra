@@ -141,6 +141,13 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 Claude's own state notes are in `docs/trial-handoff.md` (read that first when resuming). This section is what **you** do or decide. Finished things are not listed.
 
 **Z1. Waiting for you (Claude is ready; each is a host change)**
+0. **Try Telegram on maple** (hive-v0.1.15 is applied; maple declares `channels: [telegram]`; the token is yours alone, Claude never sees it):
+   1. In Telegram, message @BotFather, send `/newbot`, follow the prompts, copy the token.
+   2. On the spare, in your own terminal: `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive channel-secret maple telegram` and paste the token when asked (nothing is echoed). It stores two OneCLI secrets (granted to the NanoClaw host identity only) and adds a placeholder key to maple's `.env`.
+   3. maple's `.env` ALREADY holds the placeholder line from my first apply (`TELEGRAM_BOT_TOKEN=1000000000:hive-placeholder...`); that is fine, step 2 leaves it. (Fresh tenants get it from step 2 only.)
+   4. Say "restart maple's NanoClaw" (Claude restarts the unit; it starts the Telegram adapter through the gateway).
+   5. Pairing: Claude walks you through it (a code sent to your bot). Note: a paired Telegram user is not an owner on a Hive tenant (the CLI user is); say if you want that changed, and who may talk to the agent (unknown-sender policy).
+   *Done when:* `scripts/hive verify` is PASS with no "token not stored" note for maple, and your bot answers you.
 *Done 2026-12-13: the apply on maple (page code fixed, manifest written, verify PASS from the branch `fix-verify-manifest`, now merged).*
 1. **Set the page password and open it** (if you have not yet): `cd ~/hive-infra && scripts/hive web-password maple` (own terminal; it prints the password once and then the addresses: `https://hive.tail1527b2.ts.net:8480` on the tailnet). `--urls` prints only the addresses. Done when you sign in, see the agents and a chat box.
 2. **Put the two new read-only shims on maple's Concierge** (`tenant_status`, `agent_list`): Claude adds them to the ceiling and the Concierge's grants with `scripts/hive tenant set` and applies. Say "deploy the shims". Done when the Concierge answers "is everything working?" from the tool.
