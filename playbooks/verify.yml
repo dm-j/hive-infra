@@ -1192,7 +1192,7 @@
           - "'prefab=same' in o"
           - "'unit_enabled=enabled' in o"
           - "'lockdown=1' in o"
-          - "('egress=' ~ (item.item.egress_hosts | default([]) | join(','))) in o"
+          - "('egress=' ~ (((item.item.egress_hosts | default([])) + (item.item.channels | default([]) | map('extract', hive_channels, 'hosts') | flatten | list)) | unique | sort | join(','))) in o"
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"
@@ -1214,6 +1214,90 @@
         quiet: true
       when: item.item.name in hive_nanoclaw_tenants
       loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # Channels (docs/channels.md). Names and counts only, never a value. A declared channel must have its placeholder key in .env (0600); once its
+    # token is stored, the OneCLI secrets must be granted to the NanoClaw host identity and to no other agent. A channel that is NOT declared must
+    # have no key in .env (the adapter would otherwise start). "Token not stored yet" is a note, not a failure: the owner has not run channel-secret.
+    - name: Probe each deployment's channels (read-only, as the tenant)
+      ansible.builtin.shell: |
+        {% raw %}
+        d=$HOME/$NC_DIR
+        for k in $ALL_KEYS; do
+          echo "envkey.$k=$(grep -c "^$k=." $d/.env 2>/dev/null || true)"
+        done
+        echo "envmode=$(stat -c '%a' $d/.env 2>/dev/null || echo none)"
+        $NODE_BIN/node -e '
+          (async () => {
+            const b = process.env.ONECLI_URL;
+            const list = async (p) => { const j = await (await fetch(b + p)).json(); return Array.isArray(j) ? j : (j.secrets || j.agents || j.data || []); };
+            const secrets = await list("/api/secrets"), agents = await list("/api/agents");
+            const holders = {};
+            for (const a of agents) {
+              const g = await (await fetch(b + "/v1/agents/" + a.id + "/grants")).json();
+              for (const s of (g.secrets || [])) if (s.name.startsWith("channel-")) (holders[s.name] = holders[s.name] || []).push(a.identifier);
+            }
+            for (const s of process.env.WANT_SECRETS.split(",").filter(Boolean)) {
+              console.log("secret." + s + "=" + secrets.filter((x) => x.name === s).length);
+              console.log("grant." + s + "=" + (holders[s] || []).sort().join("+"));
+            }
+          })().catch((e) => console.log("probe.error=" + e.message));
+        ' 2>/dev/null
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        NC_DIR: "{{ hive_nanoclaw_dir_name }}"
+        NODE_BIN: "{{ hive_nanoclaw_node_bin }}"
+        ONECLI_URL: "http://127.0.0.1:{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | first).onecli_dashboard_port }}"
+        ALL_KEYS: "{{ hive_channels.values() | map(attribute='token_key') | join(' ') }}"
+        WANT_SECRETS: "{{ item.channels | default([]) | map('extract', hive_channels, 'secrets') | flatten | map(attribute='name') | join(',') }}"
+      become_user: "{{ item.name }}"
+      register: verify_chan
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: item.name in hive_nanoclaw_tenants
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Channels are set up as declared
+      ansible.builtin.assert:
+        that: problems | length == 0
+        fail_msg: "{{ item.item.name }}: {{ problems }}"
+        success_msg: "{{ item.item.name }}: channels {{ declared | join(', ') | default('none', true) }} as declared{{ ' (' ~ notes | join('; ') ~ ')' if notes | length else '' }}."
+        quiet: true
+      vars:
+        o: "{{ item.stdout_lines | default([]) }}"
+        declared: "{{ item.item.channels | default([]) }}"
+        problems: >-
+          {%- set out = [] -%}
+          {%- for k, c in hive_channels.items() -%}
+            {%- if k in declared -%}
+              {%- if ('envkey.' ~ c.token_key ~ '=1') not in o -%}{%- set _ = out.append(k ~ ': the placeholder key ' ~ c.token_key ~ ' is missing from .env (apply adds it)') -%}{%- endif -%}
+              {%- if 'envmode=600' not in o -%}{%- set _ = out.append('.env is not mode 600') -%}{%- endif -%}
+              {%- for s in c.secrets -%}
+                {%- if ('secret.' ~ s.name ~ '=1') in o and ('grant.' ~ s.name ~ '=nanoclaw-host') not in o -%}
+                  {%- set _ = out.append(k ~ ': secret ' ~ s.name ~ ' must be granted to the NanoClaw host identity and nobody else') -%}
+                {%- endif -%}
+              {%- endfor -%}
+            {%- elif ('envkey.' ~ c.token_key ~ '=0') not in o -%}
+              {%- set _ = out.append(k ~ ' is not declared for this tenant but ' ~ c.token_key ~ ' is in its .env') -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ out | to_json }}
+        notes: >-
+          {%- set out = [] -%}
+          {%- for k in declared if k in hive_channels -%}
+            {%- for s in hive_channels[k].secrets if ('secret.' ~ s.name ~ '=0') in o -%}
+              {%- set _ = out.append(k ~ ': token not stored yet (scripts/hive channel-secret ' ~ item.item.name ~ ' ' ~ k ~ ')') -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ out | unique | list | to_json }}
+      when: item.item.name in hive_nanoclaw_tenants
+      loop: "{{ verify_chan.results }}"
       loop_control:
         label: "{{ item.item.name }}"
 

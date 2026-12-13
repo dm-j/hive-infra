@@ -149,3 +149,11 @@ test('a feature recipe is recorded when chosen, absent when not, and malformed n
   assert.equal(buildTenant({ name: 'maple', owner: 'M', alloc, recipe: 'hive-base+telegram' }).deployment.recipe, 'hive-base+telegram');
   assert.throws(() => buildTenant({ name: 'maple', owner: 'M', alloc, recipe: 'Bad Name' }), /recipe/);
 });
+
+test('channels are recorded as a de-duplicated list when chosen, absent when not, and malformed names are refused', () => {
+  const alloc = { uid: 1001, subid_start: 165536, n: 0 };
+  assert.equal(buildTenant({ name: 'maple', owner: 'M', alloc }).deployment.channels, undefined);
+  assert.deepEqual(buildTenant({ name: 'maple', owner: 'M', alloc, channels: 'telegram, discord,telegram' }).deployment.channels, ['telegram', 'discord']);
+  assert.deepEqual(buildTenant({ name: 'maple', owner: 'M', alloc, channels: [] }).deployment.channels, undefined);
+  assert.throws(() => buildTenant({ name: 'maple', owner: 'M', alloc, channels: 'Tele gram' }), /channels/);
+});

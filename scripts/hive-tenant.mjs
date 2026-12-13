@@ -3,7 +3,7 @@
 // there, and writes ONE declaration file (JSON, which YAML reads too) into the host's tenant directory (default /etc/hive/tenants.d).
 // The playbooks read every file there (vars_plugins/hive_tenants.py), so adding a tenant never touches the repository.
 //
-//   node scripts/hive-tenant.mjs plan --name NAME [--vault none|new] [--owner "Display Name"] [--embeddings user|host] [--recipe NAME] [--timezone Z] [--dir D] [--passwd F] [--subuid F]   (JSON to stdout)
+//   node scripts/hive-tenant.mjs plan --name NAME [--vault none|new] [--owner "Display Name"] [--embeddings user|host] [--recipe NAME] [--channels a,b] [--timezone Z] [--dir D] [--passwd F] [--subuid F]   (JSON to stdout)
 //   node scripts/hive-tenant.mjs list [--dir D]
 //
 // Read-only: it writes nothing itself. scripts/hive tenant add shows the plan, asks, then installs the file with sudo.
@@ -59,7 +59,15 @@ export const newOwnerId = () => `own-${randomBytes(16).toString('hex')}`;
 export const VAULT_CHOICES = ['none', 'new'];
 export const EMBEDDING_CHOICES = ['user', 'host'];
 
-export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = newOwnerId(), vault = 'new', embeddings = 'user', recipe }) {
+export function parseChannels(v) {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
+  const out = [...new Set(list.map((x) => String(x).trim()).filter(Boolean))];
+  for (const c of out) if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(c)) throw new Error(`channels: ${JSON.stringify(c)} is not a channel name (lower-case letters, digits, hyphens)`);
+  return out;
+}
+
+export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = newOwnerId(), vault = 'new', embeddings = 'user', recipe, channels }) {
+  const chs = parseChannels(channels);
   if (recipe !== undefined && !/^[a-z0-9][a-z0-9+-]{0,63}$/.test(recipe)) throw new Error('recipe: lower-case letters, digits, hyphens and +');
   if (!VAULT_CHOICES.includes(vault)) throw new Error(`vault: use one of ${VAULT_CHOICES.join(', ')}`);
   if (!EMBEDDING_CHOICES.includes(embeddings)) throw new Error(`embeddings: use one of ${EMBEDDING_CHOICES.join(', ')}`);
@@ -72,6 +80,8 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
       name, uid, gid: uid, home, shell: '/bin/bash', groups: ['users'],
       // Which build of NanoClaw and the vault tooling this tenant runs (docs/recipes.md). Absent = the host's default recipe.
       ...(recipe ? { recipe } : {}),
+      // Chat channels this tenant may use (the host catalogue lists what exists). Declared only: the token comes later (`scripts/hive channel-secret`).
+      ...(chs.length ? { channels: chs } : {}),
       // Never change once applied: rootless Docker's files are owned by ids in this range.
       subid_start, subid_count: SUBID_COUNT,
       linger: true, rootless_docker: true,
@@ -129,7 +139,7 @@ export const parseSubids = (text) => text.split('\n').map((l) => l.split(':')).f
 export const parsePasswdUids = (text) => text.split('\n').map((l) => l.split(':')).filter((p) => p.length >= 4).flatMap((p) => [+p[2], +p[3]]).filter(Number.isFinite);
 const parsePasswdNames = (text) => text.split('\n').map((l) => l.split(':')[0]).filter(Boolean);
 
-export function plan({ name, owner, timezone, dir = TENANT_DIR, passwd = '/etc/passwd', subuid = '/etc/subuid', vault = 'new', embeddings = 'user', recipe }) {
+export function plan({ name, owner, timezone, dir = TENANT_DIR, passwd = '/etc/passwd', subuid = '/etc/subuid', vault = 'new', embeddings = 'user', recipe, channels }) {
   let p = nameProblem(name); if (p) throw new Error(`name: ${p}`);
   // The owner's name is always recorded (the page shows it; a vault's owner file carries it).
   p = ownerProblem(owner || ''); if (p) throw new Error(`owner: ${p}`);
@@ -138,7 +148,7 @@ export function plan({ name, owner, timezone, dir = TENANT_DIR, passwd = '/etc/p
   if (tenants.some((t) => t.deployment.name === name)) throw new Error(`name: a tenant called ${name} is already declared in ${dir}`);
   if (parsePasswdNames(passwdText).includes(name)) throw new Error(`name: an account called ${name} already exists on this machine`);
   const alloc = allocate({ tenants, passwdUids: parsePasswdUids(passwdText), subidRanges: existsSync(subuid) ? parseSubids(readFileSync(subuid, 'utf8')) : [] });
-  return buildTenant({ name, owner, timezone, alloc, vault, embeddings, recipe });
+  return buildTenant({ name, owner, timezone, alloc, vault, embeddings, recipe, channels });
 }
 
 function main(argv) {
@@ -146,7 +156,7 @@ function main(argv) {
   const o = {};
   for (let i = 0; i < rest.length; i += 2) o[rest[i].replace(/^--/, '')] = rest[i + 1];
   if (cmd === 'plan') {
-    try { process.stdout.write(JSON.stringify(plan({ name: o.name, owner: o.owner, timezone: o.timezone, dir: o.dir, passwd: o.passwd, subuid: o.subuid, vault: o.vault, embeddings: o.embeddings, recipe: o.recipe }), null, 2) + '\n'); }
+    try { process.stdout.write(JSON.stringify(plan({ name: o.name, owner: o.owner, timezone: o.timezone, dir: o.dir, passwd: o.passwd, subuid: o.subuid, vault: o.vault, embeddings: o.embeddings, recipe: o.recipe, channels: o.channels }), null, 2) + '\n'); }
     catch (e) { console.error(`error: ${e.message}`); process.exit(2); }
   } else if (cmd === 'list') {
     for (const t of readTenants(o.dir || TENANT_DIR)) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}\tuid ${t.deployment.uid}\t${t.deployment.syncthing_sync_port ? `sync ${t.deployment.syncthing_sync_port}` : 'no vault'}`);

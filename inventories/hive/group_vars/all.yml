@@ -131,6 +131,29 @@ hive_recipes:
     purpose: "NanoClaw with the Hive features and no chat channels, the vault services, the Concierge and owner agents."
     nanoclaw: {version: hive-v0.1.14, commit: 1e72fab9e5657b5d92ee6b2df44408f1b225aeb7}
     vault_tools: {version: v0.6.12, commit: 76eabf5eb604cf862230d7357fb70d6733be1f82}
+# ---- Chat channels (docs/channels.md). A channel ships in the fork once reviewed and is DORMANT until a deployment declares it
+# (`channels: [telegram]`) and the owner stores its token with `scripts/hive channel-secret`. The real token lives in OneCLI: the NanoClaw host
+# calls the channel's API hosts through the gateway as its own identity, and OneCLI swaps the `.env` placeholder for the token in the request.
+#   token_key     the key in the tenant .env that holds the PLACEHOLDER (the adapter starts when it is set)
+#   hosts         API hosts the host process calls (go into the unit's HIVE_EGRESS_HOSTS)
+#   secrets       OneCLI secrets `channel-secret` creates from the one token the owner pastes (name, host, how OneCLI injects it)
+#   token_regex   the shape a pasted token must have (a typo is caught before anything is stored)
+#   setup         plain-words steps only the owner can do; shown by `tenant add` and the web page
+hive_channels:
+  telegram:
+    title: Telegram
+    purpose: "Chat with the agents from Telegram (a bot you create with @BotFather; long polling, nothing inbound)."
+    token_key: TELEGRAM_BOT_TOKEN
+    placeholder: "1000000000:hive-placeholder-the-real-token-is-in-onecli"
+    token_regex: "^[0-9]+:[A-Za-z0-9_-]{35,}$"
+    hosts: [api.telegram.org]
+    secrets:
+      - {name: channel-telegram, host: api.telegram.org, inject: {pathTemplate: "/bot{value}/"}}
+      - {name: channel-telegram-files, host: api.telegram.org, inject: {pathTemplate: "/file/bot{value}/"}}
+    setup:
+      - "In Telegram, message @BotFather, send /newbot, and follow the prompts. Copy the token it gives you (do not paste it anywhere but the next step)."
+      - "On the Hive machine run: scripts/hive channel-secret <this tenant> telegram   and paste the token when asked (it is not shown)."
+      - "Ask the operator to restart this tenant's NanoClaw once, then pair the chat (the concierge will tell you the pairing code to send to your bot)."
 # The vault tooling (repo hive-vault-tools, private).
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: "{{ hive_source_base }}/hive-vault-tools.git"
