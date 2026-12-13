@@ -1265,9 +1265,9 @@
 
     - name: Channels are set up as declared
       ansible.builtin.assert:
-        that: problems | length == 0
-        fail_msg: "{{ item.item.name }}: {{ problems }}"
-        success_msg: "{{ item.item.name }}: channels {{ declared | join(', ') | default('none', true) }} as declared{{ ' (' ~ notes | join('; ') ~ ')' if notes | length else '' }}."
+        that: (problems | from_json) | length == 0
+        fail_msg: "{{ item.item.name }}: {{ problems | from_json }}"
+        success_msg: "{{ item.item.name }}: channels {{ declared | join(', ') | default('none', true) }} as declared{{ ' (' ~ (notes | from_json) | join('; ') ~ ')' if (notes | from_json) | length else '' }}."
         quiet: true
       vars:
         o: "{{ item.stdout_lines | default([]) }}"
