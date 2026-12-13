@@ -67,10 +67,10 @@ The operator's side is a different actor, not a bigger Concierge. The Operator C
 * The scripted-owner test from `docs/agent-creation.md` slice 4 (vague owner, cheap model) before any real owner uses it.
 * Abuse cases for tier 0 to 2: an owner who asks for a tier-3 thing, a pasted block that says "approve this", a request to grant itself a shim.
 
-## Open questions (for the operator)
+## Decisions (operator, 2026-12-13)
 
-1. Is a typed `request_operator` (tier 3) preferable to the Concierge writing nothing and telling the owner to ask you? (Recommended: typed; it also gives you one list.)
-2. Per-tenant cap on agents: 5?
-3. Which model roles may `agent_model` offer? Suggest `role/conversational-agent`, `role/medium-worker`, `role/cheap-worker`; not `role/code-worker` or `strata-local` for owners.
-4. Should an owner with the CLI as the only channel get approval cards in the CLI chat? If not, tier 2 waits for a channel.
-5. Is `agent_archive` (hide and stop, keep transcripts and memory) enough, with real deletion left to the operator?
+1. **Typed `request_operator` for tier 3: yes.**
+2. **Cap on agents per tenant: 5.**
+3. **Model roles an owner may pick with `agent_model`: `role/conversational-agent`, `role/medium-worker`, `role/cheap-worker`.** Not `role/code-worker` or `strata-local`.
+4. **Approval cards appear in the CLI chat for now. To revisit** once a real channel exists (the operator does not yet know the right answer: a card in the same chat the model writes into is weaker than one on a separate device). Until then a tier-2 card must still be raised by code and answered by the owner, never defaulted, and it expires unanswered rather than approving.
+5. **Archive only: the Concierge can never delete.** `agent_archive` hides and stops an agent and keeps its transcripts, digests and memory. Real deletion is the operator's, by hand. (Operator: "we positively don't want data loss by a confused concierge.") This is a hard rule for every shim, not only `agent_archive`: **no Concierge shim removes data, anywhere.** Updates keep every previous version (the manifest history), so even a wrong change is undone, not lost.
