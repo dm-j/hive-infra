@@ -669,7 +669,8 @@ PY
     id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
     need_sudo
     node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
-    [[ -f /home/$t/hive-web/passwd.mjs ]] || { echo "$t has no web page installed (declare web: {port: N} for it and apply)." >&2; exit 1; }
+    # (the tenant's home is private: the check must run as root)
+    as_root test -f /home/$t/hive-web/passwd.mjs || { echo "$t has no web page installed (declare web: {port: N} for it and apply)." >&2; exit 1; }
     # Printed on THIS terminal only. Never paste it into chat.
     as_root -u "$t" env HIVE_WEB_HOME=/home/$t "$node" /home/$t/hive-web/passwd.mjs "$@"
     ;;
