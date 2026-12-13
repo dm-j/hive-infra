@@ -180,3 +180,5 @@ Claude's own notes, state and plan are in `docs/trial-handoff.md`. This section 
 **Housekeeping from the trial:** turn passwordless sudo off (`sudo scripts/hive-testsudo off`); delete merged GitHub branches; merge `trial-convert`; delete the scratch digest files in maple's manager `/tmp`; `docs/blank-to-agent.md` "experimental" decision; restore the Concierge CLI wiring when the Marshall tests are done.
 
 **Y10. Streamline the tenant-to-agent path (2026-12-13).** The as-is steps and the cut list are in `docs/tenant-to-agent.md`. Decide which of its seven cuts to do first; Claude suggests 1 (key straight into OneCLI), 2 (chat to a named agent) and 4 (declare extra model servers in one place).
+
+**Y11. Concierge shims (design in `docs/concierge-shims.md`; the five open questions were answered 2026-12-13).** Revisit later: approval cards in the CLI chat are a stopgap until there is a real channel. Next, when you say so: Claude builds step 1 (`tenant_status`, `agent_list`) to settle the pattern, after checking how a shim raises an approval card.
