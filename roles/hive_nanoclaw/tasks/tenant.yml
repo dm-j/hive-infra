@@ -8,6 +8,8 @@
     nc_stack: "{{ hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first }}"
     nc_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     # One declaration switches debug capture on at both ends (the Seeker and NanoClaw).
+    # Hosts the NanoClaw process itself calls through the OneCLI gateway (the fork's host-egress module); e.g. a channel's API host.
+    nc_egress_hosts: "{{ dep.egress_hosts | default([]) }}"
     nc_debug: "{{ dep.debug_inference | default(false) | bool }}"
     nc_env:
       XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
@@ -21,6 +23,12 @@
   ansible.builtin.assert:
     that: dep.home_timezone is not defined or dep.home_timezone is match('^(UTC|[A-Za-z]+(/[A-Za-z0-9_+-]+)+)$')
     fail_msg: "{{ dep.name }}: home_timezone {{ dep.home_timezone | default('') }} must be an IANA zone id such as America/Chicago."
+    quiet: true
+
+- name: "{{ dep.name }} | egress hosts are plain host names"
+  ansible.builtin.assert:
+    that: nc_egress_hosts | select('match', '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$') | list | length == nc_egress_hosts | length
+    fail_msg: "{{ dep.name }}: egress_hosts must be lower-case host names only (no scheme, port or wildcard)."
     quiet: true
 
 - name: "{{ dep.name }} | git trusts the root-owned pinned source (read-only to this account)"
