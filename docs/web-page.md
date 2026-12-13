@@ -1,0 +1,38 @@
+# The tenant's browser page (hive-web)
+
+Status: **built on branch `web-status-page`, tested, not deployed.** Operator idea 2026-12-13 (my-todo Y13). A tenant owner opens a web page instead of using ssh.
+
+## What it is
+One small Node server per tenant (no dependencies; `roles/hive_nanoclaw/files/hive-web/`), run as the tenant, listening on `127.0.0.1:<port>` only. Publish it on the tailnet with
+`sudo tailscale serve --bg --https=<port> http://127.0.0.1:<port>` (the operator does this; it is not automated). Two locks: the tailnet, and a password.
+
+* **Status** (part 1, built): agents (model, chats, tools granted), host and chat connection, last local backup, digest failures in the last day, a "needs attention" list. Facts only, never message text (`docs/privacy.md`). It asks the tenant's own `ncl` socket a closed list of read verbs (`status`, `groups list`, `groups config get`, `wirings list`, `messaging-groups list`, `shims list`); the code cannot send anything else.
+* **Chat** (part 2, built): talks to whichever agent is wired to the CLI channel (`cli/local`; the page shows its name). It sends only `{text}` to `data/cli.sock`, never a route. Replies are held in memory (last 200), never written to disk or logs. The CLI channel allows one client at a time, so an ssh chat and the page push each other out.
+* **Approval cards and the secret box** (part 3, NOT built): wait for the shim approval step (see `docs/concierge-shims.md`); the secret box goes straight to OneCLI, never through the model.
+
+## Password and sessions
+* `scripts/hive web-password <tenant>`: makes a new random password (20 characters from an unambiguous alphabet, about 99 bits, shown once on your terminal, stored only as an scrypt hash in `~/.config/hive-web/auth.json`, 0600) **and signs every browser out immediately**. The server re-reads the file when it changes; no restart.
+* `scripts/hive web-password <tenant> --sessions-only`: keeps the password, signs everyone out.
+* Typing is forgiving: case, spaces and dashes do not matter.
+* Sessions are signed cookies (12 h, HttpOnly, SameSite=Strict, Secure behind `tailscale serve`); the signing secret is rotated by either command above.
+* Five wrong tries lock logins for 1, 2, 4 ... up to 15 minutes (one counter for the page, on purpose: one owner, tailnet only; the cost is that someone on the tailnet can lock the owner out for a few minutes, and the operator can end it by `web-password`).
+* The page's code is root-owned; the tenant cannot change what runs. The service is sandboxed like NanoClaw's (no new privileges, read-only system, no ssh or private directories).
+
+## On by default, and the Tailscale boot order
+* A new tenant made by `scripts/hive-tenant.mjs` gets `web: {port: 8480+n}` automatically (the same index n as its other ports, collision-checked). Apply installs the page, starts it, and publishes it with `tailscale serve --bg --https=<port>` when Tailscale is running (skipped, not failed, when it is absent or not logged in). No password exists until you run `scripts/hive web-password <tenant>`; until then the login page says so and nobody can sign in.
+* **No chicken and egg.** `tailscaled` is enabled at boot (`verify-host` asserts it) and keeps its serve settings in its own state, so after a reboot the page is published again by itself. The page listens on loopback and needs nothing from the tailnet to start; Tailscale needs nothing from Hive. Rootless services start through lingering, so the page is up with no one logged in. Verify checks the listener, and that the serve entry exists when Tailscale is on.
+* Tenants declared before this existed (maple) get it by adding `web: {port: N}` to their declaration.
+
+## Turn it on for an existing tenant (operator steps)
+1. Merge `web-status-page` to `main` and pull it on the machine that applies. Add `"web": {"port": 8480}` to the declaration (maple: `/etc/hive/tenants.d/maple.json`, deployment section). Dry run (`scripts/hive-trial plan`), then apply (host change: needs your go-ahead). `scripts/hive verify` then checks the code is byte-identical, the page listens on loopback only, the serve entry exists, and an anonymous visitor gets the login page and a 401 for data.
+2. `scripts/hive web-password <tenant>`; read the password off your own terminal and give it to the owner in person or by a private channel (never in a chat with an agent).
+3. Open `https://<machine>.<tailnet>.ts.net:<port>` (for maple: `https://hive.tail1527b2.ts.net:8480`).
+4. Done when: the owner signs in, sees the agents and chats with the one wired to the CLI channel; `web-password` makes the old browser sign in again.
+
+## Known limits (decide later)
+* Chat shows the replies from now on; the agent's own history is not loaded into the page.
+* One shared failed-login counter; no per-user accounts (one tenant, one owner).
+* Approval cards in this page stay in the same place the model writes (decision 4 of the shims design); revisit when a second device exists.
+
+## Finding for part 3 (2026-12-13): OneCLI's local API is open on loopback
+On the spare, `http://127.0.0.1:10254/api/secrets` and `/api/agents` answer without any login, and `/api/agents` returns each agent's access token. So any process running as the tenant can already create and list secrets (names, host patterns; values are not returned by the list). The secret box would therefore be a thin, fixed-shape POST (a "model server token": a host name checked against a pattern, header `Authorization`, `Bearer {value}`, then granted to the PrefixRouter agent), with the value never logged and never sent through the model. Before building it: read OneCLI 1.45's secret-create and agent-assignment calls from its own docs or source (do not guess), and decide whether the page's service should be allowed to reach that API at all (it is a bigger power than the read-only status page; the page's service unit would need the loopback port). Do not print `/api/agents` output into chat or logs.
