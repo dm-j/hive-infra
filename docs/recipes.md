@@ -33,3 +33,11 @@ Rule: a new recipe is a row here (inputs, purpose, who uses it) in the same chan
 
 ## Keeping them current
 1. A pin changes in one commit (`group_vars`), with its release-log line. 2. Apply (the operator's go-ahead). 3. The manifest changes in the same apply and `verify` passes. 4. `git log -p` on the pins and `docs/release-log.md` answer "what changed and when"; the manifest answers "what is it now".
+
+## Image garbage collection (operator, 2026-12-13: "float up to about 20, then drop the 5 least recently used; keep a long tail")
+Measured on the spare: the agent image is a 1.0 GB tarball but 3.7 GB once loaded into a tenant's Docker; a vault-services image is 0.2 GB tarball, 1.0 GB loaded. The loaded copy is paid **per tenant**, so a cap of 20 means very different things in the two places. Plan:
+* **Tarballs on the host** (`/opt/hive/images`, the long tail, cheap): keep up to **20** (agent and vault images counted together). At 20, remove the **5 least recently used** that are not protected. A source checkout (`/opt/hive/nanoclaw/<c12>`, `/opt/hive/hive-vault/<c12>`, about 2-50 MB) is never removed, so a removed tarball can always be rebuilt by an apply if a rollback needs it.
+* **Loaded images inside each tenant's Docker** (the expensive copy): keep only what the tenant's current manifest names plus the images of its **last 3 archived manifests** (rollback targets). Everything else is `docker rmi`'d there; it can be loaded again from the tarball in seconds.
+* **Protected, never collected:** anything named by a current manifest of any tenant; anything named by the newest 3 archived manifests of any tenant.
+* **"Least recently used" needs no new ledger:** an image's last use is the newest manifest or archived manifest (the timestamp in its file name) that named it; an image no manifest ever named falls back to its file time.
+* **Never automatic.** `scripts/hive images gc` prints the plan (what would go, what is protected and why, space freed); `--yes` does it, with the operator's go-ahead like any host change. Built after the per-tenant resolution step, since that is when several images exist at once. Today: 1 agent image and 5 vault images are on the spare, 4 of the vault ones unused.

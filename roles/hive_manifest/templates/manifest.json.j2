@@ -1,5 +1,7 @@
 {#- What is installed for one tenant. Built from the variables of this apply; hashes are of the files hive-infra ships. -#}
 {% set nc = dep.nanoclaw | default(false) | bool %}
+{% set rname = dep.recipe | default(hive_recipe_default) %}
+{% set rc = hive_recipes[rname] %}
 {% set files = playbook_dir ~ '/../roles/hive_nanoclaw/files/' %}
 {% set shim_ids = (dep.nanoclaw_shims.ceiling | default([])) if dep.nanoclaw_shims is defined else [] %}
 {% set ns = namespace(sys={}, web={}, agents=[]) %}
@@ -18,6 +20,7 @@
   'manifest_version': 1,
   'tenant': dep.name,
   'uid': dep.uid,
+  'recipe': {'name': rname, 'revision': rc.revision},
   'host': {
     'node': hive_node_version,
     'restic': hive_restic_version,
@@ -25,16 +28,16 @@
     'prefixrouter_commit': hive_prefixrouter_commit,
   },
   'nanoclaw': ({
-    'version': hive_nanoclaw_version,
-    'commit': hive_nanoclaw_commit,
-    'agent_image': 'hive-nanoclaw-agent:' ~ hive_nanoclaw_commit[:12],
+    'version': rc.nanoclaw.version,
+    'commit': rc.nanoclaw.commit,
+    'agent_image': 'hive-nanoclaw-agent:' ~ rc.nanoclaw.commit[:12],
     'host_runtime': 'built in the tenant from the pinned checkout',
     'channels': dep.channels | default([]),
   } if nc else none),
   'vault_tools': ({
-    'version': hive_vault_tools_version,
-    'commit': hive_vault_tools_commit,
-    'image': 'hive-vault:' ~ hive_vault_tools_commit[:12],
+    'version': rc.vault_tools.version,
+    'commit': rc.vault_tools.commit,
+    'image': 'hive-vault:' ~ rc.vault_tools.commit[:12],
     'qmd': hive_vault_tools_qmd_version,
     'embedding': (dep.embedding_mode | default('user')) ~ (' + remote' if (dep.embedding_remote | default(false) | bool) else ''),
     'search': dep.search | default(false) | bool,

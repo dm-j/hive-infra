@@ -11,7 +11,7 @@
 #                          changes, verify, and prove protected state untouched
 #   scripts/hive snapshot  print the protected-state fingerprint
 #   scripts/hive inspect   re-run the read-only as-built inspection
-#   scripts/hive tenant add [name] | list
+#   scripts/hive tenant add [name] | list | show | history | set <t> <path> <json> | unset <t> <path> | rollback <t> [seq]   (set/unset/rollback change the declaration only, archive the old one, apply nothing)
 #                          create a tenant on this running host: asks, writes its declaration to /etc/hive/tenants.d,
 #                          sets the Syncthing admin password, then dry run and (on 'apply') the build; `list` shows them
 #   scripts/hive prefixrouter-proxy <account>
@@ -293,6 +293,12 @@ case "$CMD" in
       list)
         "$NODE" scripts/hive-tenant.mjs list --dir "$TDIR"
         ;;
+      show|history|set|unset|rollback)
+        # The declaration IS the tenant's manifest; every change archives the previous version (scripts/hive-decl.mjs, docs/recipes.md).
+        need_sudo
+        recipes=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_recipes",{}).keys()))')
+        as_root "$NODE" scripts/hive-decl.mjs "$TSUB" "$@" --dir "$TDIR" --recipes "$recipes"
+        ;;
       add)
         [[ -t 0 && -t 1 ]] || { echo "tenant add asks questions: run it in an interactive terminal." >&2; exit 1; }
         ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("hive_tenants_dir") else 1)' \
@@ -389,6 +395,7 @@ PY
       *)
         echo "usage: scripts/hive tenant add [name]    create a tenant on this running host (asks first; builds only after you type 'apply')"
         echo "       scripts/hive tenant list           the tenants declared here"
+        echo "       scripts/hive tenant show|history|set|unset|rollback <tenant> ...   the declaration (manifest) and its archive"
         [[ $TSUB == help ]] || exit 64
         ;;
     esac
