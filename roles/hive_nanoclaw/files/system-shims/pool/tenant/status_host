@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim; deployed into a pool only when a deployment's ceiling names tenant/status).
+// Shim `tenant/status`: one-screen health summary of this account (agents, chats, host connection, last backup). READ ONLY: it sends a closed list of
+// read verbs to the account's own ncl socket, reads one status file, and prints names and settings, never message text or secrets.
+const net = require('node:net');
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+
+if (process.argv[2] === '--help') {
+  process.stdout.write(JSON.stringify({
+    description: 'Use when the owner asks whether everything is working, whether a chat is connected, or whether their backups ran. Not for how things work or what was said in conversations.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    timeoutMs: 30000,
+  }) + '\n');
+  process.exit(0);
+}
+
+// The only requests this script can make (a closed list, not a filter).
+const READ = new Set(['status', 'groups list', 'groups config get', 'wirings list', 'messaging-groups list']);
+
+function socketPath(env = process.env) {
+  if (env.HIVE_NCL_SOCKET) return env.HIVE_NCL_SOCKET;
+  // <home>/nanoclaw-shims/state/<folder> -> <home>/nanoclaw/data/ncl.sock
+  const state = env.NANOCLAW_SHIM_STATE_DIR;
+  if (!state) throw new Error('not run by NanoClaw (no state directory)');
+  return path.join(path.dirname(path.dirname(path.dirname(state))), 'nanoclaw', 'data', 'ncl.sock');
+}
+
+function ncl(sock, command, args = {}) {
+  if (!READ.has(command)) throw new Error(`refused: ${command}`);
+  return new Promise((resolve, reject) => {
+    const c = net.createConnection(sock);
+    let buf = '';
+    const t = setTimeout(() => { c.destroy(); reject(new Error('the host did not answer')); }, 15000);
+    c.on('connect', () => c.write(JSON.stringify({ id: randomUUID(), command, args }) + '\n'));
+    c.on('data', (d) => {
+      buf += d.toString('utf8');
+      const i = buf.indexOf('\n');
+      if (i < 0) return;
+      clearTimeout(t); c.end();
+      try {
+        const r = JSON.parse(buf.slice(0, i));
+        if (r.ok) resolve(r.data); else reject(new Error(`${command}: ${r.error?.message ?? 'failed'}`));
+      } catch (e) { reject(e); }
+    });
+    c.on('error', (e) => { clearTimeout(t); reject(new Error(`cannot reach the host (${e.code ?? e.message})`)); });
+  });
+}
+
+async function describeAgents(sock) {
+  const groups = await ncl(sock, 'groups list');
+  const wirings = await ncl(sock, 'wirings list');
+  const mgs = await ncl(sock, 'messaging-groups list');
+  const chat = new Map(mgs.map((m) => [m.id, m.name || m.channel_type]));
+  const out = [];
+  for (const g of groups) {
+    const cfg = await ncl(sock, 'groups config get', { id: g.id });
+    const where = wirings.filter((w) => w.agent_group_id === g.id).map((w) => chat.get(w.messaging_group_id) ?? 'a chat');
+    out.push({ name: g.name, folder: g.folder, model: cfg.model ?? 'default', chats: [...new Set(where)], created: String(g.created_at).slice(0, 10) });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function formatAgents(list) {
+  if (!list.length) return 'No agents.';
+  return list.map((a) => `- ${a.name} (folder ${a.folder}): model ${a.model}; chats: ${a.chats.length ? a.chats.join(', ') : 'none'}; created ${a.created}`).join('\n');
+}
+
+const CAP = 5; // agents per tenant (operator, 2026-12-13)
+
+function homeDir(env = process.env) {
+  if (env.HIVE_TENANT_HOME) return env.HIVE_TENANT_HOME;
+  const state = env.NANOCLAW_SHIM_STATE_DIR;
+  return state ? path.dirname(path.dirname(path.dirname(state))) : '';
+}
+
+function kv(file, key) {
+  try {
+    const m = fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.startsWith(key + '=')).pop();
+    return m ? m.slice(key.length + 1).trim() : '';
+  } catch { return ''; }
+}
+
+function ago(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return 'unknown';
+  if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' minutes ago';
+  if (sec < 172800) return Math.round(sec / 3600) + ' hours ago';
+  return Math.round(sec / 86400) + ' days ago';
+}
+
+(async () => {
+  try {
+    const sock = socketPath();
+    const lines = [];
+    const st = await ncl(sock, 'status');
+    const chans = st.channels || [];
+    const down = chans.filter((c) => !c.connected);
+    lines.push('Host: running since ' + String(st.started_at).slice(0, 16).replace('T', ' ') + ' UTC; chats connected ' + (chans.length - down.length) + ' of ' + chans.length + (down.length ? ' (NOT connected: ' + down.map((c) => c.instance).join(', ') + ')' : '') + '.');
+    const agents = await describeAgents(sock);
+    lines.push('Agents: ' + agents.length + ' of ' + CAP + ' allowed.');
+    lines.push('Agent names: ' + (agents.map((a) => a.name).join(', ') || 'none') + '.');
+    const home = homeDir();
+    const last = Number(kv(path.join(home, '.local', 'state', 'hive-backup', 'status.env'), 'last_success'));
+    lines.push('Last local backup: ' + (last ? ago(Math.floor(Date.now() / 1000) - last) : 'none recorded') + '.');
+    process.stdout.write(lines.join('\n') + '\n');
+  } catch (e) {
+    process.stderr.write('Could not read the status: ' + e.message + '. Tell the administrator.\n');
+    process.exit(1);
+  }
+})();
