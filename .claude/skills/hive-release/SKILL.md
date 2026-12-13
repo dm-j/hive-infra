@@ -52,8 +52,8 @@ skill.
 5. **Commit and tag.** Commit message states what and why, ends with the attribution line your session specifies. Then
    `git tag -a hive-vX.Y.Z -m "<one line>"`, `git push origin hive --tags`. Evidence: `git rev-parse hive-vX.Y.Z^{commit}`
    (the hash you pin).
-6. **Pin in hive-infra.** In `inventories/hive/group_vars/all.yml` set `hive_nanoclaw_version` and `hive_nanoclaw_commit`
-   (full 40-char hash). If a vault-tools release is part of this, set `hive_vault_tools_version/commit` too. Evidence: the diff
+6. **Pin in hive-infra.** In `inventories/hive/group_vars/all.yml` set `nanoclaw.version` and `nanoclaw.commit` of the recipe (`hive_recipes.hive-base`) and bump its `revision`
+   (full 40-char hash). If a vault-tools release is part of this, set the recipe's `vault_tools.version/commit` too. Evidence: the diff
    shows exactly those lines.
 7. **Lint and dry run.** `scripts/hive lint` (zero failures), `scripts/hive dryrun --tags nanoclaw`. Evidence: failures 0; the
    changed-task list is what this release should change (commands that merely probe report "changed" in check mode; that is
@@ -75,7 +75,7 @@ skill.
 14. **Report** (below).
 
 ## Rollback
-Set `hive_nanoclaw_version`/`commit` back to the previous release (its source directory and image tarball are still on the host),
+Set the recipe's `nanoclaw.version`/`commit` back to the previous release (and bump its revision) (its source directory and image tarball are still on the host),
 `scripts/hive dryrun`, ask, apply, verify, restart groups, smoke test, log the rollback as its own entry. Database migrations
 from Hive modules are additive and are not reverted; say so in the report if the rolled-back release added one.
 

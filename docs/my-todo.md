@@ -197,3 +197,7 @@ Claude's own notes, state and plan are in `docs/trial-handoff.md`. This section 
 
 **Y16 update (2026-12-13):** the four unused vault-services images were removed (tarballs on the host, copies in maple's Docker and in the builder's); 76eabf5eb604 and the agent image remain.
 **The page on maple (2026-12-13):** installed and running by the apply (12 changed, 0 failed); published on the tailnet as `https://hive.tail1527b2.ts.net:8480`. Your part: `scripts/hive web-password maple` in your own terminal; then open the address. `fix-verify-web` makes verify understand the page (merge it, then `VERIFY: PASS`).
+
+**Y14 progress (2026-12-13):** `docs/recipes.md` written (artifacts, recipes, the manifest). The tenant manifest is built on branch `tenant-manifest` (not merged, not applied): written by every apply to `/var/lib/hive-manifest/<tenant>.json`, checked by `verify`, shown by `scripts/hive manifest <tenant> [--live]`. Tested read-only on the spare: renders for maple and `--live` agrees with what runs. Your part: merge it when you are happy, and it appears at the next apply.
+
+**Y16. Image garbage collection (operator, 2026-12-13):** about 20 tarballs, drop the 5 least recently used when full; plan and protections in `docs/recipes.md` ("Image garbage collection"), including the per-tenant loaded copies (3.7 GB each for the agent image). Not built; today 4 of the 5 vault-services tarballs on the spare are unused (about 0.8 GB, plus their loaded copies in maple's Docker, about 4 GB). Decide: OK to clean those four by hand now?

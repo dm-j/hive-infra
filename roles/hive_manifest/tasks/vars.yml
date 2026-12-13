@@ -1,0 +1,8 @@
+- name: Pins that live in other roles' defaults (so the manifest can name them from any play)
+  ansible.builtin.include_vars:
+    file: "{{ item }}"
+  loop:
+    - "{{ playbook_dir }}/../roles/hive_node/defaults/main.yml"
+    - "{{ playbook_dir }}/../roles/hive_onecli/defaults/main.yml"
+  tags: [always]
+

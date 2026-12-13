@@ -1,0 +1,25 @@
+# A manifest of what is installed for each tenant (docs/recipes.md): versions, commits, pins, services, shims, agents and the hashes of the
+# code the operator ships. Written at every apply from the same variables that drove the apply, so it cannot drift from the declaration;
+# `scripts/hive manifest <tenant> --live` compares it with what is really running. No secrets, no tenant content, no timestamps (so an
+# unchanged system rewrites an identical file and a dry run shows no change).
+- ansible.builtin.include_tasks: vars.yml
+
+- name: Manifest directory (root-owned)
+  ansible.builtin.file:
+    path: "{{ hive_manifest_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "Manifest for each deployment"
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.template', 'manifest.json.j2') }}\n"
+    dest: "{{ hive_manifest_dir }}/{{ dep.name }}.json"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ hive_deployments }}"
+  loop_control:
+    loop_var: dep
+    label: "{{ dep.name }}"

@@ -10,7 +10,7 @@ here was learned by doing it once; the three skills in `.claude/skills/` (`hive-
 upstream nanocoai/nanoclaw ──merge (tag)──▶  hive-nanoclaw-dev  (branch `hive`, remote dm-j/hive-nanoclaw)
                                                │  tests, typecheck, tag hive-vX.Y.Z   ← hive-release
                                                ▼
-hive-infra  inventories/hive/group_vars/all.yml:  hive_nanoclaw_version + hive_nanoclaw_commit  (tag AND hash)
+hive-infra  inventories/hive/group_vars/all.yml:  hive_recipes.<recipe>.nanoclaw.version + .commit  (tag AND hash; see docs/recipes.md)
                                                │  scripts/hive dryrun → apply → verify
                                                ▼
 root-owned source /opt/hive/nanoclaw/<c12>/repo ─▶ tenant checkout ~/nanoclaw (detached at the pin, build in place)
@@ -36,7 +36,7 @@ prefab agent image, built once by hive-host ─▶ /opt/hive/images/hive-nanocla
 | Fork (NanoClaw + Hive modules), branch `hive` | `~/hive-nanoclaw-dev` (remote `dm-j/hive-nanoclaw`), upstream remote `upstream` |
 | What the fork changes upstream | `hive-nanoclaw-dev/docs/hive-footprint.md` (15 modified files; **keep current**) |
 | Infra: pins, roles, verify | `~/hive-infra` (`roles/hive_nanoclaw`, `playbooks/verify.yml`, `scripts/hive`) |
-| Vault tooling (Seeker, manager, briefer) | `~/hive-vault-dev`, pinned by `hive_vault_tools_version/commit` |
+| Vault tooling (Seeker, manager, briefer) | `~/hive-vault-dev`, pinned by the recipe's `vault_tools.version/commit` |
 | Personal agent content (personas) | `~/hive-private/nanoclaw-templates/<name>/` (private; not in git) |
 | Channel registry (SHA, package, hosts, token keys) | `docs/channels.md` in this repo |
 | Design notes | `docs/container-broker.md` (future: the tenant no longer holds a Docker socket) |
