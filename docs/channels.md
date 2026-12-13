@@ -25,7 +25,7 @@ A deployment may set an explicit acknowledgement to use an unreviewed channel at
 
 | Channel | Upstream `channels` SHA | npm package@version | Placeholder key in `.env` (the real token is a OneCLI secret) | Hostnames it needs | Pairing / human steps | Reviewed | Released in |
 |---|---|---|---|---|---|---|---|
-| Telegram | `601a613d5a640a6245159ce6027e76ac597a95fa` (upstream `channels`) | `@chat-adapter/telegram@4.41.1` + `@chat-adapter/shared@4.41.1` (published 2026-09-28, Vercel maintainers, no install scripts, no other new packages) | `TELEGRAM_BOT_TOKEN` (placeholder only) | `api.telegram.org` (`/bot<token>/...`, files under `/file/bot<token>/...`) | create the bot with @BotFather; `scripts/hive channel-secret`; restart; pair (code sent to the bot) | 2026-12-13, Claude (operator sign-off pending); notes below | the release after hive-v0.1.14 |
+| Telegram | `601a613d5a640a6245159ce6027e76ac597a95fa` (upstream `channels`) | `@chat-adapter/telegram@4.41.1` + `@chat-adapter/shared@4.41.1` (published 2026-09-28, Vercel maintainers, no install scripts, no other new packages) | `TELEGRAM_BOT_TOKEN` (placeholder only) | `api.telegram.org` (`/bot<token>/...`, files under `/file/bot<token>/...`) | create the bot with @BotFather; `scripts/hive channel-secret`; restart; pair (code sent to the bot) | 2026-12-13, Claude (operator sign-off pending); notes below | hive-v0.1.15 |
 
 ## Where a channel's token lives (decided 2026-11-24)
 
