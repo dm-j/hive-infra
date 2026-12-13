@@ -13,6 +13,9 @@ Environment=HIVE_RESTIC_INCLUDE={{ hive_restic_conf_dir }}/{{ dep.name }}.includ
 Environment=HIVE_RESTIC_EXCLUDE={{ hive_restic_conf_dir }}/{{ dep.name }}.exclude
 Environment=HIVE_RESTIC_STATE={{ rs_state }}
 Environment=HIVE_RESTIC_STAGE={{ rs_stage }}
+{% if dep.restic.adhoc | default(false) %}
+Environment=HIVE_RESTIC_PUBLISH_DIR={{ hive_restic_request_root }}/{{ dep.name }}
+{% endif %}
 Environment=HIVE_RESTIC_BIN={{ hive_restic_bin }}
 Environment=HIVE_RESTIC_KEEP_DAILY={{ (dep.restic.keep | default(hive_restic_keep)).daily | default(hive_restic_keep.daily) }}
 Environment=HIVE_RESTIC_KEEP_WEEKLY={{ (dep.restic.keep | default(hive_restic_keep)).weekly | default(hive_restic_keep.weekly) }}
@@ -30,4 +33,4 @@ IOSchedulingClass=idle
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths={{ rs_repo }} {{ rs_state }} {{ rs_home }}/.local/share/hive-backup
+ReadWritePaths={{ rs_repo }} {{ rs_state }} {{ rs_home }}/.local/share/hive-backup{% if dep.restic.adhoc | default(false) %} {{ hive_restic_request_root }}/{{ dep.name }}{% endif %}

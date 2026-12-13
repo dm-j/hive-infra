@@ -14,6 +14,7 @@ export function makeServer(env = process.env) {
     home,
     sock: env.HIVE_NCL_SOCKET || path.join(home, 'nanoclaw', 'data', 'ncl.sock'),
     cliSock: env.HIVE_CLI_SOCKET || path.join(home, 'nanoclaw', 'data', 'cli.sock'),
+    backupFile: env.HIVE_BACKUP_PUBLISHED || undefined,
     digestFailLog: env.HIVE_WEB_DIGEST_LOG || path.join(home, 'vault-services', 'manager', 'git', 'digest-failures.jsonl'),
   };
   const secure = env.HIVE_WEB_SECURE !== '0';

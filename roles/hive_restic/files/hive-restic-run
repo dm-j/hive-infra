@@ -9,6 +9,7 @@
 #   HIVE_RESTIC_STATE        directory for status.env (last success, last check, exit codes)
 #   HIVE_RESTIC_KEEP_DAILY/_WEEKLY/_MONTHLY/_YEARLY, HIVE_RESTIC_CHECK_SUBSET
 #   RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE (+ backend credentials in remote mode, from the tenant's own file)
+#   HIVE_RESTIC_PUBLISH_DIR  local mode only: a directory the tenant can read; the time of the last good backup is written there as `last-success` (the tenant cannot read the root-only status file)
 #   HIVE_RESTIC_MAINT        1 to force the weekly maintenance now (otherwise it runs on Sundays)
 #   HIVE_RESTIC_FORGET       remote mode only: 1 to prune old snapshots there (an append-only server must leave it 0)
 #   HIVE_RESTIC_INIT_FILE    remote mode only: if this file exists and the repository is missing, create it, then delete the file
@@ -51,6 +52,11 @@ rc=$?
 if [[ $rc -eq 3 ]]; then log "warning: some files could not be read (they changed or vanished during the run)"; rc=0; fi
 if [[ $rc -ne 0 ]]; then log "backup failed (restic exit $rc)"; setkv last_rc "$rc"; exit 1; fi
 setkv last_success "$(now)"; setkv last_rc 0
+if [[ $mode == local && -n ${HIVE_RESTIC_PUBLISH_DIR:-} && -d $HIVE_RESTIC_PUBLISH_DIR ]]; then
+  # Same pattern as hive-restic-now: write in the root-only state directory, then rename into the tenant's directory (never write through a name the tenant controls).
+  pub=$(mktemp "$state/.pub.XXXXXX") && printf 'last_success=%s\n' "$(grep '^last_success=' "$status" | tail -1 | cut -d= -f2)" >"$pub" && chmod 0644 "$pub" \
+    && mv -f -- "$pub" "$HIVE_RESTIC_PUBLISH_DIR/last-success" || log "could not publish the last-success time (not fatal)"
+fi
 prep_rc=0
 if [[ -n ${HIVE_RESTIC_STAGE:-} ]]; then
   if [[ ! -d $HIVE_RESTIC_STAGE ]]; then prep_rc=1; log "the staging directory is missing: the database copies were not made"
