@@ -48,6 +48,13 @@
   loop: [hive-assistant.mjs, hive-requests.mjs]
   when: hive_nanoclaw_tenants | length > 0
 
+# Several roles call getent for ONE account, and each call replaces the fact; ask for everyone again so the dry run below can see which accounts exist
+# (without this the dry run skipped every tenant's NanoClaw tasks and could not preview them).
+- name: Which accounts exist (read-only)
+  ansible.builtin.getent:
+    database: passwd
+  when: hive_nanoclaw_tenants | length > 0
+
 - name: NanoClaw for each deployment that opted in
   ansible.builtin.include_tasks: tenant.yml
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"
