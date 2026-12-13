@@ -123,6 +123,8 @@ hive_source_wanted: >-
 # (default below); the pins live ONLY here. A release changes a recipe's pins and bumps its revision; a new combination is a new
 # entry. Pin by release tag AND by commit hash: the apply fails if a tag no longer points at its hash.
 hive_recipe_default: hive-base
+# A recipe may also carry `setup:` (a list of plain-words steps the owner still has to do after the build: a bot token, a pairing step), which
+# `scripts/hive tenant add` prints, and which the web page can show. `tenant add` offers the recipes as a "Features" menu when there is more than one.
 hive_recipes:
   hive-base:
     revision: 1

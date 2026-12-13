@@ -336,7 +336,23 @@ case "$CMD" in
             read -r -p "Vault [1]: " a
             case ${a:-1} in 1|none) vault=none; break ;; 2|new) vault=new; break ;; *) echo "  answer 1 or 2" ;; esac
           done
-          owner=""; embeddings=user
+          owner=""; embeddings=user; recipe=""
+          # Features: each recipe is a named build of NanoClaw (for example with Telegram). Only asked when the host offers more than one.
+          mapfile -t rl < <(ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin); r = d.get("hive_recipes", {}); df = d.get("hive_recipe_default", "")
+if len(r) > 1:
+    for n in sorted(r, key=lambda k: (k != df, k)):
+        print("%s\t%s%s" % (n, r[n].get("purpose", ""), "  (the default)" if n == df else ""))')
+          if (( ${#rl[@]} > 1 )); then
+            echo "Features (each is a reviewed build of NanoClaw; the first is the default):"
+            i=1; for l in "${rl[@]}"; do echo "  $i) ${l%%$'\t'*}: ${l#*$'\t'}"; i=$((i+1)); done
+            while :; do
+              read -r -p "Features [1]: " a; a=${a:-1}
+              if [[ $a =~ ^[0-9]+$ ]] && (( a >= 1 && a <= ${#rl[@]} )); then (( a == 1 )) || recipe=${rl[a-1]%%$'\t'*}; break; fi
+              echo "  answer a number from the list"
+            done
+          fi
           if [[ $vault == new ]]; then
             def=${name^}
             read -r -p "Who is this tenant for? The owner's name [$def]: " owner; owner=${owner:-$def}
@@ -346,7 +362,7 @@ case "$CMD" in
               case ${a:-1} in 1) embeddings=user; break ;; 2) embeddings=host; break ;; *) echo "  answer 1 or 2" ;; esac
             done
           fi
-          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" >"$plan" && break
+          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" ${recipe:+--recipe "$recipe"} >"$plan" && break
           name=""
         done
         python3 - "$plan" <<'PY'
@@ -406,6 +422,14 @@ PY
         echo; echo "Apply: changed $LAST_CHANGED task(s); failures: $LAST_FAILED."
         [[ $LAST_RC -eq 0 ]] || { echo "The build failed (a download may have stalled): running  scripts/hive apply  again is safe." >&2; exit 1; }
         echo
+        # What the chosen features still need from the owner (a bot token, a pairing step...), in plain words, from the recipe's `setup` list.
+        ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin); r = d.get("hive_recipes", {}).get(sys.argv[1] or d.get("hive_recipe_default", ""), {})
+steps = r.get("setup", [])
+if steps:
+    print(); print("To finish setting up these features:")
+    for i, t in enumerate(steps, 1): print("  %d. %s" % (i, t))' "$recipe" || true
         echo "Tenant $name is built. Still to do: its model key (so the concierge can answer)$([[ $vault == none ]] || echo ', then pairing the Hive folder with your own devices')."
         [[ ${HIVE_NO_ONBOARD:-} != 1 ]] || exit 0   # add-tenant.sh removes its token first, then onboards
         if [[ -f $REPO/scripts/install-hive.sh && ${HIVE_YES:-} != 1 ]]; then

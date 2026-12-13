@@ -142,3 +142,10 @@ test('embeddings choice is recorded with a vault; unknown choices are refused', 
   assert.throws(() => buildTenant({ name: 'maple', alloc, vault: 'join' }), /vault/);
   assert.throws(() => buildTenant({ name: 'maple', owner: 'M', alloc, embeddings: 'cloud' }), /embeddings/);
 });
+
+test('a feature recipe is recorded when chosen, absent when not, and malformed names are refused', () => {
+  const alloc = { uid: 1001, subid_start: 165536, n: 0 };
+  assert.equal(buildTenant({ name: 'maple', owner: 'M', alloc }).deployment.recipe, undefined, 'default: nothing recorded');
+  assert.equal(buildTenant({ name: 'maple', owner: 'M', alloc, recipe: 'hive-base+telegram' }).deployment.recipe, 'hive-base+telegram');
+  assert.throws(() => buildTenant({ name: 'maple', owner: 'M', alloc, recipe: 'Bad Name' }), /recipe/);
+});
