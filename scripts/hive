@@ -50,6 +50,7 @@
 #                          the setup checklist (read-only); --publish also writes the owner-facing summary
 #                          into the concierge's workspace (status.md; it asks first)
 #   scripts/hive backup-status [deployment]            restic backups: newest snapshots and the timers' status
+#   scripts/hive manifest <tenant> [--live]   what is installed for a tenant (versions, commits, shims, services); --live also compares it with what is running
 #   scripts/hive web-password <tenant> [--sessions-only]   new password for the tenant's web page (printed once, own terminal); signs everyone out at once
 #   scripts/hive backup-key <deployment> [--acknowledge]   show the restic password (own terminal), record that it is stored off this machine
 #   scripts/hive backup-remote <deployment>             the tenant's own remote restic repository (secrets at hidden prompts)
@@ -631,6 +632,29 @@ PY
     id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
     need_sudo; uid=$(id -u "$t")
     as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c 'DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest failures "$@"' _ "$@"
+    ;;
+
+  manifest)
+    t=${1:?usage: scripts/hive manifest <tenant> [--live]}; shift
+    f=/var/lib/hive-manifest/$t.json
+    [[ -r $f ]] || { echo "no manifest for $t yet (it is written by an apply)." >&2; exit 1; }
+    cat "$f"
+    if [[ ${1:-} == --live ]]; then
+      need_sudo; uid=$(id -u "$t")
+      want_nc=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1]))["nanoclaw"] or {}).get("commit",""))' "$f")
+      want_img=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d["nanoclaw"] or {}).get("agent_image",""))' "$f")
+      want_vt=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d["vault_tools"] or {}).get("image",""))' "$f")
+      got_nc=$(as_root -u "$t" git -c safe.directory='*' -C /home/$t/nanoclaw rev-parse HEAD 2>/dev/null || echo unknown)
+      imgs=$(as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null)
+      running=$(as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker ps --format '{{.Image}}' 2>/dev/null | sort -u)
+      echo; echo "--- live check for $t ---"
+      bad=0
+      chk() { if [[ $2 == "$3" ]]; then echo "ok    $1: $3"; else echo "DIFF  $1: manifest says $2, found $3"; bad=1; fi; }
+      [[ -n $want_nc ]] && chk "nanoclaw checkout" "$want_nc" "$got_nc"
+      [[ -n $want_img ]] && { grep -qxF "$want_img" <<<"$imgs" && echo "ok    agent image loaded: $want_img" || { echo "DIFF  agent image $want_img is not loaded"; bad=1; }; }
+      [[ -n $want_vt ]] && { grep -qxF "$want_vt" <<<"$running" && echo "ok    vault services run $want_vt" || { echo "DIFF  no running container uses $want_vt (running: $(echo $running))"; bad=1; }; }
+      exit $bad
+    fi
     ;;
 
   web-password)
