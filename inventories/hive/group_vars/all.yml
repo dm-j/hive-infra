@@ -137,6 +137,16 @@ hive_vault_tools_repo: "{{ hive_source_base }}/hive-vault-tools.git"
 hive_vault_tools_version: "{{ hive_recipes[hive_recipe_default].vault_tools.version }}"
 hive_vault_tools_commit: "{{ hive_recipes[hive_recipe_default].vault_tools.commit }}"
 hive_vault_tools_root: /opt/hive/hive-vault
+# Per-recipe pins (docs/recipes.md). Each deployment with vault services runs the vault tooling pin of its recipe (`deployment.recipe`, default
+# hive_recipe_default); the shared embedding worker (host mode) stays on the DEFAULT recipe. The host holds one checkout per pin in use and one image
+# per pin that a vault-services deployment uses.
+hive_vault_image_recipe_names: >-
+  {{ hive_deployments | selectattr('name', 'in', hive_vault_services_tenants)
+     | map(attribute='recipe', default=hive_recipe_default) | unique | list }}
+hive_vault_src_recipe_names: >-
+  {{ (hive_vault_image_recipe_names + ([hive_recipe_default] if (hive_embed_tenants | length > 0) else [])) | unique | list }}
+hive_vault_image_pins: "{{ hive_vault_image_recipe_names | map('extract', hive_recipes) | map(attribute='vault_tools') | list }}"
+hive_vault_src_pins: "{{ hive_vault_src_recipe_names | map('extract', hive_recipes) | map(attribute='vault_tools') | list }}"
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
 # Revision of the base image build recipe (docker/qmd-base.Dockerfile) for that qmd version. Bump it when the recipe changes, or the

@@ -2,12 +2,28 @@
   ansible.builtin.set_fact:
     hive_vt_need_src: "{{ (hive_vault_services_tenants | length > 0) or (hive_embed_tenants | length > 0) }}"
     hive_vt_need_image: "{{ hive_vault_services_tenants | length > 0 }}"
-    hive_vt_c12: "{{ hive_vault_tools_commit[:12] }}"
 
-- name: Pinned source and the embedding model
+# One checkout and one image per pin in use. The included files read hive_vault_tools_version / _commit and hive_vt_c12, overridden here for each pin.
+- name: Pinned source (one per pin in use) and the embedding model
   ansible.builtin.include_tasks: src.yml
+  vars:
+    hive_vault_tools_version: "{{ vt_pin.version }}"
+    hive_vault_tools_commit: "{{ vt_pin.commit }}"
+    hive_vt_c12: "{{ vt_pin.commit[:12] }}"
+  loop: "{{ hive_vault_src_pins }}"
+  loop_control:
+    loop_var: vt_pin
+    label: "{{ vt_pin.version }}"
   when: hive_vt_need_src
 
-- name: Container image, built once and saved as a tarball
+- name: Container image, built once per pin and saved as a tarball
   ansible.builtin.include_tasks: image.yml
+  vars:
+    hive_vault_tools_version: "{{ vt_pin.version }}"
+    hive_vault_tools_commit: "{{ vt_pin.commit }}"
+    hive_vt_c12: "{{ vt_pin.commit[:12] }}"
+  loop: "{{ hive_vault_image_pins }}"
+  loop_control:
+    loop_var: vt_pin
+    label: "{{ vt_pin.version }}"
   when: hive_vt_need_image
