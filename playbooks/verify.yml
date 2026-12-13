@@ -1432,7 +1432,7 @@
   check_mode: true
   gather_facts: false
   tasks:
-    - name: Probe each declaring deployment's web page (read-only: files, unit, listener, and what an anonymous visitor gets)
+    - name: Probe each declaring deployment's web page, read-only (files, unit, listener, and what an anonymous visitor gets)
       ansible.builtin.shell: |
         d={{ item.home }}/hive-web
         for f in auth passwd server static status; do
