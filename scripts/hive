@@ -782,7 +782,7 @@ if not c: print("ERR unknown channel %s (known: %s)" % (ch, ", ".join(d.get("hiv
 t = [x for x in d["hive_deployments"] if x["name"] == dep]
 if not t or ch not in (t[0].get("channels") or []): print("ERR %s does not declare the channel %s (scripts/hive tenant set %s deployment.channels ...)" % (dep, ch, dep)); sys.exit(0)
 s = [x for x in d["hive_inference_stacks"] if x["account"] == dep]
-print(json.dumps({"regex": c["token_regex"], "secrets": c["secrets"], "title": c["title"], "port": s[0]["onecli_dashboard_port"], "node": d["hive_nanoclaw_node_bin"]}))' "$dep" "$ch") || exit 1
+print(json.dumps({"key": c["token_key"], "placeholder": c["placeholder"], "regex": c["token_regex"], "secrets": c["secrets"], "title": c["title"], "port": s[0]["onecli_dashboard_port"], "node": d["hive_nanoclaw_node_bin"]}))' "$dep" "$ch") || exit 1
     [[ $info == ERR* ]] && { echo "${info#ERR }" >&2; exit 1; }
     pj() { python3 -c 'import json,sys; v=json.loads(sys.argv[1]); print(v[sys.argv[2]])' "$info" "$1"; }
     regex=$(pj regex); title=$(pj title); port=$(pj port); node=$(pj node)/node
@@ -799,8 +799,11 @@ print(json.dumps({"regex": c["token_regex"], "secrets": c["secrets"], "title": c
       CHANNEL_SECRET_VALUE="$tok" as_root --preserve-env=CHANNEL_SECRET_VALUE -u "$dep" env ONECLI_URL="http://127.0.0.1:$port" SECRET_NAME="$sname" HOST="$shost" INJECT="$sinj" "$node" --input-type=module -e "$code" || { unset tok; echo "stopped at $sname." >&2; exit 1; }
     done
     unset tok
+    # The adapter starts only when its key is in the tenant's .env; the key holds a PLACEHOLDER (OneCLI swaps in the real token), never the token.
+    tkey=$(pj key); tph=$(pj placeholder)
+    as_root -u "$dep" env TKEY="$tkey" TPH="$tph" bash -c 'f=$HOME/nanoclaw/.env; umask 077; [ -e "$f" ] || : > "$f"; chmod 600 "$f"; grep -q "^$TKEY=." "$f" || printf "%s=%s\n" "$TKEY" "$TPH" >> "$f"' || { echo "could not add the placeholder key to .env" >&2; exit 1; }
     echo
-    echo "Done. Nothing was written to a file. Next: restart $dep's NanoClaw once so the channel starts (ask the operator), then pair the chat."
+    echo "Done. The token itself was written to no file (.env holds only a placeholder). Next: restart $dep's NanoClaw once so the channel starts (ask the operator), then pair the chat."
     ;;
 
   requests)

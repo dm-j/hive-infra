@@ -33,22 +33,6 @@
     fail_msg: "{{ dep.name }}: channels {{ nc_channels | difference(hive_channels.keys() | list) }} are not in the host catalogue (hive_channels: {{ hive_channels.keys() | list }})."
     quiet: true
 
-- name: "{{ dep.name }} | each declared channel's key is present in .env (a placeholder; never overwrites a value)"
-  ansible.builtin.shell: |
-    set -e
-    f="{{ nc_dir }}/.env"
-    umask 077
-    [ -e "$f" ] || : > "$f"
-    chmod 600 "$f"
-    grep -q "^{{ hive_channels[item].token_key }}=." "$f" || { printf '%s\n' '{{ hive_channels[item].token_key }}={{ hive_channels[item].placeholder }}' >> "$f"; echo added; }
-  args:
-    executable: /bin/bash
-  become_user: "{{ dep.name }}"
-  register: nc_chan_env
-  changed_when: "'added' in nc_chan_env.stdout"
-  loop: "{{ nc_channels }}"
-  when: not ansible_check_mode
-
 - name: "{{ dep.name }} | egress hosts are plain host names"
   ansible.builtin.assert:
     that: nc_egress_hosts | select('match', '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$') | list | length == nc_egress_hosts | length

@@ -1276,8 +1276,9 @@
           {%- set out = [] -%}
           {%- for k, c in hive_channels.items() -%}
             {%- if k in declared -%}
-              {%- if ('envkey.' ~ c.token_key ~ '=1') not in o -%}{%- set _ = out.append(k ~ ': the placeholder key ' ~ c.token_key ~ ' is missing from .env (apply adds it)') -%}{%- endif -%}
-              {%- if 'envmode=600' not in o -%}{%- set _ = out.append('.env is not mode 600') -%}{%- endif -%}
+              {%- set ns = namespace(stored=true) -%}{%- for s in c.secrets -%}{%- if ('secret.' ~ s.name ~ '=1') not in o -%}{%- set ns.stored = false -%}{%- endif -%}{%- endfor -%}
+              {%- if ns.stored and ('envkey.' ~ c.token_key ~ '=1') not in o -%}{%- set _ = out.append(k ~ ': the token is stored but ' ~ c.token_key ~ ' is missing from .env, so the adapter will not start (run scripts/hive channel-secret again)') -%}{%- endif -%}
+              {%- if ('envkey.' ~ c.token_key ~ '=1') in o and 'envmode=600' not in o -%}{%- set _ = out.append('.env is not mode 600') -%}{%- endif -%}
               {%- for s in c.secrets -%}
                 {%- if ('secret.' ~ s.name ~ '=1') in o and ('grant.' ~ s.name ~ '=nanoclaw-host') not in o -%}
                   {%- set _ = out.append(k ~ ': secret ' ~ s.name ~ ' must be granted to the NanoClaw host identity and nobody else') -%}
@@ -1292,7 +1293,7 @@
           {%- set out = [] -%}
           {%- for k in declared if k in hive_channels -%}
             {%- for s in hive_channels[k].secrets if ('secret.' ~ s.name ~ '=0') in o -%}
-              {%- set _ = out.append(k ~ ': token not stored yet (scripts/hive channel-secret ' ~ item.item.name ~ ' ' ~ k ~ ')') -%}
+              {%- set _ = out.append(k ~ ': token not stored yet (scripts/hive channel-secret ' ~ item.item.name ~ ' ' ~ k ~ ')' ~ (' (its key is already in .env, so the adapter logs a failed start until then)' if ('envkey.' ~ hive_channels[k].token_key ~ '=1') in o else '')) -%}
             {%- endfor -%}
           {%- endfor -%}
           {{ out | unique | list | to_json }}
