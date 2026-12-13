@@ -179,3 +179,24 @@ test('digest failure log: counts only the last day, ignores bad lines, null when
   assert.equal(digestFailures(join(d, 'none'), now), null);
   rmSync(d, { recursive: true, force: true });
 });
+
+test('the page says which tenant it is for: the account name to anyone, the owner name only after sign-in', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'hwid-'));
+  const idf = join(d, 'identity.json');
+  writeFileSync(idf, JSON.stringify({ tenant: 'maple', owner: 'Pat <b>Doe</b>' }));
+  const w = await world();
+  w.close();
+  const home = join(d, 'home'); mkdirSync(join(home, '.config', 'hive-web'), { recursive: true });
+  const pw = writeAuth(join(home, '.config', 'hive-web', 'auth.json'), { password: 'new' });
+  const server = makeServer({ HIVE_WEB_HOME: home, HIVE_WEB_IDENTITY: idf, HIVE_WEB_SECURE: '0', HIVE_WEB_NO_LISTEN: '1', HIVE_NCL_SOCKET: join(d, 'none'), HIVE_CLI_SOCKET: join(d, 'none2') });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const pub = await (await fetch(base + '/api/who')).json();
+  assert.deepEqual(pub, { tenant: 'maple' }, 'public: the tenant only, never the owner');
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+  const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+  const st = await (await fetch(base + '/api/status', { headers: { cookie } })).json();
+  assert.equal(st.tenant, 'maple'); assert.equal(st.owner, 'Pat <b>Doe</b>');
+  assert.ok(/who/.test(JS) && /textContent/.test(JS), 'shown with textContent');
+  server.close(); server.closeAllConnections?.(); rmSync(d, { recursive: true, force: true });
+});

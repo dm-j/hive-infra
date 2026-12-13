@@ -80,7 +80,6 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
         syncthing_root: root,
         vault_path: `${root}/vault`,
         vault_manager: true,
-        owner: { id: ownerId, display_name: owner, create: true },
         vault_map: VAULT_MAP,
         syncthing_vault_dirs: VAULT_DIRS,
         embedding_mode: embeddings,
@@ -92,6 +91,8 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
         transcript_all_groups: true, digest: true, digest_by_prefix: true, digest_when_paused: true,
         transcript_groups: [{ folder: 'concierge', writer: `hive-${name}-concierge`, agent_name: 'Concierge' }],
       }),
+      // Whom the tenant is for. Always recorded (the browser page shows it); `create` makes the vault's owner file, so only a vault tenant has it.
+      owner: { id: ownerId, display_name: owner, ...(vault === 'none' ? {} : { create: true }) },
       nanoclaw: true,
       // The browser page (docs/web-page.md): on by default, loopback only, published on the tailnet when Tailscale runs. No password until the operator runs `scripts/hive web-password`.
       web: { port: 8480 + n },
@@ -127,8 +128,8 @@ const parsePasswdNames = (text) => text.split('\n').map((l) => l.split(':')[0]).
 
 export function plan({ name, owner, timezone, dir = TENANT_DIR, passwd = '/etc/passwd', subuid = '/etc/subuid', vault = 'new', embeddings = 'user' }) {
   let p = nameProblem(name); if (p) throw new Error(`name: ${p}`);
-  // the owner's name is only written into a vault's owner file
-  if (vault !== 'none') { p = ownerProblem(owner); if (p) throw new Error(`owner: ${p}`); }
+  // The owner's name is always recorded (the page shows it; a vault's owner file carries it).
+  p = ownerProblem(owner || ''); if (p) throw new Error(`owner: ${p}`);
   const tenants = readTenants(dir);
   const passwdText = existsSync(passwd) ? readFileSync(passwd, 'utf8') : '';
   if (tenants.some((t) => t.deployment.name === name)) throw new Error(`name: a tenant called ${name} is already declared in ${dir}`);

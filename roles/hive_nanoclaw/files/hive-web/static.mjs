@@ -5,12 +5,12 @@ export const HTML = `<!doctype html>
 <title>Hive</title><link rel="stylesheet" href="/app.css"></head>
 <body>
 <main id="login" hidden>
-  <h1>Hive</h1>
+  <h1>Hive <span class="who" id="who1"></span></h1>
   <form id="loginform"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" autofocus required>
   <button type="submit">Sign in</button><p id="loginmsg" role="alert"></p></form>
 </main>
 <main id="app" hidden>
-  <header><h1>Hive</h1><span id="stamp"></span><button id="logout" type="button">Sign out</button></header>
+  <header><h1>Hive <span class="who" id="who2"></span></h1><span id="stamp"></span><button id="logout" type="button">Sign out</button></header>
   <section id="problems" hidden><h2>Needs attention</h2><ul id="problemlist"></ul></section>
   <section><h2>Agents</h2><div id="agents"></div></section>
   <section><h2>Host</h2><dl id="host"></dl></section>
@@ -24,7 +24,7 @@ export const CSS = `
 body{margin:0;background:Canvas;color:CanvasText}
 main{max-width:46rem;margin:0 auto;padding:1rem}
 header{display:flex;gap:1rem;align-items:baseline}header h1{margin-right:auto}
-h1{font-size:1.4rem}h2{font-size:1rem;margin:1.2rem 0 .4rem;text-transform:uppercase;letter-spacing:.05em;opacity:.7}
+h1{font-size:1.4rem}.who{font-weight:400;opacity:.75}h2{font-size:1rem;margin:1.2rem 0 .4rem;text-transform:uppercase;letter-spacing:.05em;opacity:.7}
 .card{border:1px solid color-mix(in srgb,CanvasText 25%,transparent);border-radius:.5rem;padding:.6rem .8rem;margin:.4rem 0}
 .card b{font-size:1.05rem}.muted{opacity:.7}.bad{color:#b00020}.good{color:#1b7f3b}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem}dt{opacity:.7}dd{margin:0}
@@ -43,7 +43,10 @@ function api(path,opt){return fetch(path,Object.assign({credentials:'same-origin
 function show(which){$('login').hidden=which!=='login';$('app').hidden=which!=='app'}
 function ago(iso){if(!iso)return 'never';var s=(Date.now()-Date.parse(iso))/1000;if(s<90)return 'just now';if(s<5400)return Math.round(s/60)+' minutes ago';if(s<172800)return Math.round(s/3600)+' hours ago';return Math.round(s/86400)+' days ago'}
 var polling=false,after=0;
+function setWho(t,o){if(!t)return;document.title='Hive · '+t;$('who1').textContent='· '+t;$('who2').textContent='· '+t+(o?' (for '+o+')':'')}
+api('/api/who').then(function(r){return r.json()}).then(function(d){setWho(d.tenant,'')}).catch(function(){});
 function render(d){
+  setWho(d.tenant,d.owner);
   $('stamp').textContent='updated '+new Date(d.at).toLocaleTimeString();
   var p=$('problemlist');p.textContent='';
   d.problems.forEach(function(x){p.appendChild(el('li','bad',x))});
