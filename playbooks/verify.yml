@@ -545,8 +545,8 @@
         o: "{{ vr_embed.stdout_lines | default([]) }}"
         want: >-
           {{ ['endpoint=yes', 'rule=yes', 'order=yes']
-             + (hive_inference_stacks | map(attribute='account') | map('regex_replace', '^(.*)$', 'gateway-\\1=yes') | list)
-             + (ve_optin | map('regex_replace', '^(.*)$', 'search-\\1=yes') | list) }}
+             + (hive_inference_stacks | map(attribute='account') | map('regex_replace', '^', 'gateway-') | map('regex_replace', '$', '=yes') | list)
+             + (ve_optin | map('regex_replace', '^', 'search-') | map('regex_replace', '$', '=yes') | list) }}
       ansible.builtin.assert:
         that: want | difference(o) | length == 0
         fail_msg: "Embeddings through the router deviate from the declaration (missing: {{ want | difference(o) }}): {{ o }}"
@@ -864,9 +864,10 @@
         m: "{{ dep_name in hive_vault_manager_tenants }}"
         map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
         seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
+        search_nets: "{{ ([hive_vault_search_network] + ([hive_inference_network_down] if (item.item.embedding_remote | default(false) | bool) else [])) | sort | join(',') }}"
       ansible.builtin.assert:
         that:
-          - not s or 'search.networks=search_net' in o
+          - not s or ('search.networks=' ~ search_nets) in o
           - not s or 'search.vaultrw=false' in o
           - not s or ('search.vaultsrc=' ~ item.item.vault_path) in o
           - not s or 'netinternal=true' in o
