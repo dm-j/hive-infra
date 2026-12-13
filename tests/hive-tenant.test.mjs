@@ -124,9 +124,12 @@ test('parsers ignore malformed lines', () => {
   assert.deepEqual(parsePasswdUids('a:x:5:6:\nbroken\n'), [5, 6]);
 });
 
-test('vault none: only the account, its inference stack and NanoClaw with the concierge', () => {
-  const t = buildTenant({ name: 'maple', alloc: { uid: 1001, subid_start: 165536, n: 0 }, vault: 'none' });
-  assert.deepEqual(Object.keys(t.deployment).filter((k) => /syncthing|vault|search|seeker|manager|transcript|embedding|owner|persistent/.test(k)), []);
+test('vault none: only the account, its inference stack and NanoClaw with the concierge; the owner is still recorded', () => {
+  const t = buildTenant({ name: 'maple', owner: 'Pat Doe', alloc: { uid: 1001, subid_start: 165536, n: 0 }, vault: 'none' });
+  assert.deepEqual(Object.keys(t.deployment).filter((k) => /syncthing|vault|search|seeker|manager|transcript|embedding|persistent/.test(k)), []);
+  assert.equal(t.deployment.owner.display_name, 'Pat Doe');
+  assert.equal(t.deployment.owner.create, undefined, 'no vault, so no owner file to create');
+  assert.throws(() => plan({ name: 'oak', vault: 'none', dir: '/nonexistent' }), /owner/, 'a tenant cannot be planned without an owner name');
   assert.equal(t.deployment.nanoclaw, true);
   assert.equal(t.deployment.agents[0].folder, 'concierge');
   assert.equal(t.stack.prefixrouter_port, 8787);

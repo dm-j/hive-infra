@@ -25,6 +25,15 @@
   loop: [auth.mjs, passwd.mjs, server.mjs, static.mjs, status.mjs]
   register: web_code
 
+- name: "{{ dep.name }} | web page: whom the page is for (root-owned; the tenant's account name and the owner's name from the declaration)"
+  ansible.builtin.copy:
+    content: "{{ {'tenant': dep.name, 'owner': (dep.owner.display_name | default(''))} | to_nice_json }}\n"
+    dest: "{{ dep.home }}/hive-web/identity.json"
+    owner: root
+    group: root
+    mode: "0644"
+  register: web_ident
+
 - name: "{{ dep.name }} | web page: the account's own config directory (holds the password hash)"
   ansible.builtin.file:
     path: "{{ dep.home }}/.config/hive-web"
@@ -48,7 +57,7 @@
     scope: user
     daemon_reload: "{{ web_unit is changed }}"
     enabled: true
-    state: "{{ 'restarted' if (web_unit is changed or web_code is changed) else 'started' }}"
+    state: "{{ 'restarted' if (web_unit is changed or web_code is changed or web_ident is changed) else 'started' }}"
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
   when: not ansible_check_mode

@@ -7,6 +7,8 @@ import path from 'node:path';
 import { authFile, authStore, checkPassword, checkSession, makeSession, limiter, SESSION_SECONDS } from './auth.mjs';
 import { collect } from './status.mjs';
 import { HTML, CSS, JS } from './static.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export function makeServer(env = process.env) {
   const home = env.HIVE_WEB_HOME || env.HOME;
@@ -16,6 +18,12 @@ export function makeServer(env = process.env) {
     cliSock: env.HIVE_CLI_SOCKET || path.join(home, 'nanoclaw', 'data', 'cli.sock'),
     backupFile: env.HIVE_BACKUP_PUBLISHED || undefined,
     digestFailLog: env.HIVE_WEB_DIGEST_LOG || path.join(home, 'vault-services', 'manager', 'git', 'digest-failures.jsonl'),
+  };
+  // Who this page is for: written by Ansible from the tenant's declaration (root-owned, next to the code); read each time, never trusted as HTML.
+  const identFile = env.HIVE_WEB_IDENTITY || fileURLToPath(new URL('./identity.json', import.meta.url));
+  const who = () => {
+    try { const j = JSON.parse(readFileSync(identFile, 'utf8')); return { tenant: String(j.tenant || '').slice(0, 64), owner: String(j.owner || '').slice(0, 120) }; }
+    catch { return { tenant: '', owner: '' }; }
   };
   const secure = env.HIVE_WEB_SECURE !== '0';
   const store = authStore(authFile(env));
@@ -70,9 +78,11 @@ export function makeServer(env = process.env) {
         if (url.pathname === '/') return send(res, 200, HTML, 'text/html');
         if (url.pathname === '/app.js') return send(res, 200, JS, 'text/javascript');
         if (url.pathname === '/app.css') return send(res, 200, CSS, 'text/css');
+        // The tenant's account name is public (the login page says which page this is); the owner's name only after sign-in.
+        if (url.pathname === '/api/who') return send(res, 200, { tenant: who().tenant });
         if (url.pathname === '/api/status') {
           if (!sessionOk(req)) return send(res, 401, { error: 'sign in' });
-          return send(res, 200, await collect(cfg));
+          return send(res, 200, { ...(await collect(cfg)), ...who() });
         }
         if (url.pathname === '/api/chat') {
           if (!sessionOk(req)) return send(res, 401, { error: 'sign in' });
