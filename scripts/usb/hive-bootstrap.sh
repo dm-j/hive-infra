@@ -60,6 +60,11 @@ if [[ -d $HERE/seed ]]; then
   rm -rf "$CFG/seed"; cp -r "$HERE/seed" "$CFG/seed"; chmod -R go-rwx "$CFG/seed"
   ok "your saved setup was copied to $CFG/seed (the installer offers to apply it to the first tenant)"
 fi
+if [[ -d $HERE/templates ]]; then
+  # Private agent templates (an owner's own persona), kept on the machine outside every repository; the installer points hive_nanoclaw_templates_src at them.
+  mkdir -p "$HOME/hive-private"; rm -rf "$HOME/hive-private/nanoclaw-templates"; cp -r "$HERE/templates" "$HOME/hive-private/nanoclaw-templates"; chmod -R go-rwx "$HOME/hive-private"
+  ok "private agent templates copied to ~/hive-private/nanoclaw-templates"
+fi
 if [[ -d $HERE/transcripts ]]; then
   mkdir -p "$HOME/hive-import"; cp -r "$HERE/transcripts/." "$HOME/hive-import/"
   ok "converted history copied to ~/hive-import (copy it into the tenant's vault after the tenant exists: docs/transcripts-import.md)"

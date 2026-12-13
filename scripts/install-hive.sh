@@ -229,12 +229,15 @@ elif [[ ! -f $CFG/extra-vars.yml || ! -f $CFG/asked-model-machine ]]; then
   fi
   : >"$CFG/asked-model-machine"
 fi
+templates_line=""
+[[ -d $HOME/hive-private/nanoclaw-templates ]] && templates_line="hive_nanoclaw_templates_src: \"$HOME/hive-private/nanoclaw-templates\""
 cat >"$CFG/extra-vars.yml" <<YAML
 # Written by install-hive.sh. Your account is the admin; sources come from the public repositories over HTTPS (no keys needed).
 hive_operator_users: ["$USER"]
 hive_source_base: "$SRC_BASE"
 hive_home_timezone: "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
 $embed_block
+$templates_line
 YAML
 ok "$CFG/extra-vars.yml"
 export HIVE_INVENTORY=inventories/test-server/hosts.yml
