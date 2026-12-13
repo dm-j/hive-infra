@@ -237,6 +237,12 @@ hive_nanoclaw_repo: "{{ hive_source_base }}/hive-nanoclaw.git"
 hive_nanoclaw_version: "{{ hive_recipes[hive_recipe_default].nanoclaw.version }}"
 hive_nanoclaw_commit: "{{ hive_recipes[hive_recipe_default].nanoclaw.commit }}"
 hive_nanoclaw_root: /opt/hive/nanoclaw
+# Each deployment runs the NanoClaw pin of its recipe (`deployment.recipe`, default hive_recipe_default). The two lists below are what the host
+# must hold: the recipe names in use, and their NanoClaw pins ({version, commit}) in the same order.
+hive_nanoclaw_recipe_names: >-
+  {{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants)
+     | map(attribute='recipe', default=hive_recipe_default) | unique | list }}
+hive_nanoclaw_pins: "{{ hive_nanoclaw_recipe_names | map('extract', hive_recipes) | map(attribute='nanoclaw') | list }}"
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)
      | map(attribute='name') | list }}
