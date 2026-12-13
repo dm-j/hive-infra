@@ -1,0 +1,47 @@
+# The blank-machine path: wipe, reinstall, create Lumen (operator plan 2026-12-13)
+
+Status: **plan and inventory; nothing here is built yet.** The old tenant `maple` is a throwaway and goes with the wipe. This is the acceptance test of the whole setup and configuration process; the result is meant to be the final deliverable.
+
+## Decisions (operator, 2026-12-13)
+1. **The Debian installer stays manual.** It cannot be made truly unattended, so no preseed work and no fight with it (`scripts/make-preseed.mjs` stays in the repo but leaves the guide's main path).
+2. **The USB drive carries a script, not a snapshot.** It pulls the **latest** from GitHub (tokens), so nothing can be stale. It does the initial host setup: dependencies, the host owner's details recorded, tokens used to pull the three private repositories (`hive-infra`, `hive-nanoclaw`, `hive-vault-tools`; PrefixRouter is a fourth private repo today).
+3. **Every Concierge gets the shims** (`agent_create`, `agent_update`, `agent_model`, `chat_with`, `tenant_timezone`, `search_transcripts`, `digest_toggle`, `agent_archive`, `request_operator`, plus the two read-only ones), so each tenant owner's Concierge can help set up their own agents. Expect one agent per tenant; allow more (cap 5). This puts the **shim approval step in the fork** on the critical path.
+4. **The agent's base prompt must become customizable** (later). Today the persona template is fixed at build; the owner/operator should be able to edit it, probably through the management page, with the previous version archived like the declaration.
+5. **The management page grows**: setup, status, chat, configuration, external-service details (`docs/web-page.md`, "What the page is for").
+
+## Everything hand-made on the spare that a blank machine will not have
+Each row must end as "in the repo", "asked by the setup script", or "a documented step". Rows marked ? are from memory of the trial and need checking against the spare before they are closed.
+
+| # | Hand-made today | Where it lives on the spare | Needs to become |
+|---|---|---|---|
+| 1 | Sources from local clones, not GitHub | `~/.config/hive-install/extra-vars.yml`: `hive_nanoclaw_repo`, `hive_vault_tools_repo`, `hive_prefixrouter_repo` | The setup script pulls from GitHub with tokens (decision 2); no extra-vars for sources. Remove the trial-only local-clone setup from the guide. |
+| 2 | Remote embeddings on `angel` | extra-vars: `hive_embed_remote` (url, model, address) | A question in the setup script ("an embedding machine on your tailnet? URL") written to a settings file; documented as optional. |
+| 3 | Strata (`strata-local`) route | `/home/maple/prefixrouter-user/routing.json` (hand-written), tenant `digest_model` | Part of tenant creation: an optional "extra model server" step (design row 10 in `docs/tenant-to-agent.md`): writes the user routing file and the digest model chain; or a repo template with the machine name asked. |
+| 4 | Tenant declaration edits by hand (`digest_model`, `embedding_remote`, vault flags, agents list) | `/etc/hive/tenants.d/maple.json` | Everything the owner needs set through `scripts/hive tenant add` questions or `scripts/hive tenant set` (archived); no hand JSON edits in the guide. |
+| 5 | Model provider keys | OneCLI dashboard and `~/nanoclaw/.env` (the operator types them) | Already a documented step; check the guide still matches (Part 3, "The model key"). |
+| 6 | Tailscale login and `tailscale serve` for the page | the spare's tailscaled state | The setup script prints the one command to run (`tailscale up`) and waits; the page's publishing task already skips until Tailscale is running. |
+| 7 | GitHub read-only token for the operator's own fetches | `~/hive-infra/dev-readonly-token` | The script asks for the token once, stores it root-only, and removes it at the end (as `install-hive.sh` does); the trial token file is not part of the new path. |
+| 8 | Trial scripts (`scripts/hive-trial`, `hive-trial-convert.mjs`, sample transcripts in `~/hive-trial`) | repo + `~/hive-trial` | Lumen's history catch-up is a documented, repeatable procedure (convert all old day files, digest at about 6 minutes per day on Strata), separate from the trial script. |
+| 9 | `scripts/hive-testsudo` (passwordless sudo) | the spare | Not part of the new path. |
+| 10 | Ollama / Strata on `angel` (a different machine): `OLLAMA_HOST`, keep-alive, `tailscale serve` to loopback | `angel` | A short "extra model machine" page in the docs with the exact settings (not automated: it is the operator's own PC). |
+| 11 | Web page password, tunnel lines | `scripts/hive web-password` | Already scripted; the setup's last step prints the page address and runs it. |
+| 12 | Backup key copy-off, restic destination | `scripts/hive backup-key`, `docs/backups.md` | Part of "after the install" with a done-when check. |
+
+## Order of work
+1. Close the table above (read the spare, then move each row into the repo, the script or the guide). *No host change.*
+2. Write the USB script (`bootstrap` on the stick: pulls the latest `hive-infra` with the token, then hands over to `scripts/install-hive.sh`), reconciling it with `install-hive.sh` (which already stores a token root-only, installs Ansible, rehearses, then builds). Retire the preseed material from the main guide.
+3. Build the shim approval step in the fork and the Concierge shims, then make them the default ceiling and Concierge grants for every new tenant (`hive-tenant.mjs`).
+4. Base-prompt customization (design first: where the template lives, archive and rollback).
+5. Rehearse on the wiped spare following only the guide; every deviation is a defect in the guide or the scripts.
+6. Create Lumen: Y1 to Y4 decisions, the history import, the channel.
+
+## Lumen's seed: your own working configuration (operator, 2026-12-13)
+Most owners never touch PrefixRouter; the tenant owner here is the operator, who already has a working setup and should not retype it. Captured from the spare on 2026-12-13, kept **outside any repo** in `C:\Users\Sming\hive-private\lumen-seed\` (it names your tailnet machine, so it stays private):
+* `prefixrouter-user-routing.json`: the user routing file (the `strata-local` endpoint on `angel` and its rewrite rule). No keys in it.
+* `spare-extra-vars.yml`: the host's extra vars (remote embeddings on `angel`; the trial's local-clone paths, which the new path drops).
+* `maple-relevant-declaration-keys.json`: the declaration keys that shaped the digest and search behaviour (`digest_model`, `embedding_remote`, `transcript`/digest flags, timezone).
+**Not captured, by design:** model provider keys (they live in OneCLI and `.env`; you retype them once) and the host router file (`/opt/hive/prefixrouter-host/host.json`), which the repo generates.
+**To build:** `scripts/hive tenant add` (or a new `--seed DIR`) installs the owner's user routing file and applies the declaration keys, so Lumen starts with this setup; owners without a seed get the defaults. The seed directory is the same shape any owner could keep.
+
+## The operator's sequence (2026-12-13; parked while another task goes first)
+1. Close the inventory table above ("forge on"). 2. After the next increment, merge if confident, then **evaluate where we are against this plan and look for showstoppers** for deploying Lumen. 3. The deployment itself: create the new Hive host; create a tenant with the operator as owner; create Lumen as an agent within it; configure the services; **prepopulate the Syncthing folder from Lumen's existing data** (the vault import, Y2; `docs/tenant-to-agent.md`).
