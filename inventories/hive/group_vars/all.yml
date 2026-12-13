@@ -119,12 +119,23 @@ hive_source_wanted: >-
            or hive_deployments | selectattr('embedding_mode', 'defined') | list | length > 0) else [])
     + ([{'name': 'console', 'repo': hive_console_repo}] if (hive_deployments | selectattr('console', 'defined') | list | length > 0) else [])
   }}
+# ---- Recipes (docs/recipes.md): named, pinned combinations of what a tenant runs. A tenant's declaration says `recipe: <name>`
+# (default below); the pins live ONLY here. A release changes a recipe's pins and bumps its revision; a new combination is a new
+# entry. Pin by release tag AND by commit hash: the apply fails if a tag no longer points at its hash.
+hive_recipe_default: hive-base
+hive_recipes:
+  hive-base:
+    revision: 1
+    purpose: "NanoClaw with the Hive features and no chat channels, the vault services, the Concierge and owner agents."
+    nanoclaw: {version: hive-v0.1.12, commit: 2d92376947c84151ef153d019e310e9d94392053}
+    vault_tools: {version: v0.6.12, commit: 76eabf5eb604cf862230d7357fb70d6733be1f82}
 # The vault tooling (repo hive-vault-tools, private).
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.
 hive_vault_tools_repo: "{{ hive_source_base }}/hive-vault-tools.git"
 # Pin by release tag for readability AND by commit hash as the guard: the apply fails if the tag no longer points at the hash.
-hive_vault_tools_version: v0.6.12
-hive_vault_tools_commit: 76eabf5eb604cf862230d7357fb70d6733be1f82
+# The pins come from the tenant's recipe (hive_recipes below); until roles resolve them per tenant these are the DEFAULT recipe's.
+hive_vault_tools_version: "{{ hive_recipes[hive_recipe_default].vault_tools.version }}"
+hive_vault_tools_commit: "{{ hive_recipes[hive_recipe_default].vault_tools.commit }}"
 hive_vault_tools_root: /opt/hive/hive-vault
 hive_vault_tools_images_dir: /opt/hive/images
 hive_vault_tools_qmd_version: "2.9.0"
@@ -223,8 +234,8 @@ hive_vault_manager_health_stale_s: 1200
 # for every deployment: pin by release tag AND by commit hash (the apply fails if the tag moves). Local path until the repo has
 # a remote. See roles/hive_nanoclaw/defaults/main.yml for the shape of the deployment.
 hive_nanoclaw_repo: "{{ hive_source_base }}/hive-nanoclaw.git"
-hive_nanoclaw_version: hive-v0.1.12
-hive_nanoclaw_commit: 2d92376947c84151ef153d019e310e9d94392053
+hive_nanoclaw_version: "{{ hive_recipes[hive_recipe_default].nanoclaw.version }}"
+hive_nanoclaw_commit: "{{ hive_recipes[hive_recipe_default].nanoclaw.commit }}"
 hive_nanoclaw_root: /opt/hive/nanoclaw
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)
