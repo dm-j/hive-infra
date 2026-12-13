@@ -1029,7 +1029,10 @@
   check_mode: true
   gather_facts: false
   tasks:
-    - name: The root-owned source is the release tag at the pinned commit
+    - name: The root-owned source is the release tag at the pinned commit (one per pin in use)
+      vars:
+        hive_nanoclaw_version: "{{ nc_pin.version }}"
+        hive_nanoclaw_commit: "{{ nc_pin.commit }}"
       ansible.builtin.shell: |
         r={{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo
         echo "head=$(git -c safe.directory=$r -C $r rev-parse HEAD 2>&1)"
@@ -1043,18 +1046,27 @@
       changed_when: false
       failed_when: false
       check_mode: false
-      when: hive_nanoclaw_tenants | length > 0
+      loop: "{{ hive_nanoclaw_pins }}"
+      loop_control:
+        loop_var: nc_pin
+        label: "{{ nc_pin.version }}"
 
     - name: The pin holds (hash and release tag agree)
+      vars:
+        hive_nanoclaw_version: "{{ item.nc_pin.version }}"
+        hive_nanoclaw_commit: "{{ item.nc_pin.commit }}"
       ansible.builtin.assert:
         that:
-          - "'head=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
-          - "'tag=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
-          - "'tar=root:root 644' in verify_nc_src.stdout"
-          - "'sum=1' in verify_nc_src.stdout"
-        fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ verify_nc_src.stdout }}"
+          - "'head=' ~ hive_nanoclaw_commit in item.stdout"
+          - "'tag=' ~ hive_nanoclaw_commit in item.stdout"
+          - "'tar=root:root 644' in item.stdout"
+          - "'sum=1' in item.stdout"
+        fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ item.stdout }}"
         success_msg: "NanoClaw source is {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}."
-      when: hive_nanoclaw_tenants | length > 0
+        quiet: true
+      loop: "{{ verify_nc_src.results }}"
+      loop_control:
+        label: "{{ item.nc_pin.version }}"
 
     - name: Probe each deployment's NanoClaw
       ansible.builtin.shell: |
@@ -1114,7 +1126,7 @@
         NC_UNIT: "{{ hive_nanoclaw_unit }}"
         NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
         NC_NAME: "{{ item.name }}"
-        NC_C12: "{{ hive_nanoclaw_commit[:12] }}"
+        NC_C12: "{{ hive_recipes[item.recipe | default(hive_recipe_default)].nanoclaw.commit[:12] }}"
         AGENTS_NET: "{{ hive_inference_network_agents }}"
         DOWN_NET: "{{ hive_inference_network_down }}"
         ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
@@ -1141,6 +1153,7 @@
 
     - name: "NanoClaw is the pinned, built, locked-down build; running; any secrets file is private"
       vars:
+        hive_nanoclaw_commit: "{{ hive_recipes[item.item.recipe | default(hive_recipe_default)].nanoclaw.commit }}"
         o: "{{ item.stdout_lines }}"
         have_env: "{{ 'env=' ~ item.item.name ~ ' 600' in o }}"
         nl: "\n"

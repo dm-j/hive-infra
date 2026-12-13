@@ -11,13 +11,27 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Pinned source (root-owned), when any deployment needs it
+# One source checkout and one prefab image per NanoClaw pin in use (each deployment's recipe names its pin). The included files read the pin
+# from hive_nanoclaw_version / hive_nanoclaw_commit, which are overridden here for each pin.
+- name: Pinned source (root-owned), one per pin in use
   ansible.builtin.include_tasks: src.yml
-  when: hive_nanoclaw_tenants | length > 0
+  vars:
+    hive_nanoclaw_version: "{{ nc_pin.version }}"
+    hive_nanoclaw_commit: "{{ nc_pin.commit }}"
+  loop: "{{ hive_nanoclaw_pins }}"
+  loop_control:
+    loop_var: nc_pin
+    label: "{{ nc_pin.version }}"
 
-- name: Prefab agent image (built once by the builder account, loaded by every deployment)
+- name: Prefab agent image (built once per pin by the builder account, loaded by each deployment that uses it)
   ansible.builtin.include_tasks: image.yml
-  when: hive_nanoclaw_tenants | length > 0
+  vars:
+    hive_nanoclaw_version: "{{ nc_pin.version }}"
+    hive_nanoclaw_commit: "{{ nc_pin.commit }}"
+  loop: "{{ hive_nanoclaw_pins }}"
+  loop_control:
+    loop_var: nc_pin
+    label: "{{ nc_pin.version }}"
 
 - name: Root-owned directories for the agents reconcile script and the declarations
   ansible.builtin.file:
@@ -57,6 +71,10 @@
 
 - name: NanoClaw for each deployment that opted in
   ansible.builtin.include_tasks: tenant.yml
+  vars:
+    # This deployment's recipe decides which NanoClaw it runs (the files below read these two names).
+    hive_nanoclaw_version: "{{ hive_recipes[dep.recipe | default(hive_recipe_default)].nanoclaw.version }}"
+    hive_nanoclaw_commit: "{{ hive_recipes[dep.recipe | default(hive_recipe_default)].nanoclaw.commit }}"
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_nanoclaw_tenants) | list }}"
   # A dry run before the account exists (a new deployment) has nobody to become: skip, the real run does everything.
   when: not ansible_check_mode or (ansible_facts['getent_passwd'][dep.name] | default(none)) is not none
