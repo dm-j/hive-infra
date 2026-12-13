@@ -77,9 +77,9 @@ test('agent/list prints each agent with model and chats, and asks only read verb
 test('tenant/status gives host, agent count against the cap and the backup age; read verbs only', async () => {
   const h = await fakeHost();
   const home = mkdtempSync(join(tmpdir(), 'crs-home-'));
-  mkdirSync(join(home, '.local', 'state', 'hive-backup'), { recursive: true });
-  writeFileSync(join(home, '.local', 'state', 'hive-backup', 'status.env'), `last_success=${Math.floor(Date.now() / 1000) - 7200}\n`);
-  const r = await run(STATUS, { HIVE_NCL_SOCKET: h.sock, HIVE_TENANT_HOME: home });
+  const pub = join(home, 'last-success');
+  writeFileSync(pub, `last_success=${Math.floor(Date.now() / 1000) - 7200}\n`);
+  const r = await run(STATUS, { HIVE_NCL_SOCKET: h.sock, HIVE_TENANT_HOME: home, HIVE_BACKUP_PUBLISHED: pub });
   h.close(); rmSync(home, { recursive: true, force: true });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /chats connected 1 of 1/);
@@ -91,7 +91,7 @@ test('tenant/status gives host, agent count against the cap and the backup age; 
 
 test('tenant/status says so when a chat is down and when no backup is recorded', async () => {
   const h = await fakeHost({ status: { started_at: '2026-12-11T07:00:00Z', channels: [{ instance: 'telegram', connected: false }] } });
-  const r = await run(STATUS, { HIVE_NCL_SOCKET: h.sock, HIVE_TENANT_HOME: join(tmpdir(), 'no-such-home') });
+  const r = await run(STATUS, { HIVE_NCL_SOCKET: h.sock, HIVE_TENANT_HOME: join(tmpdir(), 'no-such-home'), HIVE_BACKUP_PUBLISHED: join(tmpdir(), 'no-such-file') });
   h.close();
   assert.match(r.out, /NOT connected: telegram/);
   assert.match(r.out, /none recorded/);

@@ -78,7 +78,8 @@ export async function collect(cfg, now = Date.now()) {
   } catch (e) {
     out.problems.push(`The host could not be read: ${e.message}.`);
   }
-  const last = Number(kv(path.join(cfg.home, '.local', 'state', 'hive-backup', 'status.env'), 'last_success'));
+  // The root-run local backup publishes its last good time here (hive-restic-run); the tenant cannot read the root-only status file.
+  const last = Number(kv(cfg.backupFile || path.join('/var/lib/hive-restic-request', path.basename(cfg.home), 'last-success'), 'last_success'));
   out.backup = { lastLocal: last ? new Date(last * 1000).toISOString() : null };
   if (!last) out.problems.push('No local backup is recorded.');
   else if (now / 1000 - last > 36 * 3600) out.problems.push('The last local backup is more than a day and a half old.');

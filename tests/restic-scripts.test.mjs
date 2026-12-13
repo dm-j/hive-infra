@@ -172,3 +172,34 @@ test('prep leaves a .prep-failed marker naming the database it could not copy', 
   assert.match(readFileSync(join(d, 'stage', '.prep-failed'), 'utf8'), /bad\.db/);
   rmSync(d, { recursive: true, force: true });
 });
+
+test('local run publishes the last good time where the tenant can read it, and a failed run does not', () => {
+  const d = scratch(); stubRestic(d);
+  const pub = join(d, 'pub'); mkdirSync(pub);
+  const env = runEnv(d, { HIVE_RESTIC_PUBLISH_DIR: pub });
+  assert.equal(run(env).status, 0);
+  const got = readFileSync(join(pub, 'last-success'), 'utf8');
+  assert.match(got, /^last_success=\d{10}\n$/);
+  assert.equal(got.trim().split('=')[1], status(d).last_success);
+  rmSync(join(pub, 'last-success'));
+  stubRestic(d, { backupRc: 1 });
+  assert.equal(run(env).status, 1);
+  assert.ok(!existsSync(join(pub, 'last-success')), 'a failed backup publishes nothing');
+});
+
+test('a symlink planted at the published name is replaced, never followed', () => {
+  const d = scratch(); stubRestic(d);
+  const pub = join(d, 'pub'); mkdirSync(pub);
+  writeFileSync(join(d, 'victim'), 'keep me\n');
+  spawnSync('ln', ['-s', join(d, 'victim'), join(pub, 'last-success')]);
+  assert.equal(run(runEnv(d, { HIVE_RESTIC_PUBLISH_DIR: pub })).status, 0);
+  assert.equal(readFileSync(join(d, 'victim'), 'utf8'), 'keep me\n');
+  assert.match(readFileSync(join(pub, 'last-success'), 'utf8'), /last_success=\d+/);
+});
+
+test('remote mode never publishes', () => {
+  const d = scratch(); stubRestic(d);
+  const pub = join(d, 'pub'); mkdirSync(pub);
+  assert.equal(run(runEnv(d, { HIVE_RESTIC_PUBLISH_DIR: pub, HIVE_RESTIC_MODE: 'remote' })).status, 0);
+  assert.ok(!existsSync(join(pub, 'last-success')));
+});

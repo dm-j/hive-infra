@@ -82,6 +82,11 @@ function kv(file, key) {
   } catch { return ''; }
 }
 
+// The root-run local backup publishes its last good time where the tenant can read it (hive-restic-run, HIVE_RESTIC_PUBLISH_DIR).
+function published(home, env = process.env) {
+  return env.HIVE_BACKUP_PUBLISHED || path.join(env.HIVE_BACKUP_REQ_ROOT || '/var/lib/hive-restic-request', path.basename(home), 'last-success');
+}
+
 function ago(sec) {
   if (!Number.isFinite(sec) || sec < 0) return 'unknown';
   if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' minutes ago';
@@ -101,7 +106,7 @@ function ago(sec) {
     lines.push('Agents: ' + agents.length + ' of ' + CAP + ' allowed.');
     lines.push('Agent names: ' + (agents.map((a) => a.name).join(', ') || 'none') + '.');
     const home = homeDir();
-    const last = Number(kv(path.join(home, '.local', 'state', 'hive-backup', 'status.env'), 'last_success'));
+    const last = Number(kv(published(home), 'last_success'));
     lines.push('Last local backup: ' + (last ? ago(Math.floor(Date.now() / 1000) - last) : 'none recorded') + '.');
     process.stdout.write(lines.join('\n') + '\n');
   } catch (e) {

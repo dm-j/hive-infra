@@ -33,7 +33,7 @@ async function world() {
   const cli = net.createServer((c) => { cliClient = c; let b = ''; c.on('data', (x) => { b += x; let i; while ((i = b.indexOf('\n')) >= 0) { sentCli.push(JSON.parse(b.slice(0, i))); b = b.slice(i + 1); } }); });
   const nclSock = pipe(d, 'ncl.sock'), cliSock = pipe(d, 'cli.sock');
   await Promise.all([new Promise((r) => ncl.listen(nclSock, r)), new Promise((r) => cli.listen(cliSock, r))]);
-  const env = { HIVE_WEB_HOME: home, HIVE_NCL_SOCKET: nclSock, HIVE_CLI_SOCKET: cliSock, HIVE_WEB_SECURE: '0', HIVE_WEB_NO_LISTEN: '1' };
+  const env = { HIVE_BACKUP_PUBLISHED: join(d, 'last-success'), HIVE_WEB_HOME: home, HIVE_NCL_SOCKET: nclSock, HIVE_CLI_SOCKET: cliSock, HIVE_WEB_SECURE: '0', HIVE_WEB_NO_LISTEN: '1' };
   const auth = join(home, '.config', 'hive-web', 'auth.json');
   const pw = writeAuth(auth, { password: 'new' });
   const server = makeServer(env);
@@ -84,6 +84,9 @@ test('status is facts only, from read verbs only, and hostile names stay data', 
   assert.equal(d.agents[0].onCli, true);
   assert.deepEqual(d.agents[0].shims, ['backup/now']);
   assert.match(d.problems.join(' '), /No local backup/);
+  writeFileSync(join(w.d, 'last-success'), `last_success=${Math.floor(Date.now() / 1000) - 3600}\n`);
+  const d2 = await (await fetch(w.base + '/api/status', { headers: { cookie } })).json();
+  assert.ok(d2.backup.lastLocal && !d2.problems.some((p) => /backup/.test(p)), 'a published backup time clears the warning');
   assert.ok(w.seenNcl.every((c) => ['status', 'groups list', 'groups config get', 'wirings list', 'messaging-groups list', 'shims list'].includes(c)), w.seenNcl.join());
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(JS), 'the page script never writes HTML');
   w.close();
