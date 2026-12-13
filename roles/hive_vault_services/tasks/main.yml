@@ -37,6 +37,10 @@
 
 - name: Vault services for each deployment that opted in to any of them
   ansible.builtin.include_tasks: tenant.yml
+  vars:
+    # This deployment's recipe decides which vault tooling build it runs.
+    hive_vault_tools_version: "{{ hive_recipes[dep.recipe | default(hive_recipe_default)].vault_tools.version }}"
+    hive_vault_tools_commit: "{{ hive_recipes[dep.recipe | default(hive_recipe_default)].vault_tools.commit }}"
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_services_tenants) | list }}"
   loop_control:
     loop_var: dep
