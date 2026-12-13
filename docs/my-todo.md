@@ -136,6 +136,8 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## Z. Where the maple trial stands (rewritten 2026-12-13, end of day)
 
+> **Plan (operator, 2026-12-13): `maple` is a throwaway test and will be removed.** The spare will be wiped, Debian installed fresh, a USB drive with the setup scripts plugged in (dependencies, the host owner's details recorded, GitHub tokens used to pull), and **Lumen created afresh**. That is the acceptance test of the whole setup. So: everything in Z1 and Z5 that only concerns maple is **moot** (apply, shims on maple, backup now, password, Concierge rewiring, branch and scratch cleanups, sudo-off on the spare until the wipe); the Claude queue below is re-ordered around the blank-machine path (item 5, the rehearsal, comes first). Things that carry over to the new install: the Ollama tightening on `angel`, the backup-key step, the decisions Y1 to Y4, Y7b, Y10.
+
 Claude's own state notes are in `docs/trial-handoff.md` (read that first when resuming). This section is what **you** do or decide. Finished things are not listed.
 
 **Z1. Waiting for you (Claude is ready; each is a host change)**
