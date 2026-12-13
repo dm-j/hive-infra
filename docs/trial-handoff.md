@@ -18,7 +18,7 @@ Claude's notes, so work survives a loss of context. The operator's own list is `
 
 ## What is live on maple (the spare's only tenant)
 * NanoClaw `hive-v0.1.12` (`2d92376`), agent image `hive-nanoclaw-agent:2d92376947c8`; vault-tools **v0.6.12** (`76eabf5eb604`): typed digests, failure log, model chains (`digest_model: strata-local=>role/cheap-worker`), persistent breaker, debounced transcript indexing (`search_transcripts: true`, not visible to searchers), embeddings through `angel`'s Ollama (`embedding_remote: true`). Strata on `angel` is fronted by `tailscale serve` and reached through OneCLI + PrefixRouter (`strata-local`).
-* The **browser page** (`hive-web`) is installed and running on 127.0.0.1:8480, published at `https://hive.tail1527b2.ts.net:8480`. It is the OLD code (wrong ncl command names: it shows "groups list failed") and **no password is set yet**. The restic local-backup unit now publishes `last-success` for the tenant (takes effect at the next backup run, 04:20).
+* The **browser page** (`hive-web`) is installed and running on 127.0.0.1:8480, published at `https://hive.tail1527b2.ts.net:8480`, with the fixed command names (applied 2026-12-13). Set/cycle the password with `scripts/hive web-password maple`. The restic local-backup unit now publishes `last-success` for the tenant (takes effect at the next backup run, 04:20).
 * maple's Concierge has only the `backup/now` shim. The CLI chat is wired to **Marshall** (wiring `3023d1ae-99ba-4e1a-8693-aa6f2f41cae7`); the Concierge has no CLI wiring (old one `f776cd63-...` deleted).
 * Passwordless sudo is ON on the spare until reboot.
 
@@ -30,16 +30,16 @@ Claude's notes, so work survives a loss of context. The operator's own list is `
 * **web-password** prints the addresses (loopback, ssh tunnel, tailnet, LAN "not offered"); `--urls` prints only those. The "installed?" check runs as root.
 * **Dry run** now previews each tenant's NanoClaw tasks (getent for every account).
 * **verify** knows the page (probe in bash; accepts tailscale's own listener on the tailnet address, refuses a wildcard listener).
-* **Dry run of the pending apply (2026-12-13):** 4 changes, 0 failures: page code (`status.mjs`), manifest directory, maple's manifest, and the `~/.config/systemd/user` mode flip (Y17). Waiting for the operator's go-ahead.
+* **The apply of all this on maple was done 2026-12-13** (7 changed, 0 failed; page code fixed, manifest at `/var/lib/hive-manifest/maple.json`); verify first failed only because `hive_manifest_dir` was undefined in the verify play (fixed: it is now in `group_vars`), then `VERIFY: PASS`, page line "code matches, login required".
 
 ## Decisions made (operator)
 Concierge shims: typed `request_operator`; cap 5 agents per tenant; owners may pick `role/conversational-agent`, `role/medium-worker`, `role/cheap-worker`; approval cards in the CLI/page for now (revisit); **the Concierge never deletes: archive only**. Web page: **Node**, one static page, loopback only, tailnet is the way in, no LAN. Declaration is the manifest (set/archive/rollback); several agent images on the host are fine; image GC about 20 tarballs, drop the 5 least recently used, loaded copies pruned per tenant (`docs/recipes.md`). The final install is to be a clean wipe-and-reinstall (Y12).
 
 ## The next work, in order (nothing is built unless stated)
-1. **Operator go-aheads pending:** apply on maple (above), then `scripts/hive web-password maple`; then deploy the two shims (`scripts/hive tenant set maple deployment.nanoclaw_shims '{"ceiling":["agent/list","backup/now","tenant/status"]}'` and the Concierge's `shims` by setting the whole `deployment.agents` list (the path tool does not index into lists), then apply); optionally a backup now.
+1. **Operator go-aheads pending:** `scripts/hive web-password maple` (if not done); deploy the two shims (`scripts/hive tenant set maple deployment.nanoclaw_shims '{"ceiling":["agent/list","backup/now","tenant/status"]}'` and the Concierge's `shims` by setting the whole `deployment.agents` list (the path tool does not index into lists), then apply); optionally a backup now.
 2. **Step 3, per-tenant recipe pins.** About 40 places in 6 roles use the global pins: `hive_nanoclaw/tasks/{src,image,tenant}.yml` and `templates/nanoclaw.service.j2`, `hive_vault_host/tasks/{main,src}.yml`, `hive_vault_services/tasks/tenant.yml`, `hive_embed_worker/tasks/active.yml` (the shared worker stays on the default recipe), `playbooks/verify.yml`. Plan: a fact per tenant from `hive_recipes[dep.recipe | default(hive_recipe_default)]`; host-level source and image builds loop over the distinct recipes in use; two commits, each followed by a dry run that must show no change for maple while there is only one recipe.
 3. **The shim approval step (fork, branch off `hive`)**, then Concierge shims steps 2 to 5; finding: a socket caller is the host and is never held for approval; cards are raised in-process (`requestApproval` needs a session), so `shim_exec` must raise the card (arguments shown in full) and re-run the shim on approval.
-4. Web page part 3 (cards, secret box; OneCLI's local API is open on loopback and returns agent tokens: do not print `/api/agents`).
+4. Web page part 3 (cards, secret box, and a "how to fix this" steps list under every Needs-attention item, the operator's request 2026-12-13; OneCLI's local API is open on loopback and returns agent tokens: do not print `/api/agents`).
 5. Image GC; the fresh-machine rehearsal (Y12); the Lumen tenant (Y1 to Y4); refresh `docs/status.md`.
 6. Proofs owed: digest chain using `strata-local` while Strata is up; `role/medium-worker` failure cause.
 

@@ -138,11 +138,11 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 Claude's own state notes are in `docs/trial-handoff.md` (read that first when resuming). This section is what **you** do or decide. Finished things are not listed.
 
-**Z1. Waiting for your go-ahead (Claude is ready; each is a host change)**
-1. **Apply on maple** (dry run done 2026-12-13, 0 failures, 4 changes): the page's code fix (`status.mjs`; it currently shows "groups list failed" because it used the wrong command names), the new manifest directory and maple's manifest file, and a harmless flip of `~/.config/systemd/user` permissions (Z4/Y17). Restarts only the page. Then `scripts/hive verify` must say PASS. Say "apply".
-2. **Set the page password and open it:** `cd ~/hive-infra && scripts/hive web-password maple` (own terminal; it prints the password once and then the addresses: `https://hive.tail1527b2.ts.net:8480` on the tailnet). `--urls` prints only the addresses. Done when you sign in, see the agents and a chat box.
-3. **Put the two new read-only shims on maple's Concierge** (`tenant_status`, `agent_list`): Claude adds them to the ceiling and the Concierge's grants with `scripts/hive tenant set` and applies. Say "deploy the shims" (after item 1, so the fixed command names ship first). Done when the Concierge answers "is everything working?" from the tool.
-4. Optional: a backup right now, so the page can show a last-backup time before tonight's 04:20 run (the new publish step only runs after a backup). Say "backup maple now".
+**Z1. Waiting for you (Claude is ready; each is a host change)**
+*Done 2026-12-13: the apply on maple (page code fixed, manifest written, verify PASS from the branch `fix-verify-manifest`, now merged).*
+1. **Set the page password and open it** (if you have not yet): `cd ~/hive-infra && scripts/hive web-password maple` (own terminal; it prints the password once and then the addresses: `https://hive.tail1527b2.ts.net:8480` on the tailnet). `--urls` prints only the addresses. Done when you sign in, see the agents and a chat box.
+2. **Put the two new read-only shims on maple's Concierge** (`tenant_status`, `agent_list`): Claude adds them to the ceiling and the Concierge's grants with `scripts/hive tenant set` and applies. Say "deploy the shims". Done when the Concierge answers "is everything working?" from the tool.
+3. Optional: a backup right now, so the page can show a last-backup time before tonight's 04:20 run (the new publish step only runs after a backup). Say "backup maple now".
 
 **Z2. Decisions only you can make**
 * **Y1** where Lumen lives (new tenant on `hive`, or elsewhere); **Y2** importing the curated vault (Option A/B, `docs/decisions.md`); **Y3** Lumen's persona and identity; **Y4** which channel(s) on day one (Telegram is not started).
@@ -156,7 +156,7 @@ Claude's own state notes are in `docs/trial-handoff.md` (read that first when re
 **Z3. Claude's queue, in order (nothing here needs you until it says so)**
 1. **Step 3: pins resolved per tenant** (`recipe:` in each declaration; roles, image builds, verify use the tenant's recipe; several agent images on the host; the dry run now previews it). Steps 1 and 2 (recipes in `group_vars`, `scripts/hive tenant set|unset|rollback|history|show` with an archive) are merged. Plan and the image garbage-collection rules: `docs/recipes.md`.
 2. **The shim approval step in the fork** (a shim declares an approval; NanoClaw raises the card and re-runs the shim on approval), then Concierge shims step 2 (`agent_create`, the `agent_*` and `request_operator` shims; `docs/concierge-shims.md`).
-3. **Web page part 3:** approval cards as buttons and the secret box (after the decision above).
+3. **Web page part 3:** approval cards as buttons and the secret box (after the decision above). Also (operator, 2026-12-13): **"how to fix this" steps under every item in "Needs attention"** (for example no backup recorded: what it means, whether it is expected yet, the command to run or who to ask; host not readable; a chat not connected; digest failures with the class and the command `scripts/hive digest-failures`). Each problem gets a stable code, a plain-words cause and one to three steps, written for a non-technical owner and kept in one table in the page's code.
 4. **Image garbage collection** (`scripts/hive images gc`; about 20 tarballs, drop the 5 least recently used; loaded copies pruned per tenant; plan in `docs/recipes.md`).
 5. **The fresh-machine rehearsal (Y12):** move every hand-made change on the spare (extra-vars, tenant JSON edits, router file, OneCLI secrets, the Strata and Ollama setup on `angel`) into the repo or the guide, then rehearse from blank following only the guide.
 6. **The Lumen tenant** (after Y1 to Y4): history catch-up (convert all old day files with `scripts/hive-trial-convert.mjs`, Strata about 6 minutes a day), a proper memory test of Marshall, the channel.
