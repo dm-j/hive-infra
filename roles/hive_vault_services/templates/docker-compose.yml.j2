@@ -31,6 +31,11 @@ services:
       VAULT_MAP: /map/vault-map.json
       VAULT_ROOT: /vault
       UPDATE_INTERVAL_S: "{{ hive_vault_search_interval_s }}"
+{% if dep.search_transcripts | default(false) %}
+      # Index transcripts once they have been quiet for 5 minutes (vault-tools: docs/search-service.md). Searchers see them only with search_transcripts_visible.
+      QMD_TRANSCRIPTS: "1"
+      QMD_TRANSCRIPT_QUIET_S: "{{ dep.search_transcripts_quiet_s | default(300) }}"
+{% endif %}
 {% if hs_mode == 'host' %}
       EMBED_LOCAL_SOCKET: /embed/embed.sock
 {% else %}
@@ -89,6 +94,9 @@ services:
 {% endif %}
 {% if hs_search %}
       QMD_URL: http://search:8181
+{% if dep.search_transcripts | default(false) and dep.search_transcripts_visible | default(false) %}
+      QMD_COLLECTIONS: "vault,transcripts"
+{% endif %}
 {% endif %}
     volumes:
       - {{ dep.vault_path }}:/vault:ro
