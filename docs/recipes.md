@@ -21,6 +21,8 @@ Written 2026-12-13 (operator: "we don't just hope we remember what's in a tenant
 | **hive-base + telegram** (not built) | hive-base host runtime + the Telegram adapter at a recorded upstream SHA, dependencies resolved once and the lockfile hash recorded; the channel's bot token is a OneCLI secret. Agent image unchanged. | first channel; `docs/channels.md`, `docs/artifact-composition.md` |
 | **hive-base + agent tools** (not built) | an image variant only if a tool must run INSIDE the agent's container (a browser, python). Google Calendar as an MCP server or shim needs no new image. | when a tenant needs it; a catalogue entry pinned by digest (`docs/container-broker.md`) |
 
+**The Features menu (operator, 2026-12-13):** `scripts/hive tenant add` lists the recipes (name and purpose) and the owner picks one; the choice is recorded as `deployment.recipe` (nothing is recorded for the default). A recipe's optional `setup:` list (plain words: "create a bot with BotFather", "put the token in OneCLI with `scripts/hive channel-secret NAME telegram`") is printed after the build. Only reviewed recipes appear (a channel needs its row in `docs/channels.md` first); building a channel into a recipe is the fork's job (`hive-add-channel`), so today the menu has one entry.
+
 Rule: a new recipe is a row here (inputs, purpose, who uses it) in the same change that builds it.
 
 ## The tenant manifest

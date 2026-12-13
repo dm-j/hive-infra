@@ -82,3 +82,8 @@ Plan: new host, then a tenant with the operator as owner, then Lumen as an agent
 * One old transcript already exists in the new layout from the earlier live instance (`hive-nanotest-lumen`, 2026-08-04); it has a different writer id, so nothing clashes.
 
 **Not blockers:** image garbage collection, the Concierge shims (beyond the product goal), page how-to-fix text, Syncthing and backup details on the page.
+
+## Decisions after the evaluation (operator, 2026-12-13)
+* **Vault import is the operator's own**, by hand into a skeleton of the new folder structure. The only help needed is the **transcript conversion** (done: `scripts/hive-transcripts-import.mjs`). No vault converter will be built.
+* **Lumen's persona and base prompt:** the operator will supply them (a private template; the USB's `templates/` folder carries it). Customizable base prompt remains a later feature.
+* **Channels are not needed on day one**, but setup should offer a **simple list of options** (features such as Telegram), each a reviewed build, with a short explanation of the rest (token into OneCLI, pairing). Built as the **Features menu** in `scripts/hive tenant add` (recipes with a `setup:` list; `docs/recipes.md`). The menu works today; it has one entry until the first channel is built into a recipe in the fork (`hive-add-channel`: reviewed upstream SHA, registry row, released).
