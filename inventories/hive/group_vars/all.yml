@@ -333,6 +333,8 @@ hive_scratch_dir_name: scratch
 # Per deployment that declares `restic: {}`: a LOCAL repository owned by root (the tenant cannot alter or delete it) written daily by a
 # root timer, and an optional REMOTE repository the TENANT configures (its own restic server or bucket; a user timer that stays dormant
 # until `scripts/hive backup-remote <deployment>` has written the tenant's settings). Pinned release, checksum verified.
+# Where each tenant's manifest of what is installed is written (roles/hive_manifest, docs/recipes.md); verify reads it too.
+hive_manifest_dir: /var/lib/hive-manifest
 hive_restic_version: "0.19.1"
 # From the release's SHA256SUMS (checked against the raw file 2026-11-25). Same origin as the binary: this catches corruption and a swapped
 # download, not a compromised release.
