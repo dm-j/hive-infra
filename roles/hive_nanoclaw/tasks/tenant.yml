@@ -499,3 +499,7 @@
   ansible.builtin.debug:
     msg: "{{ nc_agents.stdout_lines }}"
   when: nc_agents.stdout_lines is defined
+
+- name: "{{ dep.name }} | the browser page (dormant unless `web` is declared)"
+  ansible.builtin.include_tasks: web.yml
+  when: dep.web is defined

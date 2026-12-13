@@ -1426,6 +1426,56 @@
         label: "{{ item.0.item.name }}/{{ item.1 }}"
       when: item.1 in hive_system_shims
 
+- name: Verify the tenant web page (dormant unless a deployment declares `web:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each declaring deployment's web page (read-only: files, unit, listener, and what an anonymous visitor gets)
+      ansible.builtin.shell: |
+        d={{ item.home }}/hive-web
+        for f in auth passwd server static status; do
+          want=$(sha256sum {{ playbook_dir }}/../roles/hive_nanoclaw/files/hive-web/$f.mjs | cut -d' ' -f1)
+          got=$(sha256sum $d/$f.mjs 2>/dev/null | cut -d' ' -f1)
+          echo "file=$f $([ "$want" = "$got" ] && stat -c '%U %a' $d/$f.mjs || echo DIFFERS)"
+        done
+        echo "cfgdir=$(stat -c '%U %a' {{ item.home }}/.config/hive-web 2>/dev/null || echo missing)"
+        echo "auth=$(stat -c '%U %a' {{ item.home }}/.config/hive-web/auth.json 2>/dev/null || echo none)"
+        echo "active=$(sudo -u {{ item.name }} env XDG_RUNTIME_DIR=/run/user/{{ item.uid }} systemctl --user is-active hive-web.service 2>&1)"
+        echo "listen=$(ss -ltnH 'sport = :{{ item.web.port }}' | awk '{print $4}' | sort -u | tr '\n' ' ')"
+        echo "anon_root=$(python3 -c 'import urllib.request as u;print(u.urlopen("http://127.0.0.1:{{ item.web.port }}/",timeout=5).status)' 2>&1 | tail -1)"
+        echo "anon_status=$(python3 -c 'import urllib.request as u,urllib.error as e
+try: print(u.urlopen("http://127.0.0.1:{{ item.web.port }}/api/status",timeout=5).status)
+except e.HTTPError as x: print(x.code)
+except Exception as x: print("err")' 2>&1 | tail -1)"
+      register: verify_web
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('web', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared web page runs the repo's code (root-owned), listens on loopback only, and shows nothing without a session
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "o | select('match', '^file=') | map('regex_replace', '^file=[a-z]+ ', '') | unique | list == ['root 644']"
+          - "'cfgdir=' ~ item.item.name ~ ' 700' in o"
+          - "'active=active' in o"
+          - "('listen=127.0.0.1:' ~ item.item.web.port ~ ' ') in o"
+          - "'anon_root=200' in o"
+          - "'anon_status=401' in o"
+        fail_msg: "{{ item.item.name }}: the web page deviates from the declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: web page on 127.0.0.1:{{ item.item.web.port }}, code matches, login required{{ '' if ('auth=' ~ item.item.name ~ ' 600') in o else ' (NO PASSWORD SET YET: scripts/hive web-password ' ~ item.item.name ~ ')' }}.
+        quiet: false
+      loop: "{{ verify_web.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
 - name: Verify per-deployment scratch space (dormant unless a deployment declares `scratch:`)
   hosts: hive_hosts
   become: true

@@ -1,0 +1,54 @@
+# The tenant's browser page (docs/web-page.md). DORMANT unless the deployment declares `web: {port: N}`.
+# Code is root-owned (the tenant cannot change what runs); only ~/.config/hive-web/auth.json (the password hash, written by
+# `scripts/hive web-password`) is the account's. Publishing it on the tailnet is the operator's `tailscale serve`, not done here.
+- name: "{{ dep.name }} | web page: port is a plain unprivileged number"
+  ansible.builtin.assert:
+    that: dep.web.port is defined and dep.web.port | int >= 1024 and dep.web.port | int <= 65535
+    fail_msg: "{{ dep.name }}: web.port must be a number from 1024 to 65535."
+    quiet: true
+
+- name: "{{ dep.name }} | web page: code directory (root-owned)"
+  ansible.builtin.file:
+    path: "{{ dep.home }}/hive-web"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "{{ dep.name }} | web page: code"
+  ansible.builtin.copy:
+    src: "hive-web/{{ item }}"
+    dest: "{{ dep.home }}/hive-web/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [auth.mjs, passwd.mjs, server.mjs, static.mjs, status.mjs]
+  register: web_code
+
+- name: "{{ dep.name }} | web page: the account's own config directory (holds the password hash)"
+  ansible.builtin.file:
+    path: "{{ dep.home }}/.config/hive-web"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+
+- name: "{{ dep.name }} | web page: service unit"
+  ansible.builtin.template:
+    src: hive-web.service.j2
+    dest: "{{ nc_unit_dir }}/hive-web.service"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  register: web_unit
+
+- name: "{{ dep.name }} | web page: enabled and running (a changed unit or code restarts it; sessions survive, they are in the browser)"
+  ansible.builtin.systemd_service:
+    name: hive-web.service
+    scope: user
+    daemon_reload: "{{ web_unit is changed }}"
+    enabled: true
+    state: "{{ 'restarted' if (web_unit is changed or web_code is changed) else 'started' }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ nc_env }}"
+  when: not ansible_check_mode

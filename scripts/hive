@@ -50,6 +50,7 @@
 #                          the setup checklist (read-only); --publish also writes the owner-facing summary
 #                          into the concierge's workspace (status.md; it asks first)
 #   scripts/hive backup-status [deployment]            restic backups: newest snapshots and the timers' status
+#   scripts/hive web-password <tenant> [--sessions-only]   new password for the tenant's web page (printed once, own terminal); signs everyone out at once
 #   scripts/hive backup-key <deployment> [--acknowledge]   show the restic password (own terminal), record that it is stored off this machine
 #   scripts/hive backup-remote <deployment>             the tenant's own remote restic repository (secrets at hidden prompts)
 #   scripts/hive backup-restore-test <deployment>       restore the newest local snapshot to a scratch directory and check the databases
@@ -630,6 +631,16 @@ PY
     id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
     need_sudo; uid=$(id -u "$t")
     as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c 'DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest failures "$@"' _ "$@"
+    ;;
+
+  web-password)
+    t=${1:?usage: scripts/hive web-password <tenant> [--sessions-only]}; shift
+    id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
+    need_sudo
+    node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
+    [[ -f /home/$t/hive-web/passwd.mjs ]] || { echo "$t has no web page installed (declare web: {port: N} for it and apply)." >&2; exit 1; }
+    # Printed on THIS terminal only. Never paste it into chat.
+    as_root -u "$t" env HIVE_WEB_HOME=/home/$t "$node" /home/$t/hive-web/passwd.mjs "$@"
     ;;
 
   requests)

@@ -170,7 +170,7 @@ test('chat: text goes to the CLI channel as plain {text} (never a route), replie
 
 test('digest failure log: counts only the last day, ignores bad lines, null when unreadable', () => {
   const d = mkdtempSync(join(tmpdir(), 'hw-f-')); const f = join(d, 'f.jsonl'); const now = Date.parse('2026-12-13T12:00:00Z');
-  writeFileSync(f, [JSON.stringify({ at: '2026-12-13T03:00:00Z', class: 'timeout' }), 'garbage', JSON.stringify({ at: '2026-12-01T03:00:00Z', class: 'http' })].join('\n'));
+  writeFileSync(f, [JSON.stringify({ at: '2026-12-13T03:00:00Z', class: 'timeout', final: true }), JSON.stringify({ at: '2026-12-13T04:00:00Z', class: 'http', final: false }), 'garbage', JSON.stringify({ at: '2026-12-01T03:00:00Z', class: 'http' })].join('\n'));
   assert.deepEqual(digestFailures(f, now), { last24h: 1, last: { at: '2026-12-13T03:00:00.000Z', class: 'timeout' } });
   assert.equal(digestFailures(join(d, 'none'), now), null);
   rmSync(d, { recursive: true, force: true });

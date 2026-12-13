@@ -42,6 +42,7 @@ export function digestFailures(file, now = Date.now()) {
     if (!line.trim()) continue;
     try {
       const o = JSON.parse(line);
+      if (o.final === false) continue; // a retry or a fallback that was then answered is not a failure
       const t = Date.parse(o.at ?? o.time ?? o.ts ?? '');
       if (Number.isFinite(t) && now - t < 86400000) { n++; last = { at: new Date(t).toISOString(), class: String(o.class ?? 'error') }; }
     } catch { /* skip a bad line */ }
