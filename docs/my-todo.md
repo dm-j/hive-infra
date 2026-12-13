@@ -178,3 +178,5 @@ Claude's own notes, state and plan are in `docs/trial-handoff.md`. This section 
 **Not blocking** (designed, can wait): weekly/monthly rollups; sealing days; transcripts in search; the citation-support verifier; time-zone travelling; images; Reachy embodiments.
 
 **Housekeeping from the trial:** turn passwordless sudo off (`sudo scripts/hive-testsudo off`); delete merged GitHub branches; merge `trial-convert`; delete the scratch digest files in maple's manager `/tmp`; `docs/blank-to-agent.md` "experimental" decision; restore the Concierge CLI wiring when the Marshall tests are done.
+
+**Y10. Streamline the tenant-to-agent path (2026-12-13).** The as-is steps and the cut list are in `docs/tenant-to-agent.md`. Decide which of its seven cuts to do first; Claude suggests 1 (key straight into OneCLI), 2 (chat to a named agent) and 4 (declare extra model servers in one place).
