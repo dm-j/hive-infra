@@ -47,7 +47,7 @@ persona text: `pronouns`, `focus` (list from a fixed set, plus up to 500 charact
 (fixed choices), `manner` (fixed choices), `rules` (up to 1000 characters). The validator learns them, and a secret in any field is
 reported by field name only. The concierge reads the summary back and gets a clear yes before filing.
 
-**Slice 3: a narrow tool that creates the agent.** The concierge gets one tool, `create_agent`, taking only the structured fields from
+**Slice 3 (superseded 2026-12-13 by `docs/concierge-shims.md`: a small set of shims, not one tool): a narrow tool that creates the agent.** The concierge gets one tool, `create_agent`, taking only the structured fields from
 slice 2. Code, not the model, validates them (fixed choices, length limits, no secrets), renders the persona from the template, and creates
 the agent through the tenant's own `ncl` (template `hive/assistant`, CLI wiring, `cli_scope: disabled`; no root, no host change). The
 manifest (the answers) is saved in the vault's `agents/` folder so a rebuilt host gets the agent back. The concierge reads the answers back in

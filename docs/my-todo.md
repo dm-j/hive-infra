@@ -178,3 +178,5 @@ Claude's own notes, state and plan are in `docs/trial-handoff.md`. This section 
 **Not blocking** (designed, can wait): weekly/monthly rollups; sealing days; transcripts in search; the citation-support verifier; time-zone travelling; images; Reachy embodiments.
 
 **Housekeeping from the trial:** turn passwordless sudo off (`sudo scripts/hive-testsudo off`); delete merged GitHub branches; merge `trial-convert`; delete the scratch digest files in maple's manager `/tmp`; `docs/blank-to-agent.md` "experimental" decision; restore the Concierge CLI wiring when the Marshall tests are done.
+
+**Y11. Concierge shims (design drafted 2026-12-13, `docs/concierge-shims.md`).** Answer its five open questions (typed operator request? agent cap? which model roles an owner may pick? approval cards in the CLI? archive vs delete), then tell Claude to build step 1 (`tenant_status`, `agent_list`) to settle the pattern.
