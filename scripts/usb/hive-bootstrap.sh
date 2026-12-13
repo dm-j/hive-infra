@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The one file on the setup USB stick. It gets the LATEST Hive code from GitHub (never a stale copy) and hands over to the installer.
+#   On the freshly installed Debian 13 machine, as your normal user (not root), with the network up:
+#       sudo mount /dev/sdb1 /mnt          (the stick; the name may differ: `lsblk` shows it)
+#       bash /mnt/hive-bootstrap.sh
+# What it does: checks the machine, installs git, asks for the read-only GitHub token (hidden; kept in root/user-only files and removed again when the
+# install finishes), clones or updates ~/hive-infra from GitHub, copies a saved setup from the stick (a folder named `seed` beside this file) to
+# ~/.config/hive-install/seed, and runs scripts/install-hive.sh, which asks the rest (your details) and builds the host and the first tenant.
+# Safe to run again. The stick can carry, beside this file: `seed/` (your own router file and settings, no secrets), `transcripts/` (converted old
+# history to copy into the new tenant's vault: docs/transcripts-import.md). Nothing secret belongs on the stick.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SRC_BASE="${HIVE_SOURCE_BASE:-https://github.com/dm-j}"
+DEST="${HIVE_DEST:-$HOME/hive-infra}"
+CFG="$HOME/.config/hive-install"
+CRED_SYS=/etc/hive-install-git-credentials
+CRED_USER="$HOME/.hive-install-git-credentials"
+say() { printf '\n== %s\n' "$*"; }
+ok()  { printf '   ok: %s\n' "$*"; }
+die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
+# The same credential helper install-hive.sh uses (it can only answer for github.com, never store).
+gitcred_helper() { printf '!f() { [ "$1" = get ] || exit 0; while IFS= read -r l; do [ "$l" = host=github.com ] && h=1; done; [ -n "$h" ] && cat %s; }; f' "$1"; }
+gitcred_body() { printf 'username=x-access-token\npassword=%s\n' "$1"; }
+
+say "Checking this machine"
+[[ -t 0 && -t 1 ]] || die "run this in a normal terminal (it asks questions)."
+[[ $EUID -ne 0 ]] || die "run this as your normal user, not as root and not with sudo in front."
+. /etc/os-release
+[[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
+sudo -v || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
+getent hosts github.com >/dev/null || die "cannot reach github.com: check the network."
+ok "Debian 13, sudo works, the network works (user: $USER)"
+mkdir -p "$CFG"; chmod 700 "$CFG"
+
+say "git"
+command -v git >/dev/null || sudo apt-get install -y git >/dev/null
+ok "git is installed"
+
+export GIT_TERMINAL_PROMPT=0
+can_read() { git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
+if ! can_read hive-infra; then
+  say "The Hive repositories are private: a read-only GitHub token is needed"
+  tok=""; read -r -s -p "   Paste the GitHub token (nothing shows), then Enter: " tok; echo
+  [[ -n $tok ]] || die "no token given."
+  ( umask 077; gitcred_body "$tok" >"$CRED_USER" )
+  git config --global credential.helper "$(gitcred_helper "$CRED_USER")"
+  gitcred_body "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
+  sudo git config --system credential.helper "$(gitcred_helper "$CRED_SYS")"
+  unset tok
+  can_read hive-infra || die "the token cannot read hive-infra (it must allow read access to the Hive repositories)."
+  touch "$CFG/used-token"       # install-hive.sh removes the token when it finishes
+  ok "the token works"
+fi
+
+say "Getting the latest Hive code"
+if [[ -d $DEST/.git ]]; then git -C "$DEST" pull --ff-only; else git clone "$SRC_BASE/hive-infra.git" "$DEST"; fi
+ok "$DEST is at $(git -C "$DEST" log -1 --format='%h %s')"
+
+if [[ -d $HERE/seed ]]; then
+  rm -rf "$CFG/seed"; cp -r "$HERE/seed" "$CFG/seed"; chmod -R go-rwx "$CFG/seed"
+  ok "your saved setup was copied to $CFG/seed (the installer offers to apply it to the first tenant)"
+fi
+if [[ -d $HERE/transcripts ]]; then
+  mkdir -p "$HOME/hive-import"; cp -r "$HERE/transcripts/." "$HOME/hive-import/"
+  ok "converted history copied to ~/hive-import (copy it into the tenant's vault after the tenant exists: docs/transcripts-import.md)"
+fi
+
+say "Handing over to the installer"
+exec bash "$DEST/scripts/install-hive.sh"

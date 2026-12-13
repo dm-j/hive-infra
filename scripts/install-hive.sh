@@ -212,11 +212,29 @@ CP_DIR="$CFG/checkpoints"
 cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
 
 say "Writing this machine's settings (outside the repository)"
+# A second machine of the owner's that serves models (Ollama for embeddings; a big local model for digests) is optional. Kept across runs: asked once.
+embed_block=""
+if [[ -f $CFG/extra-vars.yml ]] && grep -q '^hive_embed_remote:' "$CFG/extra-vars.yml"; then
+  embed_block=$(sed -n '/^hive_embed_remote:/,$p' "$CFG/extra-vars.yml")
+elif [[ ! -f $CFG/extra-vars.yml || ! -f $CFG/asked-model-machine ]]; then
+  echo "   Optional: do you run a model server on another machine of yours (for example Ollama on your desktop, published over Tailscale with 'tailscale serve')?"
+  echo "   It serves search embeddings and, later, heavy digest models. Leave the address empty if you do not."
+  emb_url=${HIVE_EMBED_URL:-}; [[ -n $emb_url || ! -t 0 ]] || read -r -p "   Its https address (for example https://desktop.your-tailnet.ts.net), or Enter for none: " emb_url
+  if [[ -n $emb_url ]]; then
+    [[ $emb_url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "that is not an address like https://name.tailnet.ts.net (no path, no spaces)."
+    emb_addr=${HIVE_EMBED_ADDRESS:-}; [[ -n $emb_addr ]] || read -r -p "   Its Tailscale address (the 100.x.y.z number; containers cannot resolve tailnet names): " emb_addr
+    [[ $emb_addr =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "that is not a Tailscale address (100.x.y.z)."
+    emb_model=${HIVE_EMBED_MODEL:-embeddinggemma:300m}; [[ $emb_model =~ ^[A-Za-z0-9._:-]+$ ]] || die "the model name has odd characters."
+    embed_block=$(printf 'hive_embed_remote:\n  url: "%s"\n  model: "%s"\n  address: "%s"' "$emb_url" "$emb_model" "$emb_addr")
+  fi
+  : >"$CFG/asked-model-machine"
+fi
 cat >"$CFG/extra-vars.yml" <<YAML
 # Written by install-hive.sh. Your account is the admin; sources come from the public repositories over HTTPS (no keys needed).
 hive_operator_users: ["$USER"]
 hive_source_base: "$SRC_BASE"
 hive_home_timezone: "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
+$embed_block
 YAML
 ok "$CFG/extra-vars.yml"
 export HIVE_INVENTORY=inventories/test-server/hosts.yml
@@ -264,5 +282,13 @@ if [[ $(ask "   Create the first tenant now? [Y/n]") == [nN]* ]]; then
 fi
 # tenant add asks its own questions, builds the tenant and offers its model key and a first chat (which replaces this process when taken).
 "$DEST/scripts/hive" tenant add || warn "tenant add did not finish (its messages are above). Run it again:  cd $DEST && scripts/hive tenant add"
+# Your own working setup (router file, digest settings), if the stick or a folder carried one: $CFG/seed (bootstrap copies it there).
+if [[ -d $CFG/seed && -n $(tenants_declared) ]]; then
+  t1=$(tenants_declared | head -n1)
+  if [[ $(ask "   A saved setup is at $CFG/seed. Apply it to $t1 now? [Y/n]") != [nN]* ]]; then
+    "$DEST/scripts/hive" tenant seed "$t1" "$CFG/seed" || warn "the seed was not applied (messages above). Later:  scripts/hive tenant seed $t1 $CFG/seed"
+    echo "   The router file is in place. The declaration keys are declared only: build them in with   cd $DEST && scripts/hive apply   (it shows a dry run first)."
+  fi
+fi
 remove_token
 say "Done. Another tenant later:  cd $DEST && scripts/hive tenant add     To talk to one:  bash $DEST/scripts/install-hive.sh chat"
