@@ -127,9 +127,9 @@ hive_recipe_default: hive-base
 # `scripts/hive tenant add` prints, and which the web page can show. `tenant add` offers the recipes as a "Features" menu when there is more than one.
 hive_recipes:
   hive-base:
-    revision: 1
+    revision: 3
     purpose: "NanoClaw with the Hive features and no chat channels, the vault services, the Concierge and owner agents."
-    nanoclaw: {version: hive-v0.1.12, commit: 2d92376947c84151ef153d019e310e9d94392053}
+    nanoclaw: {version: hive-v0.1.14, commit: 1e72fab9e5657b5d92ee6b2df44408f1b225aeb7}
     vault_tools: {version: v0.6.12, commit: 76eabf5eb604cf862230d7357fb70d6733be1f82}
 # The vault tooling (repo hive-vault-tools, private).
 # ONE pinned commit for everything that runs from it: the search service image, the embedding worker, the manager.

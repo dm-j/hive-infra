@@ -1110,6 +1110,7 @@
         pre=$(docker image inspect -f '{{.Id}}' hive-nanoclaw-agent:$NC_C12 2>/dev/null)
         echo "prefab=$([ -n "$run" ] && [ "$run" = "$pre" ] && echo same || echo differs)"
         echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "egress=$(grep -m1 '^Environment=HIVE_EGRESS_HOSTS=' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | cut -d= -f3)"
         echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
         echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
         nets=''
@@ -1191,6 +1192,7 @@
           - "'prefab=same' in o"
           - "'unit_enabled=enabled' in o"
           - "'lockdown=1' in o"
+          - "('egress=' ~ (item.item.egress_hosts | default([]) | join(','))) in o"
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"

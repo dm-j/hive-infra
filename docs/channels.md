@@ -11,6 +11,7 @@ Never copy from the tip of the `channels` branch at install time; never apply a 
 | Piece | State |
 |---|---|
 | Channels in the fork | none yet (the CLI channel ships with core and is always on) |
+| Host egress through OneCLI (fork module `host-egress`; per-deployment `egress_hosts`; unit env `HIVE_EGRESS_HOSTS`/`HIVE_EGRESS_GATEWAY`; verify asserts the unit matches) | **built 2026-12-13, released as hive-v0.1.14** (declared hosts only; "all outbound except a direct list" is a later mode). A channel adapter in the host process calls its API host through the gateway as the host's own OneCLI identity `nanoclaw-host`, so the real token lives in OneCLI and `.env` holds a dummy |
 | Per-deployment declaration (`nanoclaw_channels`, catalogue of token keys and hostnames in group_vars, verify assertions) | **not built**: build it with the first channel, in the same release |
 | `scripts/hive channel-secret <deployment> <channel>` (silent prompt; stores the token in the tenant's OneCLI with `onecli secrets create` and a URL template, grants it to that group's agent only; **writes no file**) | **not built**: same |
 | `.env.template` (key names with no values or dummy placeholders; rendered by the role as the tenant's starting `.env`; verify compares key NAMES in the real `.env` to it) | **not built**: same |
