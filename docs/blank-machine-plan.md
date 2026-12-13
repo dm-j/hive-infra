@@ -34,3 +34,11 @@ Each row must end as "in the repo", "asked by the setup script", or "a documente
 4. Base-prompt customization (design first: where the template lives, archive and rollback).
 5. Rehearse on the wiped spare following only the guide; every deviation is a defect in the guide or the scripts.
 6. Create Lumen: Y1 to Y4 decisions, the history import, the channel.
+
+## Lumen's seed: your own working configuration (operator, 2026-12-13)
+Most owners never touch PrefixRouter; the tenant owner here is the operator, who already has a working setup and should not retype it. Captured from the spare on 2026-12-13, kept **outside any repo** in `C:\Users\Sming\hive-private\lumen-seed\` (it names your tailnet machine, so it stays private):
+* `prefixrouter-user-routing.json`: the user routing file (the `strata-local` endpoint on `angel` and its rewrite rule). No keys in it.
+* `spare-extra-vars.yml`: the host's extra vars (remote embeddings on `angel`; the trial's local-clone paths, which the new path drops).
+* `maple-relevant-declaration-keys.json`: the declaration keys that shaped the digest and search behaviour (`digest_model`, `embedding_remote`, `transcript`/digest flags, timezone).
+**Not captured, by design:** model provider keys (they live in OneCLI and `.env`; you retype them once) and the host router file (`/opt/hive/prefixrouter-host/host.json`), which the repo generates.
+**To build:** `scripts/hive tenant add` (or a new `--seed DIR`) installs the owner's user routing file and applies the declaration keys, so Lumen starts with this setup; owners without a seed get the defaults. The seed directory is the same shape any owner could keep.
