@@ -84,3 +84,12 @@ test('command line: set, history, show, rollback, and a clear refusal', () => {
   r = run('set', '../etc', 'deployment.web', '1'); assert.equal(r.status, 1);
   rmSync(d, { recursive: true, force: true });
 });
+
+test('channels must be a list of channels the host catalogue has', () => {
+  const d = world();
+  assert.throws(() => change(d, 'maple', 'deployment.channels', ['nope'], { channels: ['telegram'] }), /channels must be/);
+  assert.throws(() => change(d, 'maple', 'deployment.channels', 'telegram', { channels: ['telegram'] }), /channels must be/);
+  change(d, 'maple', 'deployment.channels', ['telegram'], { channels: ['telegram'] });
+  assert.deepEqual(read(d).deployment.channels, ['telegram']);
+  rmSync(d, { recursive: true, force: true });
+});

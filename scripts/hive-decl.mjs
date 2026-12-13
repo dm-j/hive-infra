@@ -51,10 +51,12 @@ function load(dir, t) {
   let d; try { d = JSON.parse(fs.readFileSync(file(dir, t), 'utf8')); } catch (e) { throw new Error(`cannot read ${file(dir, t)}: ${e.message}`); }
   return d;
 }
-function check(d, t, recipes) {
+function check(d, t, recipes, channels) {
   if (d.format !== 1 || d.deployment?.name !== t || d.stack?.account !== t) throw new Error('the result would not be a valid declaration for this tenant');
   const r = d.deployment.recipe;
   if (r !== undefined && (typeof r !== 'string' || (recipes && !recipes.includes(r)))) throw new Error(`recipe must be one of: ${recipes ? recipes.join(', ') : '(unknown)'}`);
+  const c = d.deployment.channels;
+  if (c !== undefined && (!Array.isArray(c) || c.some((x) => typeof x !== 'string' || (channels && !channels.includes(x))))) throw new Error(`channels must be a list drawn from: ${channels ? channels.join(', ') : '(unknown)'}`);
 }
 function write(dir, t, d) {
   const tmp = path.join(dir, `.${t}.json.tmp`);
@@ -64,12 +66,12 @@ function write(dir, t, d) {
 }
 const short = (v) => { const s = JSON.stringify(v); return s === undefined ? '(not set)' : s.length > 160 ? s.slice(0, 157) + '...' : s; };
 
-export function change(dir, t, p, value, { recipes, now = new Date() } = {}) {
+export function change(dir, t, p, value, { recipes, channels, now = new Date() } = {}) {
   const bad = pathProblem(p); if (bad) throw new Error(bad);
   const d = load(dir, t);
   const old = getAt(d, p);
   setAt(d, p, value);
-  check(d, t, recipes);
+  check(d, t, recipes, channels);
   const kept = archive(dir, t, now);
   write(dir, t, d);
   return { archived: kept, path: p, was: old, now: value };
@@ -91,6 +93,7 @@ function main(argv) {
   const opt = (n) => { const i = argv.indexOf(n); if (i < 0) return undefined; const v = argv[i + 1]; argv.splice(i, 2); return v; };
   const dir = opt('--dir') || '/etc/hive/tenants.d';
   const recipes = opt('--recipes')?.split(',').filter(Boolean);
+  const channels = opt('--channels')?.split(',').filter(Boolean);
   const [cmd, t, a, b] = argv;
   const done = 'Declared only. Nothing is applied: run `scripts/hive-trial plan`, then apply with the operator\'s go-ahead.';
   try {
@@ -104,12 +107,12 @@ function main(argv) {
     if (cmd === 'set') {
       if (a === undefined || b === undefined) throw new Error('usage: set <tenant> <path> <json-value>');
       let v; try { v = JSON.parse(b); } catch { throw new Error('the value must be JSON (a string needs quotes: \'"text"\')'); }
-      const r = change(dir, t, a, v, { recipes });
+      const r = change(dir, t, a, v, { recipes, channels });
       process.stdout.write(`${a}: ${short(r.was)}  ->  ${short(r.now)}\nPrevious version archived as ${r.archived}\n${done}\n`); return;
     }
     if (cmd === 'unset') {
       if (a === undefined) throw new Error('usage: unset <tenant> <path>');
-      const r = change(dir, t, a, undefined, { recipes });
+      const r = change(dir, t, a, undefined, { recipes, channels });
       process.stdout.write(`${a}: ${short(r.was)}  ->  (removed)\nPrevious version archived as ${r.archived}\n${done}\n`); return;
     }
     if (cmd === 'rollback') {

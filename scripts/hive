@@ -297,7 +297,8 @@ case "$CMD" in
         # The declaration IS the tenant's manifest; every change archives the previous version (scripts/hive-decl.mjs, docs/recipes.md).
         need_sudo
         recipes=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_recipes",{}).keys()))')
-        as_root "$NODE" scripts/hive-decl.mjs "$TSUB" "$@" --dir "$TDIR" --recipes "$recipes"
+        channels_known=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_channels",{}).keys()))')
+        as_root "$NODE" scripts/hive-decl.mjs "$TSUB" "$@" --dir "$TDIR" --recipes "$recipes" --channels "$channels_known"
         ;;
       seed)
         # The owner's own working setup (docs/blank-machine-plan.md): declaration keys (archived, like any change) and the PrefixRouter user routing file. No secrets.
@@ -306,9 +307,10 @@ case "$CMD" in
         as_root test -f "$TDIR/$t.json" || { echo "no tenant $t is declared here" >&2; exit 1; }
         "$NODE" scripts/hive-seed.mjs check "$sd" || exit 1
         recipes=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_recipes",{}).keys()))')
+        channels_known=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_channels",{}).keys()))')
         while IFS=$'\t' read -r path val; do
           [[ -n $path ]] || continue
-          as_root "$NODE" scripts/hive-decl.mjs set "$t" "$path" "$val" --dir "$TDIR" --recipes "$recipes" | head -n 1
+          as_root "$NODE" scripts/hive-decl.mjs set "$t" "$path" "$val" --dir "$TDIR" --recipes "$recipes" --channels "$channels_known" | head -n 1
         done < <("$NODE" scripts/hive-seed.mjs keys "$sd")
         rp=$("$NODE" scripts/hive-seed.mjs routing "$sd")
         if [[ -n $rp ]]; then
@@ -336,7 +338,7 @@ case "$CMD" in
             read -r -p "Vault [1]: " a
             case ${a:-1} in 1|none) vault=none; break ;; 2|new) vault=new; break ;; *) echo "  answer 1 or 2" ;; esac
           done
-          owner=""; embeddings=user; recipe=""
+          owner=""; embeddings=user; recipe=""; channels=""
           # Features: each recipe is a named build of NanoClaw (for example with Telegram). Only asked when the host offers more than one.
           mapfile -t rl < <(ansible-inventory --host hive 2>/dev/null | python3 -c '
 import json, sys
@@ -353,6 +355,24 @@ if len(r) > 1:
               echo "  answer a number from the list"
             done
           fi
+          # Chat channels: reviewed adapters the build already contains; picking one only declares it (the token is added afterwards).
+          mapfile -t cl < <(ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+for n, c in sorted(json.load(sys.stdin).get("hive_channels", {}).items()):
+    print("%s\t%s: %s" % (n, c.get("title", n), c.get("purpose", "")))')
+          if (( ${#cl[@]} > 0 )); then
+            echo "Chat channels you can connect later (you can also chat in the browser or the terminal without any):"
+            i=1; for l in "${cl[@]}"; do echo "  $i) ${l#*$'\t'}"; i=$((i+1)); done
+            while :; do
+              read -r -p "Channels to enable, numbers separated by spaces, or Enter for none: " a
+              sel=""; ok=1
+              for x in $a; do
+                if [[ $x =~ ^[0-9]+$ ]] && (( x >= 1 && x <= ${#cl[@]} )); then sel="$sel,${cl[x-1]%%$'\t'*}"; else ok=0; fi
+              done
+              (( ok )) && { channels=${sel#,}; break; }
+              echo "  answer numbers from the list, or just press Enter"
+            done
+          fi
           if [[ $vault == new ]]; then
             def=${name^}
             read -r -p "Who is this tenant for? The owner's name [$def]: " owner; owner=${owner:-$def}
@@ -362,7 +382,7 @@ if len(r) > 1:
               case ${a:-1} in 1) embeddings=user; break ;; 2) embeddings=host; break ;; *) echo "  answer 1 or 2" ;; esac
             done
           fi
-          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" ${recipe:+--recipe "$recipe"} >"$plan" && break
+          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" ${recipe:+--recipe "$recipe"} ${channels:+--channels "$channels"} >"$plan" && break
           name=""
         done
         python3 - "$plan" <<'PY'
@@ -430,6 +450,15 @@ steps = r.get("setup", [])
 if steps:
     print(); print("To finish setting up these features:")
     for i, t in enumerate(steps, 1): print("  %d. %s" % (i, t))' "$recipe" || true
+        # What each chosen channel still needs from the owner, in plain words, from the host catalogue's `setup` list.
+        [[ -z $channels ]] || ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for ch in sys.argv[2].split(","):
+    c = d.get("hive_channels", {}).get(ch)
+    if not c: continue
+    print(); print("To connect %s for %s:" % (c.get("title", ch), sys.argv[1]))
+    for i, t in enumerate(c.get("setup", []), 1): print("  %d. %s" % (i, t.replace("<this tenant>", sys.argv[1])))' "$name" "$channels" || true
         echo "Tenant $name is built. Still to do: its model key (so the concierge can answer)$([[ $vault == none ]] || echo ', then pairing the Hive folder with your own devices')."
         [[ ${HIVE_NO_ONBOARD:-} != 1 ]] || exit 0   # add-tenant.sh removes its token first, then onboards
         if [[ -f $REPO/scripts/install-hive.sh && ${HIVE_YES:-} != 1 ]]; then
@@ -737,6 +766,44 @@ PY
       echo "  On your tailnet:   Tailscale is not running on this machine"
     fi
     echo "  On the local network (LAN): not offered. The page listens on this machine only, on purpose; the tailnet is the way in. (Opening it to the LAN would be a deliberate change, with its own password hardening.)"
+    ;;
+
+  channel-secret)
+    # Store a channel's token in the tenant's OneCLI (docs/channels.md). The token is typed here, not shown, never put in an argument, a file or
+    # a log; it reaches the tenant's account only through the environment of one process. Re-running replaces it (that is how it is rotated).
+    dep=${1:?usage: scripts/hive channel-secret <deployment> <channel>}; ch=${2:?usage: scripts/hive channel-secret <deployment> <channel>}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    [[ -t 0 ]] || { echo "this must be run at a terminal (the token is typed, not piped)." >&2; exit 1; }
+    info=$(ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin); dep, ch = sys.argv[1], sys.argv[2]
+c = d.get("hive_channels", {}).get(ch)
+if not c: print("ERR unknown channel %s (known: %s)" % (ch, ", ".join(d.get("hive_channels", {}))) ); sys.exit(0)
+t = [x for x in d["hive_deployments"] if x["name"] == dep]
+if not t or ch not in (t[0].get("channels") or []): print("ERR %s does not declare the channel %s (scripts/hive tenant set %s deployment.channels ...)" % (dep, ch, dep)); sys.exit(0)
+s = [x for x in d["hive_inference_stacks"] if x["account"] == dep]
+print(json.dumps({"key": c["token_key"], "placeholder": c["placeholder"], "regex": c["token_regex"], "secrets": c["secrets"], "title": c["title"], "port": s[0]["onecli_dashboard_port"], "node": d["hive_nanoclaw_node_bin"]}))' "$dep" "$ch") || exit 1
+    [[ $info == ERR* ]] && { echo "${info#ERR }" >&2; exit 1; }
+    pj() { python3 -c 'import json,sys; v=json.loads(sys.argv[1]); print(v[sys.argv[2]])' "$info" "$1"; }
+    regex=$(pj regex); title=$(pj title); port=$(pj port); node=$(pj node)/node
+    need_sudo
+    code=$(cat "$REPO/scripts/hive-channel-secret.mjs")
+    read -r -s -p "Paste the $title token for $dep (it is not shown): " tok; echo
+    [[ -n $tok ]] || { echo "nothing entered." >&2; exit 1; }
+    [[ $tok =~ $regex ]] || { echo "that does not look like a $title token (nothing was stored)." >&2; unset tok; exit 1; }
+    n=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])["secrets"]))' "$info")
+    for ((i=0; i<n; i++)); do
+      sname=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["secrets"][int(sys.argv[2])]["name"])' "$info" "$i")
+      shost=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["secrets"][int(sys.argv[2])]["host"])' "$info" "$i")
+      sinj=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["secrets"][int(sys.argv[2])]["inject"]))' "$info" "$i")
+      CHANNEL_SECRET_VALUE="$tok" as_root --preserve-env=CHANNEL_SECRET_VALUE -u "$dep" env ONECLI_URL="http://127.0.0.1:$port" SECRET_NAME="$sname" HOST="$shost" INJECT="$sinj" "$node" --input-type=module -e "$code" || { unset tok; echo "stopped at $sname." >&2; exit 1; }
+    done
+    unset tok
+    # The adapter starts only when its key is in the tenant's .env; the key holds a PLACEHOLDER (OneCLI swaps in the real token), never the token.
+    tkey=$(pj key); tph=$(pj placeholder)
+    as_root -u "$dep" env TKEY="$tkey" TPH="$tph" bash -c 'f=$HOME/nanoclaw/.env; umask 077; [ -e "$f" ] || : > "$f"; chmod 600 "$f"; grep -q "^$TKEY=." "$f" || printf "%s=%s\n" "$TKEY" "$TPH" >> "$f"' || { echo "could not add the placeholder key to .env" >&2; exit 1; }
+    echo
+    echo "Done. The token itself was written to no file (.env holds only a placeholder). Next: restart $dep's NanoClaw once so the channel starts (ask the operator), then pair the chat."
     ;;
 
   requests)

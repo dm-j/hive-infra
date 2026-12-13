@@ -39,7 +39,8 @@ Environment=NANOCLAW_SHIMS_DIR=%h/{{ hive_nanoclaw_shims_dir_name }}
 Environment=HIVE_SEEKER_SOCKET=%h/{{ hive_vault_services_dir_name }}/api/seeker.sock
 {% endif %}
 {% if nc_egress_hosts | length > 0 %}
-# Host egress: the host process calls these hosts through the OneCLI gateway (as its own identity), so their secrets can live in OneCLI.
+# Host egress: the host process calls these hosts through the OneCLI gateway (as its own identity), so their secrets can live in OneCLI
+# (the deployment's egress_hosts plus the API hosts of its declared channels).
 Environment=HIVE_EGRESS_HOSTS={{ nc_egress_hosts | join(',') }}
 Environment=HIVE_EGRESS_GATEWAY=127.0.0.1:{{ nc_stack.onecli_gateway_port }}
 {% endif %}
