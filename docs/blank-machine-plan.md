@@ -42,3 +42,6 @@ Most owners never touch PrefixRouter; the tenant owner here is the operator, who
 * `maple-relevant-declaration-keys.json`: the declaration keys that shaped the digest and search behaviour (`digest_model`, `embedding_remote`, `transcript`/digest flags, timezone).
 **Not captured, by design:** model provider keys (they live in OneCLI and `.env`; you retype them once) and the host router file (`/opt/hive/prefixrouter-host/host.json`), which the repo generates.
 **To build:** `scripts/hive tenant add` (or a new `--seed DIR`) installs the owner's user routing file and applies the declaration keys, so Lumen starts with this setup; owners without a seed get the defaults. The seed directory is the same shape any owner could keep.
+
+## The operator's sequence (2026-12-13; parked while another task goes first)
+1. Close the inventory table above ("forge on"). 2. After the next increment, merge if confident, then **evaluate where we are against this plan and look for showstoppers** for deploying Lumen. 3. The deployment itself: create the new Hive host; create a tenant with the operator as owner; create Lumen as an agent within it; configure the services; **prepopulate the Syncthing folder from Lumen's existing data** (the vault import, Y2; `docs/tenant-to-agent.md`).
