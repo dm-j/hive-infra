@@ -10,17 +10,17 @@ import { join } from 'node:path';
 const POOL = new URL('../roles/hive_nanoclaw/files/system-shims/pool/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const LIST = POOL + 'agent/list_host';
 const STATUS = POOL + 'tenant/status_host';
-const READ_ONLY = new Set(['status', 'groups list', 'groups config get', 'wirings list', 'messaging-groups list']);
+const READ_ONLY = new Set(['status', 'groups-list', 'groups-config-get', 'wirings-list', 'messaging-groups-list']);
 
 const DATA = {
   status: { started_at: '2026-12-11T07:23:22.891Z', channels: [{ instance: 'cli', type: 'cli', connected: true }] },
-  'groups list': [
+  'groups-list': [
     { id: 'g1', name: 'Marshall', folder: 'marshall', created_at: '2026-12-12T01:43:01Z' },
     { id: 'g2', name: 'Concierge', folder: 'concierge', created_at: '2026-12-07T05:33:13Z' },
   ],
-  'wirings list': [{ agent_group_id: 'g1', messaging_group_id: 'm1' }],
-  'messaging-groups list': [{ id: 'm1', channel_type: 'cli', name: 'CLI' }],
-  'groups config get': null,
+  'wirings-list': [{ agent_group_id: 'g1', messaging_group_id: 'm1' }],
+  'messaging-groups-list': [{ id: 'm1', channel_type: 'cli', name: 'CLI' }],
+  'groups-config-get': null,
 };
 
 function fakeHost(overrides = {}) {
@@ -34,8 +34,9 @@ function fakeHost(overrides = {}) {
       if (!buf.includes('\n')) return;
       const req = JSON.parse(buf.split('\n')[0]);
       seen.push(req.command);
+      if (req.command.includes(' ')) return c.end(JSON.stringify({ id: req.id, ok: false, error: { message: 'unknown-command' } }) + '\n');
       let data = overrides[req.command] ?? DATA[req.command];
-      if (req.command === 'groups config get') data = { model: req.args.id === 'g1' ? 'role/conversational-agent' : 'role/medium-worker' };
+      if (req.command === 'groups-config-get') data = { model: req.args.id === 'g1' ? 'role/conversational-agent' : 'role/medium-worker' };
       c.end(JSON.stringify(data === undefined ? { id: req.id, ok: false, error: { message: 'nope' } } : { id: req.id, ok: true, data }) + '\n');
     });
   });

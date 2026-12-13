@@ -51,7 +51,7 @@
 #                          into the concierge's workspace (status.md; it asks first)
 #   scripts/hive backup-status [deployment]            restic backups: newest snapshots and the timers' status
 #   scripts/hive manifest <tenant> [--live]   what is installed for a tenant (versions, commits, shims, services); --live also compares it with what is running
-#   scripts/hive web-password <tenant> [--sessions-only]   new password for the tenant's web page (printed once, own terminal); signs everyone out at once
+#   scripts/hive web-password <tenant> [--sessions-only|--urls]   new password for the tenant's web page (printed once, own terminal); signs everyone out at once; then prints where to open it (--urls: only that)
 #   scripts/hive backup-key <deployment> [--acknowledge]   show the restic password (own terminal), record that it is stored off this machine
 #   scripts/hive backup-remote <deployment>             the tenant's own remote restic repository (secrets at hidden prompts)
 #   scripts/hive backup-restore-test <deployment>       restore the newest local snapshot to a scratch directory and check the databases
@@ -665,14 +665,31 @@ PY
     ;;
 
   web-password)
-    t=${1:?usage: scripts/hive web-password <tenant> [--sessions-only]}; shift
+    t=${1:?usage: scripts/hive web-password <tenant> [--sessions-only|--urls]}; shift
     id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
     need_sudo
     node=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')/node
     # (the tenant's home is private: the check must run as root)
     as_root test -f /home/$t/hive-web/passwd.mjs || { echo "$t has no web page installed (declare web: {port: N} for it and apply)." >&2; exit 1; }
-    # Printed on THIS terminal only. Never paste it into chat.
-    as_root -u "$t" env HIVE_WEB_HOME=/home/$t "$node" /home/$t/hive-web/passwd.mjs "$@"
+    if [[ ${1:-} != --urls ]]; then
+      # Printed on THIS terminal only. Never paste it into chat.
+      as_root -u "$t" env HIVE_WEB_HOME=/home/$t "$node" /home/$t/hive-web/passwd.mjs "$@" || exit $?
+    fi
+    port=$(ansible-inventory --host hive | python3 -c 'import json,sys; t=sys.argv[1]; d=[x for x in json.load(sys.stdin)["hive_deployments"] if x["name"]==t]; print((d[0].get("web") or {}).get("port","") if d else "")' "$t")
+    echo
+    if [[ -z $port ]]; then echo "(no web port is declared for $t, so there is no address to show)"; exit 0; fi
+    echo "Where to open the page for $t:"
+    echo "  On this machine:   http://127.0.0.1:$port"
+    echo "  From your own computer, over ssh:   ssh -L $port:127.0.0.1:$port $(id -un)@$(hostname -s)   then   http://127.0.0.1:$port"
+    ts=""
+    if command -v tailscale >/dev/null 2>&1 && tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+      name=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+      if as_root tailscale serve status --json 2>/dev/null | grep -q "127.0.0.1:$port"; then ts=1; echo "  On your tailnet:   https://$name:$port"
+      else echo "  On your tailnet:   not published yet (the apply publishes it: tailscale serve --bg --https=$port http://127.0.0.1:$port)"; fi
+    else
+      echo "  On your tailnet:   Tailscale is not running on this machine"
+    fi
+    echo "  On the local network (LAN): not offered. The page listens on this machine only, on purpose; the tailnet is the way in. (Opening it to the LAN would be a deliberate change, with its own password hardening.)"
     ;;
 
   requests)

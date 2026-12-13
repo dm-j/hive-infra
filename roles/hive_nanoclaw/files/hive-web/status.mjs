@@ -14,13 +14,13 @@ export function ncl(sock, command, args = {}) {
     const c = net.createConnection(sock);
     let buf = '';
     const t = setTimeout(() => { c.destroy(); reject(new Error('the host did not answer')); }, 10000);
-    c.on('connect', () => c.write(JSON.stringify({ id: randomUUID(), command, args }) + '\n'));
+    c.on('connect', () => c.write(JSON.stringify({ id: randomUUID(), command: command.split(' ').join('-'), args }) + '\n'));
     c.on('data', (d) => {
       buf += d.toString('utf8');
       const i = buf.indexOf('\n');
       if (i < 0) return;
       clearTimeout(t); c.end();
-      try { const r = JSON.parse(buf.slice(0, i)); r.ok ? resolve(r.data) : reject(new Error(`${command} failed`)); } catch (e) { reject(e); }
+      try { const r = JSON.parse(buf.slice(0, i)); r.ok ? resolve(r.data) : reject(new Error(`${command} failed: ${String(r.error?.message ?? '').slice(0, 120)}`)); } catch (e) { reject(e); }
     });
     c.on('error', (e) => { clearTimeout(t); reject(new Error(`cannot reach the host (${e.code ?? e.message})`)); });
   });

@@ -33,7 +33,7 @@ function ncl(sock, command, args = {}) {
     const c = net.createConnection(sock);
     let buf = '';
     const t = setTimeout(() => { c.destroy(); reject(new Error('the host did not answer')); }, 15000);
-    c.on('connect', () => c.write(JSON.stringify({ id: randomUUID(), command, args }) + '\n'));
+    c.on('connect', () => c.write(JSON.stringify({ id: randomUUID(), command: command.split(' ').join('-'), args }) + '\n'));
     c.on('data', (d) => {
       buf += d.toString('utf8');
       const i = buf.indexOf('\n');

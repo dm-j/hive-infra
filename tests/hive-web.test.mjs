@@ -18,18 +18,19 @@ const { JS } = await import(new URL('static.mjs', DIR).href);
 const pipe = (d, n) => (process.platform === 'win32' ? `\\\\.\\pipe\\hw-${process.pid}-${Date.now()}-${n}` : join(d, n));
 const DATA = {
   status: { started_at: '2026-12-11T07:23:22Z', channels: [{ instance: 'cli', type: 'cli', connected: true }] },
-  'groups list': [{ id: 'g1', name: '<script>alert(1)</script>', folder: 'x', created_at: '2026-12-12T01:00:00Z' }],
-  'wirings list': [{ agent_group_id: 'g1', messaging_group_id: 'm1' }],
-  'messaging-groups list': [{ id: 'm1', channel_type: 'cli', platform_id: 'local', name: 'CLI' }],
-  'shims list': [{ agent_group_id: 'g1', shim_id: 'backup/now', state: 'active' }],
-  'groups config get': { model: 'role/conversational-agent' },
+  'groups-list': [{ id: 'g1', name: '<script>alert(1)</script>', folder: 'x', created_at: '2026-12-12T01:00:00Z' }],
+  'wirings-list': [{ agent_group_id: 'g1', messaging_group_id: 'm1' }],
+  'messaging-groups-list': [{ id: 'm1', channel_type: 'cli', platform_id: 'local', name: 'CLI' }],
+  'shims-list': [{ agent_group_id: 'g1', shim_id: 'backup/now', state: 'active' }],
+  'groups-config-get': { model: 'role/conversational-agent' },
 };
 
 async function world() {
   const d = mkdtempSync(join(tmpdir(), 'hw-'));
   const home = join(d, 'home'); mkdirSync(join(home, '.config', 'hive-web'), { recursive: true });
   const seenNcl = [], sentCli = []; let cliClient = null;
-  const ncl = net.createServer((c) => { let b = ''; c.on('data', (x) => { b += x; if (!b.includes('\n')) return; const r = JSON.parse(b.split('\n')[0]); seenNcl.push(r.command); c.end(JSON.stringify({ id: r.id, ok: true, data: DATA[r.command] }) + '\n'); }); });
+  const ncl = net.createServer((c) => { let b = ''; c.on('data', (x) => { b += x; if (!b.includes('\n')) return; const r = JSON.parse(b.split('\n')[0]); seenNcl.push(r.command);
+    if (r.command.includes(' ')) return c.end(JSON.stringify({ id: r.id, ok: false, error: { message: 'unknown-command' } }) + '\n'); c.end(JSON.stringify({ id: r.id, ok: true, data: DATA[r.command] }) + '\n'); }); });
   const cli = net.createServer((c) => { cliClient = c; let b = ''; c.on('data', (x) => { b += x; let i; while ((i = b.indexOf('\n')) >= 0) { sentCli.push(JSON.parse(b.slice(0, i))); b = b.slice(i + 1); } }); });
   const nclSock = pipe(d, 'ncl.sock'), cliSock = pipe(d, 'cli.sock');
   await Promise.all([new Promise((r) => ncl.listen(nclSock, r)), new Promise((r) => cli.listen(cliSock, r))]);
@@ -87,7 +88,7 @@ test('status is facts only, from read verbs only, and hostile names stay data', 
   writeFileSync(join(w.d, 'last-success'), `last_success=${Math.floor(Date.now() / 1000) - 3600}\n`);
   const d2 = await (await fetch(w.base + '/api/status', { headers: { cookie } })).json();
   assert.ok(d2.backup.lastLocal && !d2.problems.some((p) => /backup/.test(p)), 'a published backup time clears the warning');
-  assert.ok(w.seenNcl.every((c) => ['status', 'groups list', 'groups config get', 'wirings list', 'messaging-groups list', 'shims list'].includes(c)), w.seenNcl.join());
+  assert.ok(w.seenNcl.every((c) => ['status', 'groups-list', 'groups-config-get', 'wirings-list', 'messaging-groups-list', 'shims-list'].includes(c)), w.seenNcl.join());
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/.test(JS), 'the page script never writes HTML');
   w.close();
 });
