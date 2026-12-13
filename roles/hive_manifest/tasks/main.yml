@@ -2,6 +2,8 @@
 # code the operator ships. Written at every apply from the same variables that drove the apply, so it cannot drift from the declaration;
 # `scripts/hive manifest <tenant> --live` compares it with what is really running. No secrets, no tenant content, no timestamps (so an
 # unchanged system rewrites an identical file and a dry run shows no change).
+- ansible.builtin.include_tasks: vars.yml
+
 - name: Manifest directory (root-owned)
   ansible.builtin.file:
     path: "{{ hive_manifest_dir }}"
