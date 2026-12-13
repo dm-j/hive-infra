@@ -45,3 +45,18 @@ Most owners never touch PrefixRouter; the tenant owner here is the operator, who
 
 ## The operator's sequence (2026-12-13; parked while another task goes first)
 1. Close the inventory table above ("forge on"). 2. After the next increment, merge if confident, then **evaluate where we are against this plan and look for showstoppers** for deploying Lumen. 3. The deployment itself: create the new Hive host; create a tenant with the operator as owner; create Lumen as an agent within it; configure the services; **prepopulate the Syncthing folder from Lumen's existing data** (the vault import, Y2; `docs/tenant-to-agent.md`).
+
+## Inventory status (2026-12-13, branch `tenant-seed`)
+| Row | State |
+|---|---|
+| 1 sources from local clones | **Closed.** `scripts/usb/hive-bootstrap.sh` (the one file on the stick) installs git, takes the token at a hidden prompt, clones or pulls the **latest** `hive-infra`, and hands over to `install-hive.sh`, which already pulls all four private repositories with that token and removes it at the end. No extra-vars for sources. |
+| 2 remote embeddings machine | **Closed in code.** `install-hive.sh` asks once ("a model server on another machine of yours? https address, its 100.x address, model") and writes `hive_embed_remote` into the machine's settings (kept across runs; `HIVE_EMBED_URL` / `_ADDRESS` / `_MODEL` skip the questions). The same pin lets containers resolve the tailnet name, so it serves `strata-local` too. |
+| 3 `strata-local` route and 4 declaration edits | **Closed in code.** `scripts/hive tenant seed <tenant> <dir>` (`scripts/hive-seed.mjs`): installs the owner's `routing.json` into the tenant's router folder (previous kept as `.before-seed`) and sets a **closed list** of declaration keys through `hive-decl` (archived): `digest_model`, `digest`, `digest_by_prefix`, `digest_when_paused`, `embedding_remote`, `search_transcripts`, `search_transcripts_visible`, `transcript_all_groups`. Refuses anything secret-looking. The installer offers it for the first tenant when `~/.config/hive-install/seed` exists (the bootstrap copies the stick's `seed/` there). Tested on the spare against a copy of maple's declaration. **Unproven:** that the router picks up a replaced `routing.json` without a restart (the trial edited it live and it worked), and the order "tenant built, then seed, then `scripts/hive apply`" on a blank machine. |
+| 5 provider keys | Unchanged: typed once (hidden prompt in `install-hive.sh`, or the OneCLI dashboard). |
+| 6 Tailscale login | **Open.** The bootstrap does not log in; the guide must say "run `sudo tailscale up` before the tenant" (the page publishing already skips until Tailscale runs). To fold into the installer as a prompt. |
+| 7 read-only token | **Closed**: the bootstrap and installer own it. |
+| 8 trial scripts / history | **Closed for the transcripts:** `scripts/hive-transcripts-import.mjs` (`docs/transcripts-import.md`). The digest backfill with Strata is a documented step after the copy. |
+| 9 passwordless sudo | Not part of the new path. |
+| 10 Ollama and Strata on `angel` | **Open (docs only):** write `docs/model-machine.md` with the exact settings (`OLLAMA_HOST=127.0.0.1`, `OLLAMA_KEEP_ALIVE=24h`, `tailscale serve` to loopback, the model names). |
+| 11 page password and addresses | Open: the installer's last step should run `scripts/hive web-password <tenant>`. |
+| 12 backup key and destination | Open: add to "after the install" with a done-when check. |
