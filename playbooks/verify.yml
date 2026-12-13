@@ -545,7 +545,3183 @@
         o: "{{ vr_embed.stdout_lines | default([]) }}"
         want: >-
           {{ ['endpoint=yes', 'rule=yes', 'order=yes']
-             + (hive_inference_stacks | map(attribute='account') | map('regex_replace', '^(.*)$', 'gateway-\\1=yes') | list)
+             + (hive_inference_stacks | map(attribute='account') | map('regex_replace', '^', 'gateway-') | map('regex_replace', ' | list)
+             + (ve_optin | map('regex_replace', '^', 'search-') | map('regex_replace', ' | list) }}
+      ansible.builtin.assert:
+        that: want | difference(o) | length == 0
+        fail_msg: "Embeddings through the router deviate from the declaration (missing: {{ want | difference(o) }}): {{ o }}"
+        success_msg: "Embeddings via the router: endpoint and alias present, gateway hosts pinned, {{ ve_optin | length }} search container(s) opted in."
+      when: ve_active
+
+- name: Verify embedding modes (shared host worker)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe the worker unit, the tenant sockets, and who can reach what
+      ansible.builtin.shell: |
+        R={{ hive_embed_runtime_dir }}
+        for d in {{ hive_deployments | map(attribute='name') | join(' ') }}; do
+          s=$R/$d/embed.sock
+          so=$([ -S $s ] && echo yes || echo no)
+          ow=$(stat -c '%U %a' $s 2>/dev/null || echo none)
+          un=$(systemctl is-active hive-embed-$d.socket 2>&1 | head -1)
+          echo "tenant $d sock=$so owner=$ow unit=$un"
+        done
+        echo "socket_units=$(ls /etc/systemd/system/hive-embed-*.socket 2>/dev/null | sed 's#.*/hive-embed-##; s#\.socket$##' | sort | tr '\n' ' ')"
+        U=/etc/systemd/system/hive-embed-worker.service
+        echo "worker_unit=$([ -f $U ] && echo present || echo absent)"
+        hard='^(PrivateNetwork=yes|RestrictAddressFamilies=AF_UNIX|NoNewPrivileges=yes|LimitCORE=0|ProtectSystem=strict)$'
+        echo "hardening=$(grep -cE "$hard" $U 2>/dev/null || echo 0)"
+        echo "gpu_setting=$(grep -m1 '^Environment=EMBED_GPU=' $U 2>/dev/null | cut -d= -f3 || echo none)"
+        {% if hive_embed_tenants | length > 0 %}
+        echo "model=$(sha256sum {{ hive_embed_models_dir }}/{{ hive_embed_model_file }} 2>/dev/null | cut -c1-64 || echo missing)"
+        for t in {{ hive_embed_tenants | join(' ') }}; do
+          h=$(runuser -u $t -- python3 -I -c "
+        import socket
+        s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect('$R/$t/embed.sock')
+        s.sendall(b'GET /health HTTP/1.0\r\nHost: w\r\n\r\n'); d = b''
+        while True:
+            c = s.recv(4096)
+            if not c: break
+            d += c
+        print(d.split(b'\r\n')[0].decode(), '|', b'\"tenant\":\"$t\"' in d)
+        " 2>&1 | tail -1)
+          echo "health $t=$h"
+          for o in {{ hive_embed_tenants | join(' ') }}; do
+            [ "$o" = "$t" ] && continue
+            runuser -u $t -- python3 -I -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('$R/$o/embed.sock')" >/dev/null 2>&1 \
+              && echo "cross $t->$o=ALLOWED" || echo "cross $t->$o=denied"
+          done
+        done
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_embed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "User-mode deployments have no socket, no unit and no path to the worker"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        user_tenants: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=no owner=none unit=(inactive|failed|unknown)')
+        fail_msg: "{{ item }} is in user mode but has a worker socket or unit: {{ o }}"
+        success_msg: "{{ item }}: user mode, no socket, no unit."
+        quiet: true
+      loop: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+
+    - name: "Host-mode deployments have exactly their own private socket, and the worker is the hardened, pinned one"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=yes owner=' ~ item ~ ' 600 unit=active')
+          - o is search('health ' ~ item ~ '=HTTP/1.1 200 OK \| True')
+          - o is search('worker_unit=present')
+          - o is search('hardening=5')
+          - o is search('model=' ~ hive_embed_model_sha256)
+          - o is search('gpu_setting=' ~ (hive_embed_gpu | string | lower))
+          - "'ALLOWED' not in o"
+        fail_msg: "Host-mode embedding for {{ item }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item }}: host mode: private socket (mode 600, owned by the tenant), worker hardened (no network), model pinned."
+        quiet: true
+      loop: "{{ hive_embed_tenants }}"
+
+    - name: "The set of tenant socket units equals the set of host-mode deployments; with none, the worker is absent"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        units: "{{ (o.splitlines() | select('match', '^socket_units=') | first | regex_replace('^socket_units=', '')).split() | sort }}"
+      ansible.builtin.assert:
+        that:
+          - units == (hive_embed_tenants | sort)
+          - hive_embed_tenants | length > 0 or o is search('worker_unit=absent')
+        fail_msg: >-
+          Socket units {{ units }} do not match the host-mode deployments {{ hive_embed_tenants }}
+          (or an unused worker unit is installed).
+        success_msg: >-
+          Embedding: {{ hive_embed_tenants | length }} deployment(s) on the shared worker
+          ({{ hive_embed_tenants | join(', ') or 'none; worker not installed' }}).
+
+- name: Verify the vault services (search, seeker, manager)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    verify_svc_tenants:
+      search: "{{ hive_vault_search_tenants }}"
+      seeker: "{{ hive_vault_seeker_tenants }}"
+      manager: "{{ hive_vault_manager_tenants }}"
+      transcript: "{{ hive_vault_transcript_tenants }}"
+  tasks:
+    - name: The source checkout is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_vault_tools_root }}/{{ hive_vault_tools_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        # Worker prompts and templates are part of the system (they ship in the pinned build), never of an agent instance or its vault.
+        miss=""
+        for f in prompts/briefer.md prompts/asker.md prompts/judge.md prompts/entity.md prompts/compiler-facts.md \
+                 prompts/digest/_common.md prompts/digest/memory.md templates/SCHEMA-facts.md; do
+          [ -s "$r/$f" ] || miss="$miss $f"
+        done
+        echo "prompts=${miss:-ok}"
+      args:
+        executable: /bin/bash
+      register: verify_vt_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The checkout matches the pin (hash) and the release label (tag)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_vault_tools_commit in verify_vt_src.stdout"
+          - "'tag=' ~ hive_vault_tools_version in verify_vt_src.stdout"
+          - "'prompts=ok' in verify_vt_src.stdout"
+        fail_msg: >-
+          Vault tooling checkout (or its prompts and templates) does not match
+          {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}
+        success_msg: "Vault tooling checkout is {{ hive_vault_tools_version }} at {{ hive_vault_tools_commit[:12] }}."
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The image tarball exists, is root-owned, and matches its recorded checksum
+      ansible.builtin.shell: |
+        t={{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vault_tools_commit[:12] }}.tar
+        echo "owner=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_search_tar
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_services_tenants | length > 0
+
+    - name: The tarball is the pinned build
+      ansible.builtin.assert:
+        that:
+          - "'owner=root:root 644' in verify_search_tar.stdout"
+          - "'sum=1' in verify_search_tar.stdout"
+        fail_msg: "Image tarball missing, loose, or not matching its checksum: {{ verify_search_tar.stdout }}"
+        success_msg: "Image tarball for {{ hive_vault_tools_commit[:12] }}: root-owned, checksum OK."
+      when: hive_vault_services_tenants | length > 0
+
+    - name: Probe the vault services in each deployment's Docker
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        echo "unit=$(systemctl --user is-active vault-services.service 2>&1 | head -1)"
+        echo "legacy_unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
+        echo "legacy_unit_file=$([ -e $HOME/.config/systemd/user/vault-search.service ] && echo present || echo absent)"
+        echo "netinternal=$(docker network inspect -f '{{.Internal}}' search_net 2>/dev/null || echo none)"
+        for c in search seeker manager transcript; do
+          echo "$c.containers=$(docker ps -a --filter name="^$c\$" --format x 2>/dev/null | wc -l)"
+          echo "$c.state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' $c 2>/dev/null || echo none)"
+          echo "$c.networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+          echo "$c.ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' $c 2>/dev/null || echo none)"
+          echo "$c.readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultsrc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.Source}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.map=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/map"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.mapenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $c 2>/dev/null | grep -c '^VAULT_MAP=/map/vault-map.json$')"
+          echo "$c.image=$(docker inspect -f '{{.Config.Image}}' $c 2>/dev/null || echo none)"
+          echo "$c.capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' $c 2>/dev/null || echo none)"
+        done
+        echo "map.sha=$(sha256sum $SVC_DIR/map/vault-map.json 2>/dev/null | cut -d' ' -f1)"
+        envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
+        echo "search.embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
+        echo "search.qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
+        gj="fetch('http://127.0.0.1:8191/health').then(r=>r.json()).then(h=>console.log(h.cpu.mode))"
+        echo "search.gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
+        echo "search.cycles=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"cycle":true')"
+        # Embedding must SUCCEED, not merely be attempted (a base image without sqlite-vec attempted forever and stored nothing).
+        echo "search.embedok=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"embedOk":true')"
+        qs=$(docker exec -e XDG_CONFIG_HOME=/config search qmd --index vault status 2>/dev/null)
+        echo "search.vectors=$(echo "$qs" | sed -n 's/^ *Vectors: *\([0-9]*\) embedded.*/\1/p' | head -1)"
+        echo "search.pending=$(echo "$qs" | sed -n 's/^ *Pending: *\([0-9]*\) need.*/\1/p' | head -1)"
+        sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
+        sj="$sj.on('error',()=>console.log('down'))"
+        echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
+        echo "seeker.debug=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' seeker 2>/dev/null | grep -c '^HIVE_DEBUG_DIR=')"
+        echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
+        echo "transcript.netmode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' transcript 2>/dev/null || echo none-container)"
+        tmounts='{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}'
+        echo "transcript.mounts=$(docker inspect -f "$tmounts" transcript 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        thb=$SVC_DIR/transcript/heartbeat.json
+        if [ -s $thb ]; then
+          echo "transcript.hb_age_s=$(( $(date +%s) - $(stat -c %Y $thb) ))"
+          echo "transcript.hb_errors=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('errors'))" $thb)"
+        else
+          echo "transcript.hb_age_s=none"; echo "transcript.hb_errors=none"
+        fi
+        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|MANAGER_DIGEST_WRITERS|MANAGER_DIGEST_ZONE|MANAGER_DIGEST_VARIANT|MANAGER_DIGEST_AFTER_MIN|MANAGER_DIGEST_PREFIX|MANAGER_DIGEST_WHEN_PAUSED|MANAGER_DIGEST_MODEL|AGENT_WRITERS)='
+        mcfg=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' manager 2>/dev/null | grep -E "$cfg_re" | LC_ALL=C sort | paste -sd, -)
+        echo "manager.cfg=$mcfg"
+        tcfg=$SVC_DIR/transcript/config.json
+        tpy="import json,sys;d=json.load(open(sys.argv[1]));print(','.join(sorted(g['writer'] for g in d['groups'])))"
+        echo "transcript.writers=$(python3 -c "$tpy" $tcfg 2>/dev/null || echo none)"
+        echo "transcript.tz=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['timezone'])" $tcfg 2>/dev/null || echo none)"
+        echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
+        echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
+        hb=$SVC_DIR/manager/heartbeat.json
+        fpy="import json,sys,time,datetime as D,collections as C
+        c=C.Counter()
+        for p in (sys.argv[1]+'.1',sys.argv[1]):
+          try:
+            for l in open(p):
+              try:
+                r=json.loads(l)
+                if time.time()-D.datetime.fromisoformat(r['at'].replace('Z','+00:00')).timestamp()<86400: c[r.get('class','error')]+=1
+              except Exception: pass
+          except Exception: pass
+        print(sum(c.values()),','.join(k+'x'+str(n) for k,n in sorted(c.items())))"
+        echo "manager.digest_failures=$(python3 -c "$fpy" $SVC_DIR/manager/git/digest-failures.jsonl 2>/dev/null || echo '0 ')"
+        if [ -s $hb ]; then
+          echo "manager.hb_age_s=$(( $(date +%s) - $(stat -c %Y $hb) ))"
+          echo "manager.hb_state=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('state'))" $hb)"
+          echo "manager.hb_conflicts=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('conflicts'))" $hb)"
+        else
+          echo "manager.hb_age_s=none"; echo "manager.hb_state=none"; echo "manager.hb_conflicts=none"
+        fi
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        SVC_DIR: "{{ item.home }}/{{ hive_vault_services_dir_name }}"
+        SEARCH_WINDOW_S: "{{ (hive_vault_search_interval_s | int) * 4 }}"
+      become_user: "{{ item.name }}"
+      register: verify_svc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A service a deployment did not opt in to is not running (and a deployment with none has no unit)
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - enabled or (svc ~ '.containers=0') in o
+        fail_msg: "{{ item.0.item.name }} is not opted in to {{ svc }} but a container exists: {{ o }}"
+        success_msg: "{{ item.0.item.name }}: no {{ svc }} (not opted in)."
+        quiet: true
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Deployments with no vault service have no unit; the search-only layout is gone everywhere"
+      ansible.builtin.assert:
+        that:
+          - "'legacy_unit_file=absent' in item.stdout_lines"
+          - "'legacy_unit=active' not in item.stdout_lines"
+          - item.item.name in hive_vault_services_tenants or 'unit=active' not in item.stdout_lines
+        fail_msg: "{{ item.item.name }}: stale search-only unit, or a services unit without any opted-in service: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: unit layout is as declared."
+        quiet: true
+      loop: "{{ verify_svc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Every service in use: pinned image, healthy, read-only root, all capabilities dropped, no published port"
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - (svc ~ '.containers=1') in o
+          - (svc ~ '.state=running healthy') in o
+          - (svc ~ '.ports=0') in o
+          - (svc ~ '.readonlyfs=true') in o
+          - (svc ~ '.capdrop=[ALL]') in o
+          - (svc ~ '.image=hive-vault:' ~ hive_vault_tools_commit[:12]) in o
+          - "'unit=active' in o"
+        fail_msg: "{{ item.0.item.name }}/{{ svc }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.0.item.name }}/{{ svc }}: pinned image, healthy, read-only root, capabilities dropped, no published port."
+        quiet: true
+      when: "item.0.item.name in verify_svc_tenants[item.1]"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Isolation: who can reach what, and who may write the vault (only the manager)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep_name: "{{ item.item.name }}"
+        s: "{{ dep_name in hive_vault_search_tenants }}"
+        k: "{{ dep_name in hive_vault_seeker_tenants }}"
+        m: "{{ dep_name in hive_vault_manager_tenants }}"
+        map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
+        seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - not s or 'search.networks=search_net' in o
+          - not s or 'search.vaultrw=false' in o
+          - not s or ('search.vaultsrc=' ~ item.item.vault_path) in o
+          - not s or 'netinternal=true' in o
+          - not k or ('seeker.networks=' ~ seeker_nets) in o
+          - not k or 'seeker.vaultrw=false' in o
+          - not k or ('seeker.vaultsrc=' ~ item.item.vault_path) in o
+          - not k or ('seeker.debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o
+          - not m or ('manager.networks=' ~ hive_inference_network_down) in o
+          - not m or 'manager.vaultrw=true' in o
+          - not m or ('manager.vaultsrc=' ~ item.item.vault_path) in o
+          - not m or 'manager.controlrw=false' in o
+          - "('map.sha=' ~ map_sha) in o"
+          - not s or ('search.map=false' in o and 'search.mapenv=1' in o)
+          - not k or ('seeker.map=false' in o and 'seeker.mapenv=1' in o)
+          - not m or ('manager.map=false' in o and 'manager.mapenv=1' in o)
+        fail_msg: "Isolation (or debug capture) of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
+        success_msg: >-
+          {{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch;
+          roles map as declared and read-only in every service.
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_services_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Search: embedding in the declared mode, qmd and the gateway answer, the index is being kept fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        mode: "{{ item.item.embedding_mode | default('user') }}"
+      ansible.builtin.assert:
+        that:
+          - "'search.embedenv=' ~ ('EMBED_LOCAL_SOCKET' if mode == 'host' else 'EMBED_LOCAL_MODEL_PATH') in o"
+          - "'search.qmd=200' in o"
+          - "'search.gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o"
+          - "(o | select('match', '^search.cycles=[1-9][0-9]*$') | list | length) == 1"
+          - "(o | select('match', '^search.embedok=[1-9][0-9]*$') | list | length) == 1"
+        fail_msg: "Search for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: search healthy ({{ mode }} embedding), index being kept fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): how far the semantic index has got"
+      vars:
+        vec: "{{ item.stdout_lines | select('match', '^search.vectors=') | first | default('?') | regex_replace('^search.vectors=', '') }}"
+        pend: "{{ item.stdout_lines | select('match', '^search.pending=') | first | default('?') | regex_replace('^search.pending=', '') }}"
+      ansible.builtin.debug:
+        msg: "{{ item.item.name }}: {{ vec }} chunks embedded, {{ pend }} documents still waiting (CPU embedding is slow)."
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Seeker: answers on its socket, and the socket is private to the deployment's user"
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'seeker.health=200' in o"
+          - "('seeker.socket=' ~ item.item.name ~ ' 600') in o"
+        fail_msg: "Seeker for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: seeker healthy; socket owned by {{ item.item.name }}, mode 600."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Transcript: no network, sessions read-only, only the transcript directory writable, heartbeat fresh and clean, writers as declared"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
+        tdir: "{{ (item.item.vault_map | default({})).transcripts | default(item.item.transcript_dir | default('Journal/Transcripts')) }}"
+        age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
+      ansible.builtin.assert:
+        that:
+          - "'transcript.netmode=none' in o"
+          - "('transcript.mounts=/sessions:false,/state:true,/vault/' ~ tdir ~ ':true') in o"
+          - "'transcript.hb_errors=0' in o"
+          - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
+          - age | int < (hive_vault_transcript_health_stale_s | int)
+          - ((('transcript.writers=' ~ writers) in o) if not (item.item.transcript_all_groups | default(false)) else (writers.split(',') | difference((o | select('match', '^transcript.writers=') | first | default('transcript.writers=') | regex_replace('^transcript.writers=', '')).split(',')) | length == 0))
+        fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ tdir }} writable, writers {{ writers }}."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_transcript_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: running state matches the declaration (paused unless explicitly switched on), heartbeat is fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        paused: "{{ item.item.manager_paused | default(true) | bool }}"
+      ansible.builtin.assert:
+        that:
+          - "('manager.paused_file=' ~ ('yes' if paused else 'no')) in o"
+          - "('manager.hb_state=' ~ ('paused' if paused else 'running')) in o"
+          - "(o | select('match', '^manager.hb_age_s=[0-9]+$') | list | length) == 1"
+          - "((o | select('match', '^manager.hb_age_s=') | first | regex_replace('^manager.hb_age_s=', '')) | int) < (hive_vault_manager_health_stale_s | int)"
+        fail_msg: "Manager for {{ item.item.name }} is not in the declared state (manager_paused={{ paused }}): {{ o }}"
+        success_msg: "{{ item.item.name }}: manager {{ 'PAUSED (touches nothing in the vault)' if paused else 'RUNNING' }}, heartbeat fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: compiler mode, nightly hours and agent writers are as declared (default: pages compiler)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        digest_zone: "{{ (o | select('match', '^transcript.tz=') | list | first | default('transcript.tz=none')) | regex_replace('^transcript.tz=', '') }}"
+        want_list: >-
+          {{ (['MANAGER_COMPILER=' ~ (dep.manager_compiler | default(hive_vault_manager_compiler)),
+               'MANAGER_NAMES_HOUR=' ~ hive_vault_manager_names_hour,
+               'MANAGER_JUDGE_HOUR=' ~ hive_vault_manager_judge_hour,
+               'MANAGER_JUDGE_BUDGET=' ~ hive_vault_manager_judge_budget,
+               'MANAGER_ENTITIES_HOUR=' ~ hive_vault_manager_entities_hour,
+               'MANAGER_DIGEST_VARIANT=' ~ hive_vault_manager_digest_variant,
+               'MANAGER_DIGEST_AFTER_MIN=' ~ hive_vault_manager_digest_after_min]
+              + (['MANAGER_DIGEST_WRITERS=' ~ (dep.transcript_groups | map(attribute='writer') | join(',')),
+                  'MANAGER_DIGEST_ZONE=' ~ digest_zone] if (dep.digest | default(false)) else [])
+              + (['MANAGER_DIGEST_PREFIX=' ~ inventory_hostname ~ '-' ~ dep.name] if (dep.digest | default(false)) and (dep.digest_by_prefix | default(false)) else [])
+              + (['MANAGER_DIGEST_WHEN_PAUSED=1'] if (dep.digest | default(false)) and (dep.digest_when_paused | default(false)) else [])
+              + (['MANAGER_DIGEST_MODEL=' ~ dep.digest_model] if (dep.digest | default(false)) and (dep.digest_model | default('')) else [])
+              + (['AGENT_WRITERS=' ~ (dep.agent_writers | join(','))] if dep.agent_writers is defined else [])) | sort | join(',') }}
+      ansible.builtin.assert:
+        that:
+          - "('manager.cfg=' ~ want_list) in o"
+          - (dep.manager_compiler | default(hive_vault_manager_compiler)) in ['pages', 'facts']
+        fail_msg: "Manager config of {{ dep.name }} deviates from the declaration (want {{ want_list }}): {{ o | select('match', '^manager.cfg=') | list }}"
+        success_msg: "{{ dep.name }}: manager config as declared ({{ want_list }})."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): digest attempts that failed in the last 24 hours"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: digests: {{ item.stdout_lines | select('match', '^manager.digest_failures=') | first | regex_replace('^manager.digest_failures=', '') }}
+          failed model attempt(s) in the last 24 h (a retry may have cured some). Reasons: scripts/hive digest-failures {{ item.item.name }}.
+      when: (item.stdout_lines | select('match', '^manager.digest_failures=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): conflicts waiting for the manager or for a human"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: manager sees
+          {{ item.stdout_lines | select('match', '^manager.hb_conflicts=') | first | regex_replace('^manager.hb_conflicts=', '') }}
+          Syncthing conflict file(s) in the vault (flagged ones are in Registry/Questions/).
+      when: (item.stdout_lines | select('match', '^manager.hb_conflicts=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw (pinned build, egress-locked agents)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The root-owned source is the release tag at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo
+        echo "head=$(git -c safe.directory=$r -C $r rev-parse HEAD 2>&1)"
+        echo "tag=$(git -c safe.directory=$r -C $r rev-parse '{{ hive_nanoclaw_version }}^{commit}' 2>&1)"
+        t={{ hive_nanoclaw_images_dir }}/hive-nanoclaw-agent-{{ hive_nanoclaw_commit[:12] }}.tar
+        echo "tar=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_nc_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: The pin holds (hash and release tag agree)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tag=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tar=root:root 644' in verify_nc_src.stdout"
+          - "'sum=1' in verify_nc_src.stdout"
+        fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ verify_nc_src.stdout }}"
+        success_msg: "NanoClaw source is {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}."
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: Probe each deployment's NanoClaw
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        d=$HOME/$NC_DIR
+        echo "unit_file=$([ -e $HOME/.config/systemd/user/$NC_UNIT ] && echo present || echo absent)"
+        echo "unit.tz=$(grep -m1 '^Environment=TZ=' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | cut -d= -f3)"
+        echo "unit_enabled=$(systemctl --user is-enabled $NC_UNIT 2>&1 | head -1)"
+        echo "unit_active=$(systemctl --user is-active $NC_UNIT 2>&1 | head -1)"
+        echo "env=$(stat -c '%U %a' $d/.env 2>/dev/null || echo missing)"
+        echo "mountallow.dir=$(stat -c '%U %a' $HOME/.config/nanoclaw 2>/dev/null || echo missing)"
+        echo "mountallow.file=$(stat -c '%U %a' $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null || echo missing)"
+        echo "mountallow.sha=$(sha256sum $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null | cut -d' ' -f1)"
+        echo "head=$(git -c safe.directory=$d -C $d rev-parse HEAD 2>/dev/null || echo none)"
+        echo "dirty=$(git -c safe.directory=$d -C $d status --porcelain --untracked-files=no 2>/dev/null | wc -l)"
+        echo "stamp=$(cat $d/$NC_STAMP 2>/dev/null || echo none)"
+        echo "dist=$([ -s $d/dist/index.js ] && echo yes || echo no)"
+        echo "image=$(docker image inspect -f x nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null || echo none)"
+        run=$(docker image inspect -f '{{.Id}}' nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null)
+        pre=$(docker image inspect -f '{{.Id}}' hive-nanoclaw-agent:$NC_C12 2>/dev/null)
+        echo "prefab=$([ -n "$run" ] && [ "$run" = "$pre" ] && echo same || echo differs)"
+        echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
+        nets=''
+        for c in $(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null); do
+          nets="$nets $(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c)"
+        done
+        echo "agentnets=$(echo $nets | xargs -n1 | sort -u | paste -sd,)"
+        echo "agentsnet.internal=$(docker network inspect -f '{{.Internal}}' $AGENTS_NET 2>/dev/null || echo none)"
+        mem='{{range .Containers}}{{.Name}} {{end}}'
+        echo "agentsnet.members=$(docker network inspect -f "$mem" $AGENTS_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-$NC_NAME-" | sort | paste -sd,)"
+        echo "onecli.nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' onecli 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        echo "downnet.members=$(docker network inspect -f "$mem" $DOWN_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-" | sort | paste -sd,)"
+        # What an agent can reach, probed from a throwaway container on the agents network (agent image, nothing mounted).
+        read -r -d '' probe <<'JS' || true
+        const t = async (u) => {
+          try { return (await fetch(u, { signal: AbortSignal.timeout(6000) })).status; }
+          catch (e) { return (e.cause && e.cause.code) || 'err'; }
+        };
+        (async () => {
+          const e = process.env;
+          console.log('router=' + await t('http://' + e.ROUTER_ALIAS + ':' + e.ROUTER_PORT + '/'));
+          console.log('admin_by_name=' + await t('http://onecli:10254/v1/secrets'));
+          console.log('admin_by_gateway=' + await t('http://host.docker.internal:10254/v1/secrets'));
+          console.log('internet=' + await t('http://example.com/'));
+        })();
+        JS
+        docker run --rm --network $AGENTS_NET -e ROUTER_ALIAS -e ROUTER_PORT --entrypoint node \
+          nanoclaw-agent-v2-$NC_NAME:latest -e "$probe" 2>/dev/null | sed 's/^/probe./' || true
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        NC_DIR: "{{ hive_nanoclaw_dir_name }}"
+        NC_UNIT: "{{ hive_nanoclaw_unit }}"
+        NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
+        NC_NAME: "{{ item.name }}"
+        NC_C12: "{{ hive_nanoclaw_commit[:12] }}"
+        AGENTS_NET: "{{ hive_inference_network_agents }}"
+        DOWN_NET: "{{ hive_inference_network_down }}"
+        ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
+        ROUTER_PORT: "{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | first).prefixrouter_port }}"
+      become_user: "{{ item.name }}"
+      register: verify_nc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not opt in has no NanoClaw unit
+      ansible.builtin.assert:
+        that: "'unit_file=absent' in item.stdout_lines"
+        fail_msg: "{{ item.item.name }} is not opted in to NanoClaw but has a unit: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: no NanoClaw (not opted in)."
+        quiet: true
+      when: item.item.name not in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "NanoClaw is the pinned, built, locked-down build; running; any secrets file is private"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        have_env: "{{ 'env=' ~ item.item.name ~ ' 600' in o }}"
+        nl: "\n"
+        mount_want: >-
+          {{ {'allowedRoots': item.item.mount_allowed_roots | default(hive_nanoclaw_mount_allowed_roots),
+              'blockedPatterns': (hive_nanoclaw_mount_blocked_dirs | map('regex_replace', '^', item.item.home ~ '/') | list)
+                                 + hive_nanoclaw_mount_blocked_extra} | to_nice_json ~ nl }}
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in o"
+          - "'dirty=0' in o"
+          - "'stamp=' ~ hive_nanoclaw_commit in o"
+          - "'dist=yes' in o"
+          - "'image=x' in o"
+          - "'prefab=same' in o"
+          - "'unit_enabled=enabled' in o"
+          - "'lockdown=1' in o"
+          - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
+          - "'unit_active=active' in o"
+          - "'env=missing' in o or have_env"
+          - "('unit.tz=' ~ (item.item.home_timezone | default(''))) in o"
+          - "('mountallow.dir=' ~ item.item.name ~ ' 700') in o"
+          - "('mountallow.file=' ~ item.item.name ~ ' 600') in o"
+          - "('mountallow.sha=' ~ (mount_want | hash('sha256'))) in o"
+          - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_agents) in o"
+          - "'agentsnet.internal=true' in o"
+          - "'agentsnet.members=agent-gateway' in o"
+          - "'onecli.nets=onecli_onecli,router_up' in o"
+          - "(o | select('match', '^downnet.members=') | first) is not search('onecli')"
+          - "'probe.router=200' in o"
+          - "'probe.admin_by_name=EAI_AGAIN' in o"
+          - "'probe.admin_by_gateway=ECONNREFUSED' in o"
+          - "'probe.internet=EAI_AGAIN' in o"
+        fail_msg: "NanoClaw for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: NanoClaw at {{ hive_nanoclaw_commit[:12] }}, built, egress-locked, debug capture as declared."
+        quiet: true
+      when: item.item.name in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # Declared agents: every declared group, messaging group and wiring exists as declared (read-only check as the tenant). Names and
+    # settings only; undeclared groups are informational.
+    - name: Declared agents exist as declared
+      ansible.builtin.command:
+        argv:
+          - "{{ hive_nanoclaw_node_bin }}/node"
+          - "{{ hive_nanoclaw_reconcile_bin }}"
+          - --mode
+          - check
+          - --decl
+          - "{{ hive_nanoclaw_agents_dir }}/{{ item.name }}.json"
+          - --dir
+          - "/home/{{ item.name }}/{{ hive_nanoclaw_dir_name }}"
+      environment:
+        PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      become_user: "{{ item.name }}"
+      register: verify_agents
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: item.name in hive_nanoclaw_tenants and item.agents is defined
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared agents match, and the report is shown
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - "'agents: declared=' in item.stdout"
+        fail_msg: "{{ item.item.name }}: declared agents deviate: {{ item.stdout_lines | default([]) }} {{ item.stderr | default('') }}"
+        success_msg: "{{ item.item.name }}: declared agents exist as declared ({{ (item.stdout_lines + ['']) | last }})."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_agents.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # System templates (hive/...) named by a declared agent are present in the tenant's templates directory, identical to the repo's copy.
+    - name: Probe the system templates a declared agent uses
+      ansible.builtin.shell:
+        cmd: |
+          cd "{{ item.home }}/{{ hive_nanoclaw_templates_dir_name }}/hive" 2>/dev/null || { echo "missing"; exit 0; }
+          find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become_user: "{{ item.name }}"
+      when: >-
+        item.name in hive_nanoclaw_tenants and
+        (item.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length) > 0
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Fingerprint the repository's copy of the system templates
+      ansible.builtin.shell:
+        cmd: cd "{{ playbook_dir }}/../roles/hive_nanoclaw/files/system-templates" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl_want
+      changed_when: false
+      check_mode: false
+      become: false
+      run_once: true
+
+    - name: The system templates match the repository's copy
+      ansible.builtin.assert:
+        that: item.stdout | trim == verify_systpl_want.stdout | trim
+        fail_msg: "{{ item.item.name }}: the hive/ agent templates differ from the repository (apply, or something edited them)."
+        success_msg: "{{ item.item.name }}: system agent templates are the repository's."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_systpl.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the management console (dormant unless a deployment declares it)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The console source is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        echo "owner=$(stat -c '%U' $r 2>/dev/null || echo missing)"
+      args:
+        executable: /bin/bash
+      register: verify_console_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_console_tenants | length > 0
+
+    - name: The checkout matches the pin (hash), the release label (tag) and is root-owned
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_console_commit in verify_console_src.stdout"
+          - "'tag=' ~ hive_console_version in verify_console_src.stdout"
+          - "'owner=root' in verify_console_src.stdout"
+        fail_msg: "Console checkout does not match {{ hive_console_version }} / {{ hive_console_commit }}: {{ verify_console_src.stdout }}"
+        success_msg: "Console source is {{ hive_console_version }} at {{ hive_console_commit[:12] }}, root-owned."
+      when: hive_console_tenants | length > 0
+
+    - name: Probe each deployment's console (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_console_dir_name }}
+        export XDG_RUNTIME_DIR=/run/user/{{ item.uid }}
+        u=$(runuser -u {{ item.name }} -- systemctl --user is-active {{ hive_console_unit }} 2>/dev/null | head -1)
+        echo "unit=${u:-none}"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "creds=$(stat -c '%U %a' $d/credentials.json 2>/dev/null || echo missing)"
+        echo "config=$(stat -c '%U %a' $d/config.json 2>/dev/null || echo missing)"
+        {% if item.console is defined %}
+        p={{ item.console.port | default(0) | int }}
+        echo "listen=$(ss -Hltn "sport = :$p" | awk '{print $4}' | sort | paste -sd,)"
+        if [ "$u" = active ]; then
+          echo "anon.groups=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/api/groups -H "Host: 127.0.0.1:$p")"
+          echo "badhost=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/ -H 'Host: evil.example')"
+          echo "csp=$(curl -sI --max-time 5 http://127.0.0.1:$p/ -H "Host: 127.0.0.1:$p" | grep -ci '^content-security-policy:.*default-src .none')"
+          cli={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo/src/cli.mjs
+          echo "audit=$(runuser -u {{ item.name }} -- {{ hive_nanoclaw_node_bin }}/node $cli audit-verify $d/audit.log 2>&1 | head -1)"
+        fi
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_console
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not declare the console runs none
+      ansible.builtin.assert:
+        that:
+          - "'unit=active' not in item.stdout"
+        fail_msg: "{{ item.item.name }}: a console is running but not declared: {{ item.stdout }}"
+        success_msg: "{{ item.item.name }}: no console declared, none running."
+        quiet: true
+      when: item.item.name not in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: A declared console is private, loopback-only, refuses anonymous and foreign-host requests, and has an intact audit chain
+      vars:
+        o: "{{ item.stdout_lines }}"
+        cport: "{{ item.item.console.port | default(0) | int }}"
+        running: "{{ ('unit=active' in o) | ternary('yes', 'no') }}"
+      ansible.builtin.assert:
+        that:
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+          - "'creds=missing' in o or ('creds=' ~ item.item.name ~ ' 600') in o"
+          - "'config=missing' in o or ('config=' ~ item.item.name ~ ' 600') in o"
+          - "running == 'no' or 'creds=missing' not in o"
+          - "running == 'no' or ('listen=127.0.0.1:' ~ cport) in o"
+          - "running == 'no' or 'anon.groups=401' in o"
+          - "running == 'no' or 'badhost=421' in o"
+          - "running == 'no' or 'csp=1' in o"
+          - "running == 'no' or (o | select('match', '^audit=.*\"ok\":true') | list | length == 1)"
+        fail_msg: "{{ item.item.name }}: the console deviates from its declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: console {{ ('running on 127.0.0.1:' ~ cport ~ ', login required, audit chain intact')
+          if running == 'yes' else 'installed, waiting for its login record (not running)' }}.
+        quiet: true
+      when: item.item.name in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw shims (dormant unless a deployment declares nanoclaw_shims)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each deployment's shims directory and unit environment (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_nanoclaw_shims_dir_name }}
+        u={{ item.home }}/.config/systemd/user/{{ hive_nanoclaw_unit }}
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "ceiling=$(stat -c '%U %a' $d/ceiling.json 2>/dev/null || echo missing)"
+        py='import json,sys;print(",".join(sorted(json.load(open(sys.argv[1]))["shims"])))'
+        echo "ceilingids=$(python3 -c "$py" $d/ceiling.json 2>/dev/null || echo none)"
+        echo "loose=$(find $d/pool \( -perm -g+w -o -perm -o+w -o -perm -o+r \) 2>/dev/null | wc -l)"
+        echo "env=$(grep -c '^Environment=NANOCLAW_SHIMS_DIR=' $u 2>/dev/null)"
+        {% for sid in ((item.nanoclaw_shims.ceiling | default([])) if item.nanoclaw_shims is defined else []) | intersect(hive_system_shims) %}
+        f=$d/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "sys={{ sid }} $(stat -c '%U %a' $f 2>/dev/null || echo missing) $(sha256sum $f 2>/dev/null | cut -c1-12)"
+        srcf={{ playbook_dir }}/../roles/hive_nanoclaw/files/system-shims/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "src={{ sid }} $(sha256sum $srcf | cut -c1-12)"
+        {% endfor %}
+      args:
+        executable: /bin/bash
+      register: verify_shims
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared shims setup is private, matches the declared ceiling and is named in the unit; an undeclared one is absent from the unit
+      vars:
+        o: "{{ item.stdout_lines }}"
+        ids: "{{ (item.item.nanoclaw_shims.ceiling | default([])) | unique | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - "('env=1' in o) == (item.item.nanoclaw_shims is defined)"
+          - "item.item.nanoclaw_shims is not defined or 'dir=' ~ item.item.name ~ ' 700' in o"
+          - "item.item.nanoclaw_shims is not defined or 'ceiling=' ~ item.item.name ~ ' 600' in o"
+          - "item.item.nanoclaw_shims is not defined or ('ceilingids=' ~ (ids if ids else '')) in o"
+          - "item.item.nanoclaw_shims is not defined or 'loose=0' in o"
+        fail_msg: "{{ item.item.name }}: shims deviate from the declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: {{ ('shims ceiling [' ~ ids ~ '], private, in the unit.')
+          if item.item.nanoclaw_shims is defined else 'no shims declared, none configured.' }}
+        quiet: true
+      loop: "{{ verify_shims.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Each system shim named by a ceiling is in the pool, owned by the account, private and byte-identical to hive-infra's copy
+      vars:
+        sid: "{{ item.1 }}"
+        lines: "{{ item.0.stdout_lines }}"
+        got: "{{ lines | select('match', '^sys=' ~ sid ~ ' ') | first | default('') }}"
+        src: "{{ lines | select('match', '^src=' ~ sid ~ ' ') | first | default('') }}"
+      ansible.builtin.assert:
+        that:
+          - got != '' and src != ''
+          - got | regex_replace('^sys=' ~ sid ~ ' ', '') == item.0.item.name ~ ' 700 ' ~ (src | regex_replace('^src=' ~ sid ~ ' ', ''))
+        fail_msg: "{{ item.0.item.name }}: the system shim {{ sid }} in the pool deviates from hive-infra's copy or is missing: {{ lines }}"
+        quiet: true
+      loop: "{{ verify_shims.results | subelements('item.nanoclaw_shims.ceiling', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+      when: item.1 in hive_system_shims
+
+- name: Verify per-deployment scratch space (dormant unless a deployment declares `scratch:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each declaring deployment's scratch image and mount (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_scratch_dir_name }}
+        i={{ hive_scratch_img_root }}/{{ item.name }}.img
+        echo "img=$(stat -c '%U %a' $i 2>/dev/null || echo missing)"
+        echo "imgsize=$(stat -c %s $i 2>/dev/null || echo 0)"
+        echo "mounted=$(findmnt -n -o FSTYPE,OPTIONS $d 2>/dev/null | awk '{print $1}' || true)"
+        echo "opts=$(findmnt -n -o OPTIONS $d 2>/dev/null | tr ',' ' ' | grep -o -w -E 'nosuid|nodev' | sort | paste -sd, || true)"
+        echo "backing=$(findmnt -n -o SOURCE $d 2>/dev/null | grep -q '^/dev/loop' && echo loop || echo other)"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "usedpct=$(df --output=pcent $d 2>/dev/null | tail -1 | tr -dc 0-9)"
+      args:
+        executable: /bin/bash
+      register: verify_scratch
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('scratch', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared scratch space is a private image of the declared size, mounted with nosuid and nodev, owned by the tenant
+      vars:
+        o: "{{ item.stdout_lines }}"
+        want: "{{ (item.item.scratch.quota_gb | int) * 1073741824 }}"
+      ansible.builtin.assert:
+        that:
+          - "'img=root 600' in o"
+          - "'imgsize=' ~ want in o"
+          - "'mounted=ext4' in o"
+          - "'opts=nodev,nosuid' in o"
+          - "'backing=loop' in o"
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+        fail_msg: "{{ item.item.name }}: scratch deviates from the declaration ({{ item.item.scratch.quota_gb }} GB): {{ o }}"
+        success_msg: "{{ item.item.name }}: scratch is a {{ item.item.scratch.quota_gb }} GB loop-mounted image, private to the tenant."
+        quiet: true
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Scratch usage above 80% is worth a look (a warning, not a failure)
+      vars:
+        pct: "{{ (item.stdout_lines | select('match', '^usedpct=[0-9]+$') | list | first | default('usedpct=0')).split('=')[1] | int }}"
+      ansible.builtin.debug:
+        msg: "WARNING {{ item.item.name }}: scratch is {{ pct }}% full."
+      when: (pct | int) >= 80
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify deploy keys for private sources (dormant while every source is a local path)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_sources: "{{ hive_source_wanted | selectattr('repo', 'match', '^(git@|ssh://)') | list }}"
+  tasks:
+    - name: Probe each SSH source's deploy key (read-only; no network)
+      ansible.builtin.shell:
+        cmd: |
+          k={{ hive_source_access_dir }}/{{ item.name }}
+          echo "key=$(stat -c '%U %a' $k 2>/dev/null || echo missing)"
+          echo "pub=$([ -s $k.pub ] && echo present || echo missing)"
+          echo "dir=$(stat -c '%U %a' {{ hive_source_access_dir }} 2>/dev/null || echo missing)"
+          echo "hosts=$([ -s {{ hive_source_access_known_hosts }} ] && echo present || echo missing)"
+      register: verify_srckeys
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ ssh_sources }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Each SSH source has a root-only private key, a public key, and GitHub's host keys
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'key=root 600' in o"
+          - "'pub=present' in o"
+          - "'dir=root 700' in o"
+          - "'hosts=present' in o"
+        fail_msg: "{{ item.item.name }}: deploy key state deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: deploy key is root-only; its public half and GitHub's host keys are in place."
+        quiet: true
+      loop: "{{ verify_srckeys.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the SSH entry (dormant unless a deployment declares `ssh_keys:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_dir: "{{ hive_ssh_entry_keys_dir }}"
+  tasks:
+    - name: Probe each declaring account's effective sshd settings and its key file (read-only)
+      ansible.builtin.shell:
+        cmd: |
+          {% raw %}
+          eff=$(/usr/sbin/sshd -T -C "user=$ACCT,host=localhost,addr=127.0.0.1" 2>&1)
+          echo "akf=$(echo "$eff" | awk '$1=="authorizedkeysfile"{$1=""; print substr($0,2)}')"
+          echo "password=$(echo "$eff" | awk '$1=="passwordauthentication"{print $2}')"
+          echo "kbd=$(echo "$eff" | awk '$1=="kbdinteractiveauthentication"{print $2}')"
+          echo "methods=$(echo "$eff" | awk '$1=="authenticationmethods"{print $2}')"
+          echo "forcecommand=$(echo "$eff" | awk '$1=="forcecommand"{print $2}')"
+          f=$KEYS/$ACCT
+          echo "file=$(stat -c '%U %a' $f 2>/dev/null || echo missing)"
+          echo "dir=$(stat -c '%U %a' $KEYS 2>/dev/null || echo missing)"
+          echo "lines=$(grep -vc '^#' $f 2>/dev/null)"
+          echo "restricted=$(grep -v '^#' $f 2>/dev/null | grep -Ec '^restrict,(pty,)?command="[^"]+" ')"
+          echo "sha=$(grep -v '^#' $f 2>/dev/null | sort | sha256sum | cut -d' ' -f1)"
+          echo "chat=$(stat -c '%U %a' $CHAT 2>/dev/null || echo missing)"
+          echo "chatsha=$(sha256sum $CHAT 2>/dev/null | cut -d' ' -f1)"
+          echo "superseded=$(for x in $SUPERSEDED; do [ -e $x ] && echo present; done | head -1)"
+          {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        ACCT: "{{ item.name }}"
+        KEYS: "{{ ssh_dir }}"
+        CHAT: "{{ hive_ssh_entry_chat_bin }}"
+        SUPERSEDED: "{{ hive_ssh_entry_superseded | join(' ') }}"
+      register: verify_ssh
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('ssh_keys', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared accounts take root-owned restricted keys, by key only, with no account-wide forced command
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        expected_lines: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for k in dep.ssh_keys -%}
+          {%- if k.access == 'files' -%}
+          {%- set ns.l = ns.l + ['restrict,command="internal-sftp" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- else -%}
+          {%- set ns.l = ns.l + ['restrict,pty,command="' ~ hive_ssh_entry_chat_bin ~ '" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.l | sort }}
+        want_sha: "{{ ((expected_lines | join('\n')) ~ ('\n' if dep.ssh_keys else '')) | hash('sha256') }}"
+      ansible.builtin.assert:
+        that:
+          - "('akf=' ~ ssh_dir ~ '/%u') in o"
+          - "'password=no' in o"
+          - "'kbd=no' in o"
+          - "'methods=publickey' in o"
+          - "'forcecommand=none' in o"
+          - "'file=root 644' in o"
+          - "'dir=root 755' in o"
+          - "('lines=' ~ (dep.ssh_keys | length)) in o"
+          - "('restricted=' ~ (dep.ssh_keys | length)) in o"
+          - "('sha=' ~ want_sha) in o"
+          - "'superseded=' in o"
+          - "'superseded=present' not in o"
+          - "'chat=root 755' in o or not (dep.ssh_keys | selectattr('access', 'equalto', 'chat') | list)"
+        fail_msg: "{{ dep.name }}: SSH entry deviates from the declaration: {{ o }}"
+        success_msg: >-
+          {{ dep.name }}: {{ dep.ssh_keys | length }} key(s), root-owned, each restricted with a forced command; key-only; no account-wide forced command.
+        quiet: true
+      loop: "{{ verify_ssh.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+# Host-level tools (Claude Code, Tailscale, scheduled updates): their own file, because `scripts/hive host-verify` runs it alone.
+- import_playbook: verify-host.yml
+, '=yes') | list)
+             + (ve_optin | map('regex_replace', '^(.*)$', 'search-\\1=yes') | list) }}
+      ansible.builtin.assert:
+        that: want | difference(o) | length == 0
+        fail_msg: "Embeddings through the router deviate from the declaration (missing: {{ want | difference(o) }}): {{ o }}"
+        success_msg: "Embeddings via the router: endpoint and alias present, gateway hosts pinned, {{ ve_optin | length }} search container(s) opted in."
+      when: ve_active
+
+- name: Verify embedding modes (shared host worker)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe the worker unit, the tenant sockets, and who can reach what
+      ansible.builtin.shell: |
+        R={{ hive_embed_runtime_dir }}
+        for d in {{ hive_deployments | map(attribute='name') | join(' ') }}; do
+          s=$R/$d/embed.sock
+          so=$([ -S $s ] && echo yes || echo no)
+          ow=$(stat -c '%U %a' $s 2>/dev/null || echo none)
+          un=$(systemctl is-active hive-embed-$d.socket 2>&1 | head -1)
+          echo "tenant $d sock=$so owner=$ow unit=$un"
+        done
+        echo "socket_units=$(ls /etc/systemd/system/hive-embed-*.socket 2>/dev/null | sed 's#.*/hive-embed-##; s#\.socket$##' | sort | tr '\n' ' ')"
+        U=/etc/systemd/system/hive-embed-worker.service
+        echo "worker_unit=$([ -f $U ] && echo present || echo absent)"
+        hard='^(PrivateNetwork=yes|RestrictAddressFamilies=AF_UNIX|NoNewPrivileges=yes|LimitCORE=0|ProtectSystem=strict)$'
+        echo "hardening=$(grep -cE "$hard" $U 2>/dev/null || echo 0)"
+        echo "gpu_setting=$(grep -m1 '^Environment=EMBED_GPU=' $U 2>/dev/null | cut -d= -f3 || echo none)"
+        {% if hive_embed_tenants | length > 0 %}
+        echo "model=$(sha256sum {{ hive_embed_models_dir }}/{{ hive_embed_model_file }} 2>/dev/null | cut -c1-64 || echo missing)"
+        for t in {{ hive_embed_tenants | join(' ') }}; do
+          h=$(runuser -u $t -- python3 -I -c "
+        import socket
+        s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect('$R/$t/embed.sock')
+        s.sendall(b'GET /health HTTP/1.0\r\nHost: w\r\n\r\n'); d = b''
+        while True:
+            c = s.recv(4096)
+            if not c: break
+            d += c
+        print(d.split(b'\r\n')[0].decode(), '|', b'\"tenant\":\"$t\"' in d)
+        " 2>&1 | tail -1)
+          echo "health $t=$h"
+          for o in {{ hive_embed_tenants | join(' ') }}; do
+            [ "$o" = "$t" ] && continue
+            runuser -u $t -- python3 -I -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('$R/$o/embed.sock')" >/dev/null 2>&1 \
+              && echo "cross $t->$o=ALLOWED" || echo "cross $t->$o=denied"
+          done
+        done
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_embed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "User-mode deployments have no socket, no unit and no path to the worker"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        user_tenants: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=no owner=none unit=(inactive|failed|unknown)')
+        fail_msg: "{{ item }} is in user mode but has a worker socket or unit: {{ o }}"
+        success_msg: "{{ item }}: user mode, no socket, no unit."
+        quiet: true
+      loop: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+
+    - name: "Host-mode deployments have exactly their own private socket, and the worker is the hardened, pinned one"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=yes owner=' ~ item ~ ' 600 unit=active')
+          - o is search('health ' ~ item ~ '=HTTP/1.1 200 OK \| True')
+          - o is search('worker_unit=present')
+          - o is search('hardening=5')
+          - o is search('model=' ~ hive_embed_model_sha256)
+          - o is search('gpu_setting=' ~ (hive_embed_gpu | string | lower))
+          - "'ALLOWED' not in o"
+        fail_msg: "Host-mode embedding for {{ item }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item }}: host mode: private socket (mode 600, owned by the tenant), worker hardened (no network), model pinned."
+        quiet: true
+      loop: "{{ hive_embed_tenants }}"
+
+    - name: "The set of tenant socket units equals the set of host-mode deployments; with none, the worker is absent"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        units: "{{ (o.splitlines() | select('match', '^socket_units=') | first | regex_replace('^socket_units=', '')).split() | sort }}"
+      ansible.builtin.assert:
+        that:
+          - units == (hive_embed_tenants | sort)
+          - hive_embed_tenants | length > 0 or o is search('worker_unit=absent')
+        fail_msg: >-
+          Socket units {{ units }} do not match the host-mode deployments {{ hive_embed_tenants }}
+          (or an unused worker unit is installed).
+        success_msg: >-
+          Embedding: {{ hive_embed_tenants | length }} deployment(s) on the shared worker
+          ({{ hive_embed_tenants | join(', ') or 'none; worker not installed' }}).
+
+- name: Verify the vault services (search, seeker, manager)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    verify_svc_tenants:
+      search: "{{ hive_vault_search_tenants }}"
+      seeker: "{{ hive_vault_seeker_tenants }}"
+      manager: "{{ hive_vault_manager_tenants }}"
+      transcript: "{{ hive_vault_transcript_tenants }}"
+  tasks:
+    - name: The source checkout is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_vault_tools_root }}/{{ hive_vault_tools_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        # Worker prompts and templates are part of the system (they ship in the pinned build), never of an agent instance or its vault.
+        miss=""
+        for f in prompts/briefer.md prompts/asker.md prompts/judge.md prompts/entity.md prompts/compiler-facts.md \
+                 prompts/digest/_common.md prompts/digest/memory.md templates/SCHEMA-facts.md; do
+          [ -s "$r/$f" ] || miss="$miss $f"
+        done
+        echo "prompts=${miss:-ok}"
+      args:
+        executable: /bin/bash
+      register: verify_vt_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The checkout matches the pin (hash) and the release label (tag)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_vault_tools_commit in verify_vt_src.stdout"
+          - "'tag=' ~ hive_vault_tools_version in verify_vt_src.stdout"
+          - "'prompts=ok' in verify_vt_src.stdout"
+        fail_msg: >-
+          Vault tooling checkout (or its prompts and templates) does not match
+          {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}
+        success_msg: "Vault tooling checkout is {{ hive_vault_tools_version }} at {{ hive_vault_tools_commit[:12] }}."
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The image tarball exists, is root-owned, and matches its recorded checksum
+      ansible.builtin.shell: |
+        t={{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vault_tools_commit[:12] }}.tar
+        echo "owner=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_search_tar
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_services_tenants | length > 0
+
+    - name: The tarball is the pinned build
+      ansible.builtin.assert:
+        that:
+          - "'owner=root:root 644' in verify_search_tar.stdout"
+          - "'sum=1' in verify_search_tar.stdout"
+        fail_msg: "Image tarball missing, loose, or not matching its checksum: {{ verify_search_tar.stdout }}"
+        success_msg: "Image tarball for {{ hive_vault_tools_commit[:12] }}: root-owned, checksum OK."
+      when: hive_vault_services_tenants | length > 0
+
+    - name: Probe the vault services in each deployment's Docker
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        echo "unit=$(systemctl --user is-active vault-services.service 2>&1 | head -1)"
+        echo "legacy_unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
+        echo "legacy_unit_file=$([ -e $HOME/.config/systemd/user/vault-search.service ] && echo present || echo absent)"
+        echo "netinternal=$(docker network inspect -f '{{.Internal}}' search_net 2>/dev/null || echo none)"
+        for c in search seeker manager transcript; do
+          echo "$c.containers=$(docker ps -a --filter name="^$c\$" --format x 2>/dev/null | wc -l)"
+          echo "$c.state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' $c 2>/dev/null || echo none)"
+          echo "$c.networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+          echo "$c.ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' $c 2>/dev/null || echo none)"
+          echo "$c.readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultsrc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.Source}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.map=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/map"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.mapenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $c 2>/dev/null | grep -c '^VAULT_MAP=/map/vault-map.json$')"
+          echo "$c.image=$(docker inspect -f '{{.Config.Image}}' $c 2>/dev/null || echo none)"
+          echo "$c.capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' $c 2>/dev/null || echo none)"
+        done
+        echo "map.sha=$(sha256sum $SVC_DIR/map/vault-map.json 2>/dev/null | cut -d' ' -f1)"
+        envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
+        echo "search.embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
+        echo "search.qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
+        gj="fetch('http://127.0.0.1:8191/health').then(r=>r.json()).then(h=>console.log(h.cpu.mode))"
+        echo "search.gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
+        echo "search.cycles=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"cycle":true')"
+        # Embedding must SUCCEED, not merely be attempted (a base image without sqlite-vec attempted forever and stored nothing).
+        echo "search.embedok=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"embedOk":true')"
+        qs=$(docker exec -e XDG_CONFIG_HOME=/config search qmd --index vault status 2>/dev/null)
+        echo "search.vectors=$(echo "$qs" | sed -n 's/^ *Vectors: *\([0-9]*\) embedded.*/\1/p' | head -1)"
+        echo "search.pending=$(echo "$qs" | sed -n 's/^ *Pending: *\([0-9]*\) need.*/\1/p' | head -1)"
+        sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
+        sj="$sj.on('error',()=>console.log('down'))"
+        echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
+        echo "seeker.debug=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' seeker 2>/dev/null | grep -c '^HIVE_DEBUG_DIR=')"
+        echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
+        echo "transcript.netmode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' transcript 2>/dev/null || echo none-container)"
+        tmounts='{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}'
+        echo "transcript.mounts=$(docker inspect -f "$tmounts" transcript 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        thb=$SVC_DIR/transcript/heartbeat.json
+        if [ -s $thb ]; then
+          echo "transcript.hb_age_s=$(( $(date +%s) - $(stat -c %Y $thb) ))"
+          echo "transcript.hb_errors=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('errors'))" $thb)"
+        else
+          echo "transcript.hb_age_s=none"; echo "transcript.hb_errors=none"
+        fi
+        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|MANAGER_DIGEST_WRITERS|MANAGER_DIGEST_ZONE|MANAGER_DIGEST_VARIANT|MANAGER_DIGEST_AFTER_MIN|MANAGER_DIGEST_PREFIX|MANAGER_DIGEST_WHEN_PAUSED|MANAGER_DIGEST_MODEL|AGENT_WRITERS)='
+        mcfg=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' manager 2>/dev/null | grep -E "$cfg_re" | LC_ALL=C sort | paste -sd, -)
+        echo "manager.cfg=$mcfg"
+        tcfg=$SVC_DIR/transcript/config.json
+        tpy="import json,sys;d=json.load(open(sys.argv[1]));print(','.join(sorted(g['writer'] for g in d['groups'])))"
+        echo "transcript.writers=$(python3 -c "$tpy" $tcfg 2>/dev/null || echo none)"
+        echo "transcript.tz=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['timezone'])" $tcfg 2>/dev/null || echo none)"
+        echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
+        echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
+        hb=$SVC_DIR/manager/heartbeat.json
+        fpy="import json,sys,time,datetime as D,collections as C
+        c=C.Counter()
+        for p in (sys.argv[1]+'.1',sys.argv[1]):
+          try:
+            for l in open(p):
+              try:
+                r=json.loads(l)
+                if time.time()-D.datetime.fromisoformat(r['at'].replace('Z','+00:00')).timestamp()<86400: c[r.get('class','error')]+=1
+              except Exception: pass
+          except Exception: pass
+        print(sum(c.values()),','.join(k+'x'+str(n) for k,n in sorted(c.items())))"
+        echo "manager.digest_failures=$(python3 -c "$fpy" $SVC_DIR/manager/git/digest-failures.jsonl 2>/dev/null || echo '0 ')"
+        if [ -s $hb ]; then
+          echo "manager.hb_age_s=$(( $(date +%s) - $(stat -c %Y $hb) ))"
+          echo "manager.hb_state=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('state'))" $hb)"
+          echo "manager.hb_conflicts=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('conflicts'))" $hb)"
+        else
+          echo "manager.hb_age_s=none"; echo "manager.hb_state=none"; echo "manager.hb_conflicts=none"
+        fi
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        SVC_DIR: "{{ item.home }}/{{ hive_vault_services_dir_name }}"
+        SEARCH_WINDOW_S: "{{ (hive_vault_search_interval_s | int) * 4 }}"
+      become_user: "{{ item.name }}"
+      register: verify_svc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A service a deployment did not opt in to is not running (and a deployment with none has no unit)
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - enabled or (svc ~ '.containers=0') in o
+        fail_msg: "{{ item.0.item.name }} is not opted in to {{ svc }} but a container exists: {{ o }}"
+        success_msg: "{{ item.0.item.name }}: no {{ svc }} (not opted in)."
+        quiet: true
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Deployments with no vault service have no unit; the search-only layout is gone everywhere"
+      ansible.builtin.assert:
+        that:
+          - "'legacy_unit_file=absent' in item.stdout_lines"
+          - "'legacy_unit=active' not in item.stdout_lines"
+          - item.item.name in hive_vault_services_tenants or 'unit=active' not in item.stdout_lines
+        fail_msg: "{{ item.item.name }}: stale search-only unit, or a services unit without any opted-in service: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: unit layout is as declared."
+        quiet: true
+      loop: "{{ verify_svc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Every service in use: pinned image, healthy, read-only root, all capabilities dropped, no published port"
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - (svc ~ '.containers=1') in o
+          - (svc ~ '.state=running healthy') in o
+          - (svc ~ '.ports=0') in o
+          - (svc ~ '.readonlyfs=true') in o
+          - (svc ~ '.capdrop=[ALL]') in o
+          - (svc ~ '.image=hive-vault:' ~ hive_vault_tools_commit[:12]) in o
+          - "'unit=active' in o"
+        fail_msg: "{{ item.0.item.name }}/{{ svc }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.0.item.name }}/{{ svc }}: pinned image, healthy, read-only root, capabilities dropped, no published port."
+        quiet: true
+      when: "item.0.item.name in verify_svc_tenants[item.1]"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Isolation: who can reach what, and who may write the vault (only the manager)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep_name: "{{ item.item.name }}"
+        s: "{{ dep_name in hive_vault_search_tenants }}"
+        k: "{{ dep_name in hive_vault_seeker_tenants }}"
+        m: "{{ dep_name in hive_vault_manager_tenants }}"
+        map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
+        seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - not s or 'search.networks=search_net' in o
+          - not s or 'search.vaultrw=false' in o
+          - not s or ('search.vaultsrc=' ~ item.item.vault_path) in o
+          - not s or 'netinternal=true' in o
+          - not k or ('seeker.networks=' ~ seeker_nets) in o
+          - not k or 'seeker.vaultrw=false' in o
+          - not k or ('seeker.vaultsrc=' ~ item.item.vault_path) in o
+          - not k or ('seeker.debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o
+          - not m or ('manager.networks=' ~ hive_inference_network_down) in o
+          - not m or 'manager.vaultrw=true' in o
+          - not m or ('manager.vaultsrc=' ~ item.item.vault_path) in o
+          - not m or 'manager.controlrw=false' in o
+          - "('map.sha=' ~ map_sha) in o"
+          - not s or ('search.map=false' in o and 'search.mapenv=1' in o)
+          - not k or ('seeker.map=false' in o and 'seeker.mapenv=1' in o)
+          - not m or ('manager.map=false' in o and 'manager.mapenv=1' in o)
+        fail_msg: "Isolation (or debug capture) of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
+        success_msg: >-
+          {{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch;
+          roles map as declared and read-only in every service.
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_services_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Search: embedding in the declared mode, qmd and the gateway answer, the index is being kept fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        mode: "{{ item.item.embedding_mode | default('user') }}"
+      ansible.builtin.assert:
+        that:
+          - "'search.embedenv=' ~ ('EMBED_LOCAL_SOCKET' if mode == 'host' else 'EMBED_LOCAL_MODEL_PATH') in o"
+          - "'search.qmd=200' in o"
+          - "'search.gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o"
+          - "(o | select('match', '^search.cycles=[1-9][0-9]*$') | list | length) == 1"
+          - "(o | select('match', '^search.embedok=[1-9][0-9]*$') | list | length) == 1"
+        fail_msg: "Search for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: search healthy ({{ mode }} embedding), index being kept fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): how far the semantic index has got"
+      vars:
+        vec: "{{ item.stdout_lines | select('match', '^search.vectors=') | first | default('?') | regex_replace('^search.vectors=', '') }}"
+        pend: "{{ item.stdout_lines | select('match', '^search.pending=') | first | default('?') | regex_replace('^search.pending=', '') }}"
+      ansible.builtin.debug:
+        msg: "{{ item.item.name }}: {{ vec }} chunks embedded, {{ pend }} documents still waiting (CPU embedding is slow)."
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Seeker: answers on its socket, and the socket is private to the deployment's user"
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'seeker.health=200' in o"
+          - "('seeker.socket=' ~ item.item.name ~ ' 600') in o"
+        fail_msg: "Seeker for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: seeker healthy; socket owned by {{ item.item.name }}, mode 600."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Transcript: no network, sessions read-only, only the transcript directory writable, heartbeat fresh and clean, writers as declared"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
+        tdir: "{{ (item.item.vault_map | default({})).transcripts | default(item.item.transcript_dir | default('Journal/Transcripts')) }}"
+        age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
+      ansible.builtin.assert:
+        that:
+          - "'transcript.netmode=none' in o"
+          - "('transcript.mounts=/sessions:false,/state:true,/vault/' ~ tdir ~ ':true') in o"
+          - "'transcript.hb_errors=0' in o"
+          - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
+          - age | int < (hive_vault_transcript_health_stale_s | int)
+          - ((('transcript.writers=' ~ writers) in o) if not (item.item.transcript_all_groups | default(false)) else (writers.split(',') | difference((o | select('match', '^transcript.writers=') | first | default('transcript.writers=') | regex_replace('^transcript.writers=', '')).split(',')) | length == 0))
+        fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ tdir }} writable, writers {{ writers }}."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_transcript_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: running state matches the declaration (paused unless explicitly switched on), heartbeat is fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        paused: "{{ item.item.manager_paused | default(true) | bool }}"
+      ansible.builtin.assert:
+        that:
+          - "('manager.paused_file=' ~ ('yes' if paused else 'no')) in o"
+          - "('manager.hb_state=' ~ ('paused' if paused else 'running')) in o"
+          - "(o | select('match', '^manager.hb_age_s=[0-9]+$') | list | length) == 1"
+          - "((o | select('match', '^manager.hb_age_s=') | first | regex_replace('^manager.hb_age_s=', '')) | int) < (hive_vault_manager_health_stale_s | int)"
+        fail_msg: "Manager for {{ item.item.name }} is not in the declared state (manager_paused={{ paused }}): {{ o }}"
+        success_msg: "{{ item.item.name }}: manager {{ 'PAUSED (touches nothing in the vault)' if paused else 'RUNNING' }}, heartbeat fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: compiler mode, nightly hours and agent writers are as declared (default: pages compiler)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        digest_zone: "{{ (o | select('match', '^transcript.tz=') | list | first | default('transcript.tz=none')) | regex_replace('^transcript.tz=', '') }}"
+        want_list: >-
+          {{ (['MANAGER_COMPILER=' ~ (dep.manager_compiler | default(hive_vault_manager_compiler)),
+               'MANAGER_NAMES_HOUR=' ~ hive_vault_manager_names_hour,
+               'MANAGER_JUDGE_HOUR=' ~ hive_vault_manager_judge_hour,
+               'MANAGER_JUDGE_BUDGET=' ~ hive_vault_manager_judge_budget,
+               'MANAGER_ENTITIES_HOUR=' ~ hive_vault_manager_entities_hour,
+               'MANAGER_DIGEST_VARIANT=' ~ hive_vault_manager_digest_variant,
+               'MANAGER_DIGEST_AFTER_MIN=' ~ hive_vault_manager_digest_after_min]
+              + (['MANAGER_DIGEST_WRITERS=' ~ (dep.transcript_groups | map(attribute='writer') | join(',')),
+                  'MANAGER_DIGEST_ZONE=' ~ digest_zone] if (dep.digest | default(false)) else [])
+              + (['MANAGER_DIGEST_PREFIX=' ~ inventory_hostname ~ '-' ~ dep.name] if (dep.digest | default(false)) and (dep.digest_by_prefix | default(false)) else [])
+              + (['MANAGER_DIGEST_WHEN_PAUSED=1'] if (dep.digest | default(false)) and (dep.digest_when_paused | default(false)) else [])
+              + (['MANAGER_DIGEST_MODEL=' ~ dep.digest_model] if (dep.digest | default(false)) and (dep.digest_model | default('')) else [])
+              + (['AGENT_WRITERS=' ~ (dep.agent_writers | join(','))] if dep.agent_writers is defined else [])) | sort | join(',') }}
+      ansible.builtin.assert:
+        that:
+          - "('manager.cfg=' ~ want_list) in o"
+          - (dep.manager_compiler | default(hive_vault_manager_compiler)) in ['pages', 'facts']
+        fail_msg: "Manager config of {{ dep.name }} deviates from the declaration (want {{ want_list }}): {{ o | select('match', '^manager.cfg=') | list }}"
+        success_msg: "{{ dep.name }}: manager config as declared ({{ want_list }})."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): digest attempts that failed in the last 24 hours"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: digests: {{ item.stdout_lines | select('match', '^manager.digest_failures=') | first | regex_replace('^manager.digest_failures=', '') }}
+          failed model attempt(s) in the last 24 h (a retry may have cured some). Reasons: scripts/hive digest-failures {{ item.item.name }}.
+      when: (item.stdout_lines | select('match', '^manager.digest_failures=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): conflicts waiting for the manager or for a human"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: manager sees
+          {{ item.stdout_lines | select('match', '^manager.hb_conflicts=') | first | regex_replace('^manager.hb_conflicts=', '') }}
+          Syncthing conflict file(s) in the vault (flagged ones are in Registry/Questions/).
+      when: (item.stdout_lines | select('match', '^manager.hb_conflicts=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw (pinned build, egress-locked agents)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The root-owned source is the release tag at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo
+        echo "head=$(git -c safe.directory=$r -C $r rev-parse HEAD 2>&1)"
+        echo "tag=$(git -c safe.directory=$r -C $r rev-parse '{{ hive_nanoclaw_version }}^{commit}' 2>&1)"
+        t={{ hive_nanoclaw_images_dir }}/hive-nanoclaw-agent-{{ hive_nanoclaw_commit[:12] }}.tar
+        echo "tar=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_nc_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: The pin holds (hash and release tag agree)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tag=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tar=root:root 644' in verify_nc_src.stdout"
+          - "'sum=1' in verify_nc_src.stdout"
+        fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ verify_nc_src.stdout }}"
+        success_msg: "NanoClaw source is {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}."
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: Probe each deployment's NanoClaw
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        d=$HOME/$NC_DIR
+        echo "unit_file=$([ -e $HOME/.config/systemd/user/$NC_UNIT ] && echo present || echo absent)"
+        echo "unit.tz=$(grep -m1 '^Environment=TZ=' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | cut -d= -f3)"
+        echo "unit_enabled=$(systemctl --user is-enabled $NC_UNIT 2>&1 | head -1)"
+        echo "unit_active=$(systemctl --user is-active $NC_UNIT 2>&1 | head -1)"
+        echo "env=$(stat -c '%U %a' $d/.env 2>/dev/null || echo missing)"
+        echo "mountallow.dir=$(stat -c '%U %a' $HOME/.config/nanoclaw 2>/dev/null || echo missing)"
+        echo "mountallow.file=$(stat -c '%U %a' $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null || echo missing)"
+        echo "mountallow.sha=$(sha256sum $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null | cut -d' ' -f1)"
+        echo "head=$(git -c safe.directory=$d -C $d rev-parse HEAD 2>/dev/null || echo none)"
+        echo "dirty=$(git -c safe.directory=$d -C $d status --porcelain --untracked-files=no 2>/dev/null | wc -l)"
+        echo "stamp=$(cat $d/$NC_STAMP 2>/dev/null || echo none)"
+        echo "dist=$([ -s $d/dist/index.js ] && echo yes || echo no)"
+        echo "image=$(docker image inspect -f x nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null || echo none)"
+        run=$(docker image inspect -f '{{.Id}}' nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null)
+        pre=$(docker image inspect -f '{{.Id}}' hive-nanoclaw-agent:$NC_C12 2>/dev/null)
+        echo "prefab=$([ -n "$run" ] && [ "$run" = "$pre" ] && echo same || echo differs)"
+        echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
+        nets=''
+        for c in $(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null); do
+          nets="$nets $(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c)"
+        done
+        echo "agentnets=$(echo $nets | xargs -n1 | sort -u | paste -sd,)"
+        echo "agentsnet.internal=$(docker network inspect -f '{{.Internal}}' $AGENTS_NET 2>/dev/null || echo none)"
+        mem='{{range .Containers}}{{.Name}} {{end}}'
+        echo "agentsnet.members=$(docker network inspect -f "$mem" $AGENTS_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-$NC_NAME-" | sort | paste -sd,)"
+        echo "onecli.nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' onecli 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        echo "downnet.members=$(docker network inspect -f "$mem" $DOWN_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-" | sort | paste -sd,)"
+        # What an agent can reach, probed from a throwaway container on the agents network (agent image, nothing mounted).
+        read -r -d '' probe <<'JS' || true
+        const t = async (u) => {
+          try { return (await fetch(u, { signal: AbortSignal.timeout(6000) })).status; }
+          catch (e) { return (e.cause && e.cause.code) || 'err'; }
+        };
+        (async () => {
+          const e = process.env;
+          console.log('router=' + await t('http://' + e.ROUTER_ALIAS + ':' + e.ROUTER_PORT + '/'));
+          console.log('admin_by_name=' + await t('http://onecli:10254/v1/secrets'));
+          console.log('admin_by_gateway=' + await t('http://host.docker.internal:10254/v1/secrets'));
+          console.log('internet=' + await t('http://example.com/'));
+        })();
+        JS
+        docker run --rm --network $AGENTS_NET -e ROUTER_ALIAS -e ROUTER_PORT --entrypoint node \
+          nanoclaw-agent-v2-$NC_NAME:latest -e "$probe" 2>/dev/null | sed 's/^/probe./' || true
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        NC_DIR: "{{ hive_nanoclaw_dir_name }}"
+        NC_UNIT: "{{ hive_nanoclaw_unit }}"
+        NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
+        NC_NAME: "{{ item.name }}"
+        NC_C12: "{{ hive_nanoclaw_commit[:12] }}"
+        AGENTS_NET: "{{ hive_inference_network_agents }}"
+        DOWN_NET: "{{ hive_inference_network_down }}"
+        ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
+        ROUTER_PORT: "{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | first).prefixrouter_port }}"
+      become_user: "{{ item.name }}"
+      register: verify_nc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not opt in has no NanoClaw unit
+      ansible.builtin.assert:
+        that: "'unit_file=absent' in item.stdout_lines"
+        fail_msg: "{{ item.item.name }} is not opted in to NanoClaw but has a unit: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: no NanoClaw (not opted in)."
+        quiet: true
+      when: item.item.name not in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "NanoClaw is the pinned, built, locked-down build; running; any secrets file is private"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        have_env: "{{ 'env=' ~ item.item.name ~ ' 600' in o }}"
+        nl: "\n"
+        mount_want: >-
+          {{ {'allowedRoots': item.item.mount_allowed_roots | default(hive_nanoclaw_mount_allowed_roots),
+              'blockedPatterns': (hive_nanoclaw_mount_blocked_dirs | map('regex_replace', '^', item.item.home ~ '/') | list)
+                                 + hive_nanoclaw_mount_blocked_extra} | to_nice_json ~ nl }}
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in o"
+          - "'dirty=0' in o"
+          - "'stamp=' ~ hive_nanoclaw_commit in o"
+          - "'dist=yes' in o"
+          - "'image=x' in o"
+          - "'prefab=same' in o"
+          - "'unit_enabled=enabled' in o"
+          - "'lockdown=1' in o"
+          - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
+          - "'unit_active=active' in o"
+          - "'env=missing' in o or have_env"
+          - "('unit.tz=' ~ (item.item.home_timezone | default(''))) in o"
+          - "('mountallow.dir=' ~ item.item.name ~ ' 700') in o"
+          - "('mountallow.file=' ~ item.item.name ~ ' 600') in o"
+          - "('mountallow.sha=' ~ (mount_want | hash('sha256'))) in o"
+          - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_agents) in o"
+          - "'agentsnet.internal=true' in o"
+          - "'agentsnet.members=agent-gateway' in o"
+          - "'onecli.nets=onecli_onecli,router_up' in o"
+          - "(o | select('match', '^downnet.members=') | first) is not search('onecli')"
+          - "'probe.router=200' in o"
+          - "'probe.admin_by_name=EAI_AGAIN' in o"
+          - "'probe.admin_by_gateway=ECONNREFUSED' in o"
+          - "'probe.internet=EAI_AGAIN' in o"
+        fail_msg: "NanoClaw for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: NanoClaw at {{ hive_nanoclaw_commit[:12] }}, built, egress-locked, debug capture as declared."
+        quiet: true
+      when: item.item.name in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # Declared agents: every declared group, messaging group and wiring exists as declared (read-only check as the tenant). Names and
+    # settings only; undeclared groups are informational.
+    - name: Declared agents exist as declared
+      ansible.builtin.command:
+        argv:
+          - "{{ hive_nanoclaw_node_bin }}/node"
+          - "{{ hive_nanoclaw_reconcile_bin }}"
+          - --mode
+          - check
+          - --decl
+          - "{{ hive_nanoclaw_agents_dir }}/{{ item.name }}.json"
+          - --dir
+          - "/home/{{ item.name }}/{{ hive_nanoclaw_dir_name }}"
+      environment:
+        PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      become_user: "{{ item.name }}"
+      register: verify_agents
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: item.name in hive_nanoclaw_tenants and item.agents is defined
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared agents match, and the report is shown
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - "'agents: declared=' in item.stdout"
+        fail_msg: "{{ item.item.name }}: declared agents deviate: {{ item.stdout_lines | default([]) }} {{ item.stderr | default('') }}"
+        success_msg: "{{ item.item.name }}: declared agents exist as declared ({{ (item.stdout_lines + ['']) | last }})."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_agents.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # System templates (hive/...) named by a declared agent are present in the tenant's templates directory, identical to the repo's copy.
+    - name: Probe the system templates a declared agent uses
+      ansible.builtin.shell:
+        cmd: |
+          cd "{{ item.home }}/{{ hive_nanoclaw_templates_dir_name }}/hive" 2>/dev/null || { echo "missing"; exit 0; }
+          find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become_user: "{{ item.name }}"
+      when: >-
+        item.name in hive_nanoclaw_tenants and
+        (item.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length) > 0
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Fingerprint the repository's copy of the system templates
+      ansible.builtin.shell:
+        cmd: cd "{{ playbook_dir }}/../roles/hive_nanoclaw/files/system-templates" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl_want
+      changed_when: false
+      check_mode: false
+      become: false
+      run_once: true
+
+    - name: The system templates match the repository's copy
+      ansible.builtin.assert:
+        that: item.stdout | trim == verify_systpl_want.stdout | trim
+        fail_msg: "{{ item.item.name }}: the hive/ agent templates differ from the repository (apply, or something edited them)."
+        success_msg: "{{ item.item.name }}: system agent templates are the repository's."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_systpl.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the management console (dormant unless a deployment declares it)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The console source is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        echo "owner=$(stat -c '%U' $r 2>/dev/null || echo missing)"
+      args:
+        executable: /bin/bash
+      register: verify_console_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_console_tenants | length > 0
+
+    - name: The checkout matches the pin (hash), the release label (tag) and is root-owned
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_console_commit in verify_console_src.stdout"
+          - "'tag=' ~ hive_console_version in verify_console_src.stdout"
+          - "'owner=root' in verify_console_src.stdout"
+        fail_msg: "Console checkout does not match {{ hive_console_version }} / {{ hive_console_commit }}: {{ verify_console_src.stdout }}"
+        success_msg: "Console source is {{ hive_console_version }} at {{ hive_console_commit[:12] }}, root-owned."
+      when: hive_console_tenants | length > 0
+
+    - name: Probe each deployment's console (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_console_dir_name }}
+        export XDG_RUNTIME_DIR=/run/user/{{ item.uid }}
+        u=$(runuser -u {{ item.name }} -- systemctl --user is-active {{ hive_console_unit }} 2>/dev/null | head -1)
+        echo "unit=${u:-none}"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "creds=$(stat -c '%U %a' $d/credentials.json 2>/dev/null || echo missing)"
+        echo "config=$(stat -c '%U %a' $d/config.json 2>/dev/null || echo missing)"
+        {% if item.console is defined %}
+        p={{ item.console.port | default(0) | int }}
+        echo "listen=$(ss -Hltn "sport = :$p" | awk '{print $4}' | sort | paste -sd,)"
+        if [ "$u" = active ]; then
+          echo "anon.groups=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/api/groups -H "Host: 127.0.0.1:$p")"
+          echo "badhost=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/ -H 'Host: evil.example')"
+          echo "csp=$(curl -sI --max-time 5 http://127.0.0.1:$p/ -H "Host: 127.0.0.1:$p" | grep -ci '^content-security-policy:.*default-src .none')"
+          cli={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo/src/cli.mjs
+          echo "audit=$(runuser -u {{ item.name }} -- {{ hive_nanoclaw_node_bin }}/node $cli audit-verify $d/audit.log 2>&1 | head -1)"
+        fi
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_console
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not declare the console runs none
+      ansible.builtin.assert:
+        that:
+          - "'unit=active' not in item.stdout"
+        fail_msg: "{{ item.item.name }}: a console is running but not declared: {{ item.stdout }}"
+        success_msg: "{{ item.item.name }}: no console declared, none running."
+        quiet: true
+      when: item.item.name not in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: A declared console is private, loopback-only, refuses anonymous and foreign-host requests, and has an intact audit chain
+      vars:
+        o: "{{ item.stdout_lines }}"
+        cport: "{{ item.item.console.port | default(0) | int }}"
+        running: "{{ ('unit=active' in o) | ternary('yes', 'no') }}"
+      ansible.builtin.assert:
+        that:
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+          - "'creds=missing' in o or ('creds=' ~ item.item.name ~ ' 600') in o"
+          - "'config=missing' in o or ('config=' ~ item.item.name ~ ' 600') in o"
+          - "running == 'no' or 'creds=missing' not in o"
+          - "running == 'no' or ('listen=127.0.0.1:' ~ cport) in o"
+          - "running == 'no' or 'anon.groups=401' in o"
+          - "running == 'no' or 'badhost=421' in o"
+          - "running == 'no' or 'csp=1' in o"
+          - "running == 'no' or (o | select('match', '^audit=.*\"ok\":true') | list | length == 1)"
+        fail_msg: "{{ item.item.name }}: the console deviates from its declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: console {{ ('running on 127.0.0.1:' ~ cport ~ ', login required, audit chain intact')
+          if running == 'yes' else 'installed, waiting for its login record (not running)' }}.
+        quiet: true
+      when: item.item.name in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw shims (dormant unless a deployment declares nanoclaw_shims)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each deployment's shims directory and unit environment (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_nanoclaw_shims_dir_name }}
+        u={{ item.home }}/.config/systemd/user/{{ hive_nanoclaw_unit }}
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "ceiling=$(stat -c '%U %a' $d/ceiling.json 2>/dev/null || echo missing)"
+        py='import json,sys;print(",".join(sorted(json.load(open(sys.argv[1]))["shims"])))'
+        echo "ceilingids=$(python3 -c "$py" $d/ceiling.json 2>/dev/null || echo none)"
+        echo "loose=$(find $d/pool \( -perm -g+w -o -perm -o+w -o -perm -o+r \) 2>/dev/null | wc -l)"
+        echo "env=$(grep -c '^Environment=NANOCLAW_SHIMS_DIR=' $u 2>/dev/null)"
+        {% for sid in ((item.nanoclaw_shims.ceiling | default([])) if item.nanoclaw_shims is defined else []) | intersect(hive_system_shims) %}
+        f=$d/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "sys={{ sid }} $(stat -c '%U %a' $f 2>/dev/null || echo missing) $(sha256sum $f 2>/dev/null | cut -c1-12)"
+        srcf={{ playbook_dir }}/../roles/hive_nanoclaw/files/system-shims/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "src={{ sid }} $(sha256sum $srcf | cut -c1-12)"
+        {% endfor %}
+      args:
+        executable: /bin/bash
+      register: verify_shims
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared shims setup is private, matches the declared ceiling and is named in the unit; an undeclared one is absent from the unit
+      vars:
+        o: "{{ item.stdout_lines }}"
+        ids: "{{ (item.item.nanoclaw_shims.ceiling | default([])) | unique | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - "('env=1' in o) == (item.item.nanoclaw_shims is defined)"
+          - "item.item.nanoclaw_shims is not defined or 'dir=' ~ item.item.name ~ ' 700' in o"
+          - "item.item.nanoclaw_shims is not defined or 'ceiling=' ~ item.item.name ~ ' 600' in o"
+          - "item.item.nanoclaw_shims is not defined or ('ceilingids=' ~ (ids if ids else '')) in o"
+          - "item.item.nanoclaw_shims is not defined or 'loose=0' in o"
+        fail_msg: "{{ item.item.name }}: shims deviate from the declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: {{ ('shims ceiling [' ~ ids ~ '], private, in the unit.')
+          if item.item.nanoclaw_shims is defined else 'no shims declared, none configured.' }}
+        quiet: true
+      loop: "{{ verify_shims.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Each system shim named by a ceiling is in the pool, owned by the account, private and byte-identical to hive-infra's copy
+      vars:
+        sid: "{{ item.1 }}"
+        lines: "{{ item.0.stdout_lines }}"
+        got: "{{ lines | select('match', '^sys=' ~ sid ~ ' ') | first | default('') }}"
+        src: "{{ lines | select('match', '^src=' ~ sid ~ ' ') | first | default('') }}"
+      ansible.builtin.assert:
+        that:
+          - got != '' and src != ''
+          - got | regex_replace('^sys=' ~ sid ~ ' ', '') == item.0.item.name ~ ' 700 ' ~ (src | regex_replace('^src=' ~ sid ~ ' ', ''))
+        fail_msg: "{{ item.0.item.name }}: the system shim {{ sid }} in the pool deviates from hive-infra's copy or is missing: {{ lines }}"
+        quiet: true
+      loop: "{{ verify_shims.results | subelements('item.nanoclaw_shims.ceiling', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+      when: item.1 in hive_system_shims
+
+- name: Verify per-deployment scratch space (dormant unless a deployment declares `scratch:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each declaring deployment's scratch image and mount (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_scratch_dir_name }}
+        i={{ hive_scratch_img_root }}/{{ item.name }}.img
+        echo "img=$(stat -c '%U %a' $i 2>/dev/null || echo missing)"
+        echo "imgsize=$(stat -c %s $i 2>/dev/null || echo 0)"
+        echo "mounted=$(findmnt -n -o FSTYPE,OPTIONS $d 2>/dev/null | awk '{print $1}' || true)"
+        echo "opts=$(findmnt -n -o OPTIONS $d 2>/dev/null | tr ',' ' ' | grep -o -w -E 'nosuid|nodev' | sort | paste -sd, || true)"
+        echo "backing=$(findmnt -n -o SOURCE $d 2>/dev/null | grep -q '^/dev/loop' && echo loop || echo other)"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "usedpct=$(df --output=pcent $d 2>/dev/null | tail -1 | tr -dc 0-9)"
+      args:
+        executable: /bin/bash
+      register: verify_scratch
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('scratch', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared scratch space is a private image of the declared size, mounted with nosuid and nodev, owned by the tenant
+      vars:
+        o: "{{ item.stdout_lines }}"
+        want: "{{ (item.item.scratch.quota_gb | int) * 1073741824 }}"
+      ansible.builtin.assert:
+        that:
+          - "'img=root 600' in o"
+          - "'imgsize=' ~ want in o"
+          - "'mounted=ext4' in o"
+          - "'opts=nodev,nosuid' in o"
+          - "'backing=loop' in o"
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+        fail_msg: "{{ item.item.name }}: scratch deviates from the declaration ({{ item.item.scratch.quota_gb }} GB): {{ o }}"
+        success_msg: "{{ item.item.name }}: scratch is a {{ item.item.scratch.quota_gb }} GB loop-mounted image, private to the tenant."
+        quiet: true
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Scratch usage above 80% is worth a look (a warning, not a failure)
+      vars:
+        pct: "{{ (item.stdout_lines | select('match', '^usedpct=[0-9]+$') | list | first | default('usedpct=0')).split('=')[1] | int }}"
+      ansible.builtin.debug:
+        msg: "WARNING {{ item.item.name }}: scratch is {{ pct }}% full."
+      when: (pct | int) >= 80
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify deploy keys for private sources (dormant while every source is a local path)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_sources: "{{ hive_source_wanted | selectattr('repo', 'match', '^(git@|ssh://)') | list }}"
+  tasks:
+    - name: Probe each SSH source's deploy key (read-only; no network)
+      ansible.builtin.shell:
+        cmd: |
+          k={{ hive_source_access_dir }}/{{ item.name }}
+          echo "key=$(stat -c '%U %a' $k 2>/dev/null || echo missing)"
+          echo "pub=$([ -s $k.pub ] && echo present || echo missing)"
+          echo "dir=$(stat -c '%U %a' {{ hive_source_access_dir }} 2>/dev/null || echo missing)"
+          echo "hosts=$([ -s {{ hive_source_access_known_hosts }} ] && echo present || echo missing)"
+      register: verify_srckeys
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ ssh_sources }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Each SSH source has a root-only private key, a public key, and GitHub's host keys
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'key=root 600' in o"
+          - "'pub=present' in o"
+          - "'dir=root 700' in o"
+          - "'hosts=present' in o"
+        fail_msg: "{{ item.item.name }}: deploy key state deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: deploy key is root-only; its public half and GitHub's host keys are in place."
+        quiet: true
+      loop: "{{ verify_srckeys.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the SSH entry (dormant unless a deployment declares `ssh_keys:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_dir: "{{ hive_ssh_entry_keys_dir }}"
+  tasks:
+    - name: Probe each declaring account's effective sshd settings and its key file (read-only)
+      ansible.builtin.shell:
+        cmd: |
+          {% raw %}
+          eff=$(/usr/sbin/sshd -T -C "user=$ACCT,host=localhost,addr=127.0.0.1" 2>&1)
+          echo "akf=$(echo "$eff" | awk '$1=="authorizedkeysfile"{$1=""; print substr($0,2)}')"
+          echo "password=$(echo "$eff" | awk '$1=="passwordauthentication"{print $2}')"
+          echo "kbd=$(echo "$eff" | awk '$1=="kbdinteractiveauthentication"{print $2}')"
+          echo "methods=$(echo "$eff" | awk '$1=="authenticationmethods"{print $2}')"
+          echo "forcecommand=$(echo "$eff" | awk '$1=="forcecommand"{print $2}')"
+          f=$KEYS/$ACCT
+          echo "file=$(stat -c '%U %a' $f 2>/dev/null || echo missing)"
+          echo "dir=$(stat -c '%U %a' $KEYS 2>/dev/null || echo missing)"
+          echo "lines=$(grep -vc '^#' $f 2>/dev/null)"
+          echo "restricted=$(grep -v '^#' $f 2>/dev/null | grep -Ec '^restrict,(pty,)?command="[^"]+" ')"
+          echo "sha=$(grep -v '^#' $f 2>/dev/null | sort | sha256sum | cut -d' ' -f1)"
+          echo "chat=$(stat -c '%U %a' $CHAT 2>/dev/null || echo missing)"
+          echo "chatsha=$(sha256sum $CHAT 2>/dev/null | cut -d' ' -f1)"
+          echo "superseded=$(for x in $SUPERSEDED; do [ -e $x ] && echo present; done | head -1)"
+          {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        ACCT: "{{ item.name }}"
+        KEYS: "{{ ssh_dir }}"
+        CHAT: "{{ hive_ssh_entry_chat_bin }}"
+        SUPERSEDED: "{{ hive_ssh_entry_superseded | join(' ') }}"
+      register: verify_ssh
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('ssh_keys', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared accounts take root-owned restricted keys, by key only, with no account-wide forced command
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        expected_lines: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for k in dep.ssh_keys -%}
+          {%- if k.access == 'files' -%}
+          {%- set ns.l = ns.l + ['restrict,command="internal-sftp" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- else -%}
+          {%- set ns.l = ns.l + ['restrict,pty,command="' ~ hive_ssh_entry_chat_bin ~ '" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.l | sort }}
+        want_sha: "{{ ((expected_lines | join('\n')) ~ ('\n' if dep.ssh_keys else '')) | hash('sha256') }}"
+      ansible.builtin.assert:
+        that:
+          - "('akf=' ~ ssh_dir ~ '/%u') in o"
+          - "'password=no' in o"
+          - "'kbd=no' in o"
+          - "'methods=publickey' in o"
+          - "'forcecommand=none' in o"
+          - "'file=root 644' in o"
+          - "'dir=root 755' in o"
+          - "('lines=' ~ (dep.ssh_keys | length)) in o"
+          - "('restricted=' ~ (dep.ssh_keys | length)) in o"
+          - "('sha=' ~ want_sha) in o"
+          - "'superseded=' in o"
+          - "'superseded=present' not in o"
+          - "'chat=root 755' in o or not (dep.ssh_keys | selectattr('access', 'equalto', 'chat') | list)"
+        fail_msg: "{{ dep.name }}: SSH entry deviates from the declaration: {{ o }}"
+        success_msg: >-
+          {{ dep.name }}: {{ dep.ssh_keys | length }} key(s), root-owned, each restricted with a forced command; key-only; no account-wide forced command.
+        quiet: true
+      loop: "{{ verify_ssh.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+# Host-level tools (Claude Code, Tailscale, scheduled updates): their own file, because `scripts/hive host-verify` runs it alone.
+- import_playbook: verify-host.yml
+, '=yes') | list) }}
+      ansible.builtin.assert:
+        that: want | difference(o) | length == 0
+        fail_msg: "Embeddings through the router deviate from the declaration (missing: {{ want | difference(o) }}): {{ o }}"
+        success_msg: "Embeddings via the router: endpoint and alias present, gateway hosts pinned, {{ ve_optin | length }} search container(s) opted in."
+      when: ve_active
+
+- name: Verify embedding modes (shared host worker)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe the worker unit, the tenant sockets, and who can reach what
+      ansible.builtin.shell: |
+        R={{ hive_embed_runtime_dir }}
+        for d in {{ hive_deployments | map(attribute='name') | join(' ') }}; do
+          s=$R/$d/embed.sock
+          so=$([ -S $s ] && echo yes || echo no)
+          ow=$(stat -c '%U %a' $s 2>/dev/null || echo none)
+          un=$(systemctl is-active hive-embed-$d.socket 2>&1 | head -1)
+          echo "tenant $d sock=$so owner=$ow unit=$un"
+        done
+        echo "socket_units=$(ls /etc/systemd/system/hive-embed-*.socket 2>/dev/null | sed 's#.*/hive-embed-##; s#\.socket$##' | sort | tr '\n' ' ')"
+        U=/etc/systemd/system/hive-embed-worker.service
+        echo "worker_unit=$([ -f $U ] && echo present || echo absent)"
+        hard='^(PrivateNetwork=yes|RestrictAddressFamilies=AF_UNIX|NoNewPrivileges=yes|LimitCORE=0|ProtectSystem=strict)$'
+        echo "hardening=$(grep -cE "$hard" $U 2>/dev/null || echo 0)"
+        echo "gpu_setting=$(grep -m1 '^Environment=EMBED_GPU=' $U 2>/dev/null | cut -d= -f3 || echo none)"
+        {% if hive_embed_tenants | length > 0 %}
+        echo "model=$(sha256sum {{ hive_embed_models_dir }}/{{ hive_embed_model_file }} 2>/dev/null | cut -c1-64 || echo missing)"
+        for t in {{ hive_embed_tenants | join(' ') }}; do
+          h=$(runuser -u $t -- python3 -I -c "
+        import socket
+        s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect('$R/$t/embed.sock')
+        s.sendall(b'GET /health HTTP/1.0\r\nHost: w\r\n\r\n'); d = b''
+        while True:
+            c = s.recv(4096)
+            if not c: break
+            d += c
+        print(d.split(b'\r\n')[0].decode(), '|', b'\"tenant\":\"$t\"' in d)
+        " 2>&1 | tail -1)
+          echo "health $t=$h"
+          for o in {{ hive_embed_tenants | join(' ') }}; do
+            [ "$o" = "$t" ] && continue
+            runuser -u $t -- python3 -I -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('$R/$o/embed.sock')" >/dev/null 2>&1 \
+              && echo "cross $t->$o=ALLOWED" || echo "cross $t->$o=denied"
+          done
+        done
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_embed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "User-mode deployments have no socket, no unit and no path to the worker"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        user_tenants: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=no owner=none unit=(inactive|failed|unknown)')
+        fail_msg: "{{ item }} is in user mode but has a worker socket or unit: {{ o }}"
+        success_msg: "{{ item }}: user mode, no socket, no unit."
+        quiet: true
+      loop: "{{ hive_deployments | map(attribute='name') | difference(hive_embed_tenants) | list }}"
+
+    - name: "Host-mode deployments have exactly their own private socket, and the worker is the hardened, pinned one"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+      ansible.builtin.assert:
+        that:
+          - o is search('tenant ' ~ item ~ ' sock=yes owner=' ~ item ~ ' 600 unit=active')
+          - o is search('health ' ~ item ~ '=HTTP/1.1 200 OK \| True')
+          - o is search('worker_unit=present')
+          - o is search('hardening=5')
+          - o is search('model=' ~ hive_embed_model_sha256)
+          - o is search('gpu_setting=' ~ (hive_embed_gpu | string | lower))
+          - "'ALLOWED' not in o"
+        fail_msg: "Host-mode embedding for {{ item }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item }}: host mode: private socket (mode 600, owned by the tenant), worker hardened (no network), model pinned."
+        quiet: true
+      loop: "{{ hive_embed_tenants }}"
+
+    - name: "The set of tenant socket units equals the set of host-mode deployments; with none, the worker is absent"
+      vars:
+        o: "{{ verify_embed.stdout }}"
+        units: "{{ (o.splitlines() | select('match', '^socket_units=') | first | regex_replace('^socket_units=', '')).split() | sort }}"
+      ansible.builtin.assert:
+        that:
+          - units == (hive_embed_tenants | sort)
+          - hive_embed_tenants | length > 0 or o is search('worker_unit=absent')
+        fail_msg: >-
+          Socket units {{ units }} do not match the host-mode deployments {{ hive_embed_tenants }}
+          (or an unused worker unit is installed).
+        success_msg: >-
+          Embedding: {{ hive_embed_tenants | length }} deployment(s) on the shared worker
+          ({{ hive_embed_tenants | join(', ') or 'none; worker not installed' }}).
+
+- name: Verify the vault services (search, seeker, manager)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    verify_svc_tenants:
+      search: "{{ hive_vault_search_tenants }}"
+      seeker: "{{ hive_vault_seeker_tenants }}"
+      manager: "{{ hive_vault_manager_tenants }}"
+      transcript: "{{ hive_vault_transcript_tenants }}"
+  tasks:
+    - name: The source checkout is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_vault_tools_root }}/{{ hive_vault_tools_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        # Worker prompts and templates are part of the system (they ship in the pinned build), never of an agent instance or its vault.
+        miss=""
+        for f in prompts/briefer.md prompts/asker.md prompts/judge.md prompts/entity.md prompts/compiler-facts.md \
+                 prompts/digest/_common.md prompts/digest/memory.md templates/SCHEMA-facts.md; do
+          [ -s "$r/$f" ] || miss="$miss $f"
+        done
+        echo "prompts=${miss:-ok}"
+      args:
+        executable: /bin/bash
+      register: verify_vt_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The checkout matches the pin (hash) and the release label (tag)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_vault_tools_commit in verify_vt_src.stdout"
+          - "'tag=' ~ hive_vault_tools_version in verify_vt_src.stdout"
+          - "'prompts=ok' in verify_vt_src.stdout"
+        fail_msg: >-
+          Vault tooling checkout (or its prompts and templates) does not match
+          {{ hive_vault_tools_version }} / {{ hive_vault_tools_commit }}: {{ verify_vt_src.stdout }}
+        success_msg: "Vault tooling checkout is {{ hive_vault_tools_version }} at {{ hive_vault_tools_commit[:12] }}."
+      when: hive_vault_services_tenants | length > 0 or hive_embed_tenants | length > 0
+
+    - name: The image tarball exists, is root-owned, and matches its recorded checksum
+      ansible.builtin.shell: |
+        t={{ hive_vault_tools_images_dir }}/hive-vault-{{ hive_vault_tools_commit[:12] }}.tar
+        echo "owner=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_search_tar
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_vault_services_tenants | length > 0
+
+    - name: The tarball is the pinned build
+      ansible.builtin.assert:
+        that:
+          - "'owner=root:root 644' in verify_search_tar.stdout"
+          - "'sum=1' in verify_search_tar.stdout"
+        fail_msg: "Image tarball missing, loose, or not matching its checksum: {{ verify_search_tar.stdout }}"
+        success_msg: "Image tarball for {{ hive_vault_tools_commit[:12] }}: root-owned, checksum OK."
+      when: hive_vault_services_tenants | length > 0
+
+    - name: Probe the vault services in each deployment's Docker
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        echo "unit=$(systemctl --user is-active vault-services.service 2>&1 | head -1)"
+        echo "legacy_unit=$(systemctl --user is-active vault-search.service 2>&1 | head -1)"
+        echo "legacy_unit_file=$([ -e $HOME/.config/systemd/user/vault-search.service ] && echo present || echo absent)"
+        echo "netinternal=$(docker network inspect -f '{{.Internal}}' search_net 2>/dev/null || echo none)"
+        for c in search seeker manager transcript; do
+          echo "$c.containers=$(docker ps -a --filter name="^$c\$" --format x 2>/dev/null | wc -l)"
+          echo "$c.state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' $c 2>/dev/null || echo none)"
+          echo "$c.networks=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+          echo "$c.ports=$(docker inspect -f '{{len .HostConfig.PortBindings}}' $c 2>/dev/null || echo none)"
+          echo "$c.readonlyfs=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.vaultsrc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/vault"}}{{.Source}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.map=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/map"}}{{.RW}}{{end}}{{end}}' $c 2>/dev/null || echo none)"
+          echo "$c.mapenv=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $c 2>/dev/null | grep -c '^VAULT_MAP=/map/vault-map.json$')"
+          echo "$c.image=$(docker inspect -f '{{.Config.Image}}' $c 2>/dev/null || echo none)"
+          echo "$c.capdrop=$(docker inspect -f '{{.HostConfig.CapDrop}}' $c 2>/dev/null || echo none)"
+        done
+        echo "map.sha=$(sha256sum $SVC_DIR/map/vault-map.json 2>/dev/null | cut -d' ' -f1)"
+        envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' search 2>/dev/null)
+        echo "search.embedenv=$(echo "$envs" | grep -E '^EMBED_LOCAL_(SOCKET|MODEL_PATH)=' | cut -d= -f1 | xargs)"
+        echo "search.qmd=$(docker exec search node -e "fetch('http://127.0.0.1:8181/health').then(r=>console.log(r.status))" 2>/dev/null || echo down)"
+        gj="fetch('http://127.0.0.1:8191/health').then(r=>r.json()).then(h=>console.log(h.cpu.mode))"
+        echo "search.gateway=$(docker exec search node -e "$gj" 2>/dev/null || echo down)"
+        echo "search.cycles=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"cycle":true')"
+        # Embedding must SUCCEED, not merely be attempted (a base image without sqlite-vec attempted forever and stored nothing).
+        echo "search.embedok=$(docker logs --since ${SEARCH_WINDOW_S}s search 2>&1 | grep -c '"embedOk":true')"
+        qs=$(docker exec -e XDG_CONFIG_HOME=/config search qmd --index vault status 2>/dev/null)
+        echo "search.vectors=$(echo "$qs" | sed -n 's/^ *Vectors: *\([0-9]*\) embedded.*/\1/p' | head -1)"
+        echo "search.pending=$(echo "$qs" | sed -n 's/^ *Pending: *\([0-9]*\) need.*/\1/p' | head -1)"
+        sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
+        sj="$sj.on('error',()=>console.log('down'))"
+        echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
+        echo "seeker.debug=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' seeker 2>/dev/null | grep -c '^HIVE_DEBUG_DIR=')"
+        echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
+        echo "transcript.netmode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' transcript 2>/dev/null || echo none-container)"
+        tmounts='{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}'
+        echo "transcript.mounts=$(docker inspect -f "$tmounts" transcript 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        thb=$SVC_DIR/transcript/heartbeat.json
+        if [ -s $thb ]; then
+          echo "transcript.hb_age_s=$(( $(date +%s) - $(stat -c %Y $thb) ))"
+          echo "transcript.hb_errors=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('errors'))" $thb)"
+        else
+          echo "transcript.hb_age_s=none"; echo "transcript.hb_errors=none"
+        fi
+        cfg_re='^(MANAGER_COMPILER|MANAGER_NAMES_HOUR|MANAGER_JUDGE_HOUR|MANAGER_JUDGE_BUDGET|MANAGER_ENTITIES_HOUR|MANAGER_DIGEST_WRITERS|MANAGER_DIGEST_ZONE|MANAGER_DIGEST_VARIANT|MANAGER_DIGEST_AFTER_MIN|MANAGER_DIGEST_PREFIX|MANAGER_DIGEST_WHEN_PAUSED|MANAGER_DIGEST_MODEL|AGENT_WRITERS)='
+        mcfg=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' manager 2>/dev/null | grep -E "$cfg_re" | LC_ALL=C sort | paste -sd, -)
+        echo "manager.cfg=$mcfg"
+        tcfg=$SVC_DIR/transcript/config.json
+        tpy="import json,sys;d=json.load(open(sys.argv[1]));print(','.join(sorted(g['writer'] for g in d['groups'])))"
+        echo "transcript.writers=$(python3 -c "$tpy" $tcfg 2>/dev/null || echo none)"
+        echo "transcript.tz=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['timezone'])" $tcfg 2>/dev/null || echo none)"
+        echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
+        echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
+        hb=$SVC_DIR/manager/heartbeat.json
+        fpy="import json,sys,time,datetime as D,collections as C
+        c=C.Counter()
+        for p in (sys.argv[1]+'.1',sys.argv[1]):
+          try:
+            for l in open(p):
+              try:
+                r=json.loads(l)
+                if time.time()-D.datetime.fromisoformat(r['at'].replace('Z','+00:00')).timestamp()<86400: c[r.get('class','error')]+=1
+              except Exception: pass
+          except Exception: pass
+        print(sum(c.values()),','.join(k+'x'+str(n) for k,n in sorted(c.items())))"
+        echo "manager.digest_failures=$(python3 -c "$fpy" $SVC_DIR/manager/git/digest-failures.jsonl 2>/dev/null || echo '0 ')"
+        if [ -s $hb ]; then
+          echo "manager.hb_age_s=$(( $(date +%s) - $(stat -c %Y $hb) ))"
+          echo "manager.hb_state=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('state'))" $hb)"
+          echo "manager.hb_conflicts=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('conflicts'))" $hb)"
+        else
+          echo "manager.hb_age_s=none"; echo "manager.hb_state=none"; echo "manager.hb_conflicts=none"
+        fi
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        SVC_DIR: "{{ item.home }}/{{ hive_vault_services_dir_name }}"
+        SEARCH_WINDOW_S: "{{ (hive_vault_search_interval_s | int) * 4 }}"
+      become_user: "{{ item.name }}"
+      register: verify_svc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A service a deployment did not opt in to is not running (and a deployment with none has no unit)
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - enabled or (svc ~ '.containers=0') in o
+        fail_msg: "{{ item.0.item.name }} is not opted in to {{ svc }} but a container exists: {{ o }}"
+        success_msg: "{{ item.0.item.name }}: no {{ svc }} (not opted in)."
+        quiet: true
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Deployments with no vault service have no unit; the search-only layout is gone everywhere"
+      ansible.builtin.assert:
+        that:
+          - "'legacy_unit_file=absent' in item.stdout_lines"
+          - "'legacy_unit=active' not in item.stdout_lines"
+          - item.item.name in hive_vault_services_tenants or 'unit=active' not in item.stdout_lines
+        fail_msg: "{{ item.item.name }}: stale search-only unit, or a services unit without any opted-in service: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: unit layout is as declared."
+        quiet: true
+      loop: "{{ verify_svc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Every service in use: pinned image, healthy, read-only root, all capabilities dropped, no published port"
+      vars:
+        o: "{{ item.0.stdout_lines }}"
+        svc: "{{ item.1 }}"
+        enabled: "{{ item.0.item.name in verify_svc_tenants[svc] }}"
+      ansible.builtin.assert:
+        that:
+          - (svc ~ '.containers=1') in o
+          - (svc ~ '.state=running healthy') in o
+          - (svc ~ '.ports=0') in o
+          - (svc ~ '.readonlyfs=true') in o
+          - (svc ~ '.capdrop=[ALL]') in o
+          - (svc ~ '.image=hive-vault:' ~ hive_vault_tools_commit[:12]) in o
+          - "'unit=active' in o"
+        fail_msg: "{{ item.0.item.name }}/{{ svc }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.0.item.name }}/{{ svc }}: pinned image, healthy, read-only root, capabilities dropped, no published port."
+        quiet: true
+      when: "item.0.item.name in verify_svc_tenants[item.1]"
+      loop: "{{ verify_svc.results | product(['search', 'seeker', 'manager', 'transcript']) | list }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+
+    - name: "Isolation: who can reach what, and who may write the vault (only the manager)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep_name: "{{ item.item.name }}"
+        s: "{{ dep_name in hive_vault_search_tenants }}"
+        k: "{{ dep_name in hive_vault_seeker_tenants }}"
+        m: "{{ dep_name in hive_vault_manager_tenants }}"
+        map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
+        seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - not s or 'search.networks=search_net' in o
+          - not s or 'search.vaultrw=false' in o
+          - not s or ('search.vaultsrc=' ~ item.item.vault_path) in o
+          - not s or 'netinternal=true' in o
+          - not k or ('seeker.networks=' ~ seeker_nets) in o
+          - not k or 'seeker.vaultrw=false' in o
+          - not k or ('seeker.vaultsrc=' ~ item.item.vault_path) in o
+          - not k or ('seeker.debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o
+          - not m or ('manager.networks=' ~ hive_inference_network_down) in o
+          - not m or 'manager.vaultrw=true' in o
+          - not m or ('manager.vaultsrc=' ~ item.item.vault_path) in o
+          - not m or 'manager.controlrw=false' in o
+          - "('map.sha=' ~ map_sha) in o"
+          - not s or ('search.map=false' in o and 'search.mapenv=1' in o)
+          - not k or ('seeker.map=false' in o and 'seeker.mapenv=1' in o)
+          - not m or ('manager.map=false' in o and 'manager.mapenv=1' in o)
+        fail_msg: "Isolation (or debug capture) of {{ dep_name }}'s vault services deviates from the declared state: {{ o }}"
+        success_msg: >-
+          {{ dep_name }}: networks as declared, vault read-only except for the manager, manager cannot change its own pause switch;
+          roles map as declared and read-only in every service.
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_services_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Search: embedding in the declared mode, qmd and the gateway answer, the index is being kept fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        mode: "{{ item.item.embedding_mode | default('user') }}"
+      ansible.builtin.assert:
+        that:
+          - "'search.embedenv=' ~ ('EMBED_LOCAL_SOCKET' if mode == 'host' else 'EMBED_LOCAL_MODEL_PATH') in o"
+          - "'search.qmd=200' in o"
+          - "'search.gateway=' ~ ('host-worker' if mode == 'host' else 'in-process') in o"
+          - "(o | select('match', '^search.cycles=[1-9][0-9]*$') | list | length) == 1"
+          - "(o | select('match', '^search.embedok=[1-9][0-9]*$') | list | length) == 1"
+        fail_msg: "Search for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: search healthy ({{ mode }} embedding), index being kept fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): how far the semantic index has got"
+      vars:
+        vec: "{{ item.stdout_lines | select('match', '^search.vectors=') | first | default('?') | regex_replace('^search.vectors=', '') }}"
+        pend: "{{ item.stdout_lines | select('match', '^search.pending=') | first | default('?') | regex_replace('^search.pending=', '') }}"
+      ansible.builtin.debug:
+        msg: "{{ item.item.name }}: {{ vec }} chunks embedded, {{ pend }} documents still waiting (CPU embedding is slow)."
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_search_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Seeker: answers on its socket, and the socket is private to the deployment's user"
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'seeker.health=200' in o"
+          - "('seeker.socket=' ~ item.item.name ~ ' 600') in o"
+        fail_msg: "Seeker for {{ item.item.name }} deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: seeker healthy; socket owned by {{ item.item.name }}, mode 600."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Transcript: no network, sessions read-only, only the transcript directory writable, heartbeat fresh and clean, writers as declared"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
+        tdir: "{{ (item.item.vault_map | default({})).transcripts | default(item.item.transcript_dir | default('Journal/Transcripts')) }}"
+        age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
+      ansible.builtin.assert:
+        that:
+          - "'transcript.netmode=none' in o"
+          - "('transcript.mounts=/sessions:false,/state:true,/vault/' ~ tdir ~ ':true') in o"
+          - "'transcript.hb_errors=0' in o"
+          - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
+          - age | int < (hive_vault_transcript_health_stale_s | int)
+          - ((('transcript.writers=' ~ writers) in o) if not (item.item.transcript_all_groups | default(false)) else (writers.split(',') | difference((o | select('match', '^transcript.writers=') | first | default('transcript.writers=') | regex_replace('^transcript.writers=', '')).split(',')) | length == 0))
+        fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ tdir }} writable, writers {{ writers }}."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_transcript_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: running state matches the declaration (paused unless explicitly switched on), heartbeat is fresh"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        paused: "{{ item.item.manager_paused | default(true) | bool }}"
+      ansible.builtin.assert:
+        that:
+          - "('manager.paused_file=' ~ ('yes' if paused else 'no')) in o"
+          - "('manager.hb_state=' ~ ('paused' if paused else 'running')) in o"
+          - "(o | select('match', '^manager.hb_age_s=[0-9]+$') | list | length) == 1"
+          - "((o | select('match', '^manager.hb_age_s=') | first | regex_replace('^manager.hb_age_s=', '')) | int) < (hive_vault_manager_health_stale_s | int)"
+        fail_msg: "Manager for {{ item.item.name }} is not in the declared state (manager_paused={{ paused }}): {{ o }}"
+        success_msg: "{{ item.item.name }}: manager {{ 'PAUSED (touches nothing in the vault)' if paused else 'RUNNING' }}, heartbeat fresh."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "Manager: compiler mode, nightly hours and agent writers are as declared (default: pages compiler)"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        digest_zone: "{{ (o | select('match', '^transcript.tz=') | list | first | default('transcript.tz=none')) | regex_replace('^transcript.tz=', '') }}"
+        want_list: >-
+          {{ (['MANAGER_COMPILER=' ~ (dep.manager_compiler | default(hive_vault_manager_compiler)),
+               'MANAGER_NAMES_HOUR=' ~ hive_vault_manager_names_hour,
+               'MANAGER_JUDGE_HOUR=' ~ hive_vault_manager_judge_hour,
+               'MANAGER_JUDGE_BUDGET=' ~ hive_vault_manager_judge_budget,
+               'MANAGER_ENTITIES_HOUR=' ~ hive_vault_manager_entities_hour,
+               'MANAGER_DIGEST_VARIANT=' ~ hive_vault_manager_digest_variant,
+               'MANAGER_DIGEST_AFTER_MIN=' ~ hive_vault_manager_digest_after_min]
+              + (['MANAGER_DIGEST_WRITERS=' ~ (dep.transcript_groups | map(attribute='writer') | join(',')),
+                  'MANAGER_DIGEST_ZONE=' ~ digest_zone] if (dep.digest | default(false)) else [])
+              + (['MANAGER_DIGEST_PREFIX=' ~ inventory_hostname ~ '-' ~ dep.name] if (dep.digest | default(false)) and (dep.digest_by_prefix | default(false)) else [])
+              + (['MANAGER_DIGEST_WHEN_PAUSED=1'] if (dep.digest | default(false)) and (dep.digest_when_paused | default(false)) else [])
+              + (['MANAGER_DIGEST_MODEL=' ~ dep.digest_model] if (dep.digest | default(false)) and (dep.digest_model | default('')) else [])
+              + (['AGENT_WRITERS=' ~ (dep.agent_writers | join(','))] if dep.agent_writers is defined else [])) | sort | join(',') }}
+      ansible.builtin.assert:
+        that:
+          - "('manager.cfg=' ~ want_list) in o"
+          - (dep.manager_compiler | default(hive_vault_manager_compiler)) in ['pages', 'facts']
+        fail_msg: "Manager config of {{ dep.name }} deviates from the declaration (want {{ want_list }}): {{ o | select('match', '^manager.cfg=') | list }}"
+        success_msg: "{{ dep.name }}: manager config as declared ({{ want_list }})."
+        quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): digest attempts that failed in the last 24 hours"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: digests: {{ item.stdout_lines | select('match', '^manager.digest_failures=') | first | regex_replace('^manager.digest_failures=', '') }}
+          failed model attempt(s) in the last 24 h (a retry may have cured some). Reasons: scripts/hive digest-failures {{ item.item.name }}.
+      when: (item.stdout_lines | select('match', '^manager.digest_failures=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "PENDING (informational, never fails verify): conflicts waiting for the manager or for a human"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.item.name }}: manager sees
+          {{ item.stdout_lines | select('match', '^manager.hb_conflicts=') | first | regex_replace('^manager.hb_conflicts=', '') }}
+          Syncthing conflict file(s) in the vault (flagged ones are in Registry/Questions/).
+      when: (item.stdout_lines | select('match', '^manager.hb_conflicts=[1-9]') | list | length) > 0
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_manager_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw (pinned build, egress-locked agents)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The root-owned source is the release tag at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_nanoclaw_root }}/{{ hive_nanoclaw_commit[:12] }}/repo
+        echo "head=$(git -c safe.directory=$r -C $r rev-parse HEAD 2>&1)"
+        echo "tag=$(git -c safe.directory=$r -C $r rev-parse '{{ hive_nanoclaw_version }}^{commit}' 2>&1)"
+        t={{ hive_nanoclaw_images_dir }}/hive-nanoclaw-agent-{{ hive_nanoclaw_commit[:12] }}.tar
+        echo "tar=$(stat -c '%U:%G %a' $t 2>/dev/null || echo missing)"
+        echo "sum=$(cd $(dirname $t) && sha256sum -c $(basename $t).sha256 2>&1 | grep -c ': OK')"
+      args:
+        executable: /bin/bash
+      register: verify_nc_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: The pin holds (hash and release tag agree)
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tag=' ~ hive_nanoclaw_commit in verify_nc_src.stdout"
+          - "'tar=root:root 644' in verify_nc_src.stdout"
+          - "'sum=1' in verify_nc_src.stdout"
+        fail_msg: "NanoClaw source does not match {{ hive_nanoclaw_version }} / {{ hive_nanoclaw_commit }}: {{ verify_nc_src.stdout }}"
+        success_msg: "NanoClaw source is {{ hive_nanoclaw_version }} at {{ hive_nanoclaw_commit[:12] }}."
+      when: hive_nanoclaw_tenants | length > 0
+
+    - name: Probe each deployment's NanoClaw
+      ansible.builtin.shell: |
+        {% raw %}
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        d=$HOME/$NC_DIR
+        echo "unit_file=$([ -e $HOME/.config/systemd/user/$NC_UNIT ] && echo present || echo absent)"
+        echo "unit.tz=$(grep -m1 '^Environment=TZ=' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | cut -d= -f3)"
+        echo "unit_enabled=$(systemctl --user is-enabled $NC_UNIT 2>&1 | head -1)"
+        echo "unit_active=$(systemctl --user is-active $NC_UNIT 2>&1 | head -1)"
+        echo "env=$(stat -c '%U %a' $d/.env 2>/dev/null || echo missing)"
+        echo "mountallow.dir=$(stat -c '%U %a' $HOME/.config/nanoclaw 2>/dev/null || echo missing)"
+        echo "mountallow.file=$(stat -c '%U %a' $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null || echo missing)"
+        echo "mountallow.sha=$(sha256sum $HOME/.config/nanoclaw/mount-allowlist.json 2>/dev/null | cut -d' ' -f1)"
+        echo "head=$(git -c safe.directory=$d -C $d rev-parse HEAD 2>/dev/null || echo none)"
+        echo "dirty=$(git -c safe.directory=$d -C $d status --porcelain --untracked-files=no 2>/dev/null | wc -l)"
+        echo "stamp=$(cat $d/$NC_STAMP 2>/dev/null || echo none)"
+        echo "dist=$([ -s $d/dist/index.js ] && echo yes || echo no)"
+        echo "image=$(docker image inspect -f x nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null || echo none)"
+        run=$(docker image inspect -f '{{.Id}}' nanoclaw-agent-v2-$NC_NAME:latest 2>/dev/null)
+        pre=$(docker image inspect -f '{{.Id}}' hive-nanoclaw-agent:$NC_C12 2>/dev/null)
+        echo "prefab=$([ -n "$run" ] && [ "$run" = "$pre" ] && echo same || echo differs)"
+        echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
+        nets=''
+        for c in $(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null); do
+          nets="$nets $(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' $c)"
+        done
+        echo "agentnets=$(echo $nets | xargs -n1 | sort -u | paste -sd,)"
+        echo "agentsnet.internal=$(docker network inspect -f '{{.Internal}}' $AGENTS_NET 2>/dev/null || echo none)"
+        mem='{{range .Containers}}{{.Name}} {{end}}'
+        echo "agentsnet.members=$(docker network inspect -f "$mem" $AGENTS_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-$NC_NAME-" | sort | paste -sd,)"
+        echo "onecli.nets=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' onecli 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        echo "downnet.members=$(docker network inspect -f "$mem" $DOWN_NET 2>/dev/null | xargs -n1 | grep -v "^ncl-" | sort | paste -sd,)"
+        # What an agent can reach, probed from a throwaway container on the agents network (agent image, nothing mounted).
+        read -r -d '' probe <<'JS' || true
+        const t = async (u) => {
+          try { return (await fetch(u, { signal: AbortSignal.timeout(6000) })).status; }
+          catch (e) { return (e.cause && e.cause.code) || 'err'; }
+        };
+        (async () => {
+          const e = process.env;
+          console.log('router=' + await t('http://' + e.ROUTER_ALIAS + ':' + e.ROUTER_PORT + '/'));
+          console.log('admin_by_name=' + await t('http://onecli:10254/v1/secrets'));
+          console.log('admin_by_gateway=' + await t('http://host.docker.internal:10254/v1/secrets'));
+          console.log('internet=' + await t('http://example.com/'));
+        })();
+        JS
+        docker run --rm --network $AGENTS_NET -e ROUTER_ALIAS -e ROUTER_PORT --entrypoint node \
+          nanoclaw-agent-v2-$NC_NAME:latest -e "$probe" 2>/dev/null | sed 's/^/probe./' || true
+        {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        NC_DIR: "{{ hive_nanoclaw_dir_name }}"
+        NC_UNIT: "{{ hive_nanoclaw_unit }}"
+        NC_STAMP: "{{ hive_nanoclaw_stamp_name }}"
+        NC_NAME: "{{ item.name }}"
+        NC_C12: "{{ hive_nanoclaw_commit[:12] }}"
+        AGENTS_NET: "{{ hive_inference_network_agents }}"
+        DOWN_NET: "{{ hive_inference_network_down }}"
+        ROUTER_ALIAS: "{{ hive_nanoclaw_router_alias }}"
+        ROUTER_PORT: "{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | first).prefixrouter_port }}"
+      become_user: "{{ item.name }}"
+      register: verify_nc
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not opt in has no NanoClaw unit
+      ansible.builtin.assert:
+        that: "'unit_file=absent' in item.stdout_lines"
+        fail_msg: "{{ item.item.name }} is not opted in to NanoClaw but has a unit: {{ item.stdout_lines }}"
+        success_msg: "{{ item.item.name }}: no NanoClaw (not opted in)."
+        quiet: true
+      when: item.item.name not in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: "NanoClaw is the pinned, built, locked-down build; running; any secrets file is private"
+      vars:
+        o: "{{ item.stdout_lines }}"
+        have_env: "{{ 'env=' ~ item.item.name ~ ' 600' in o }}"
+        nl: "\n"
+        mount_want: >-
+          {{ {'allowedRoots': item.item.mount_allowed_roots | default(hive_nanoclaw_mount_allowed_roots),
+              'blockedPatterns': (hive_nanoclaw_mount_blocked_dirs | map('regex_replace', '^', item.item.home ~ '/') | list)
+                                 + hive_nanoclaw_mount_blocked_extra} | to_nice_json ~ nl }}
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_nanoclaw_commit in o"
+          - "'dirty=0' in o"
+          - "'stamp=' ~ hive_nanoclaw_commit in o"
+          - "'dist=yes' in o"
+          - "'image=x' in o"
+          - "'prefab=same' in o"
+          - "'unit_enabled=enabled' in o"
+          - "'lockdown=1' in o"
+          - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
+          - "'unit_active=active' in o"
+          - "'env=missing' in o or have_env"
+          - "('unit.tz=' ~ (item.item.home_timezone | default(''))) in o"
+          - "('mountallow.dir=' ~ item.item.name ~ ' 700') in o"
+          - "('mountallow.file=' ~ item.item.name ~ ' 600') in o"
+          - "('mountallow.sha=' ~ (mount_want | hash('sha256'))) in o"
+          - "'agentnets=' in o or ('agentnets=' ~ hive_inference_network_agents) in o"
+          - "'agentsnet.internal=true' in o"
+          - "'agentsnet.members=agent-gateway' in o"
+          - "'onecli.nets=onecli_onecli,router_up' in o"
+          - "(o | select('match', '^downnet.members=') | first) is not search('onecli')"
+          - "'probe.router=200' in o"
+          - "'probe.admin_by_name=EAI_AGAIN' in o"
+          - "'probe.admin_by_gateway=ECONNREFUSED' in o"
+          - "'probe.internet=EAI_AGAIN' in o"
+        fail_msg: "NanoClaw for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: NanoClaw at {{ hive_nanoclaw_commit[:12] }}, built, egress-locked, debug capture as declared."
+        quiet: true
+      when: item.item.name in hive_nanoclaw_tenants
+      loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # Declared agents: every declared group, messaging group and wiring exists as declared (read-only check as the tenant). Names and
+    # settings only; undeclared groups are informational.
+    - name: Declared agents exist as declared
+      ansible.builtin.command:
+        argv:
+          - "{{ hive_nanoclaw_node_bin }}/node"
+          - "{{ hive_nanoclaw_reconcile_bin }}"
+          - --mode
+          - check
+          - --decl
+          - "{{ hive_nanoclaw_agents_dir }}/{{ item.name }}.json"
+          - --dir
+          - "/home/{{ item.name }}/{{ hive_nanoclaw_dir_name }}"
+      environment:
+        PATH: "{{ hive_nanoclaw_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      become_user: "{{ item.name }}"
+      register: verify_agents
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: item.name in hive_nanoclaw_tenants and item.agents is defined
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared agents match, and the report is shown
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - "'agents: declared=' in item.stdout"
+        fail_msg: "{{ item.item.name }}: declared agents deviate: {{ item.stdout_lines | default([]) }} {{ item.stderr | default('') }}"
+        success_msg: "{{ item.item.name }}: declared agents exist as declared ({{ (item.stdout_lines + ['']) | last }})."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_agents.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # System templates (hive/...) named by a declared agent are present in the tenant's templates directory, identical to the repo's copy.
+    - name: Probe the system templates a declared agent uses
+      ansible.builtin.shell:
+        cmd: |
+          cd "{{ item.home }}/{{ hive_nanoclaw_templates_dir_name }}/hive" 2>/dev/null || { echo "missing"; exit 0; }
+          find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become_user: "{{ item.name }}"
+      when: >-
+        item.name in hive_nanoclaw_tenants and
+        (item.agents | default([]) | selectattr('template', 'defined') | map(attribute='template') | select('match', '^hive/') | list | length) > 0
+      loop: "{{ hive_deployments }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Fingerprint the repository's copy of the system templates
+      ansible.builtin.shell:
+        cmd: cd "{{ playbook_dir }}/../roles/hive_nanoclaw/files/system-templates" && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+      register: verify_systpl_want
+      changed_when: false
+      check_mode: false
+      become: false
+      run_once: true
+
+    - name: The system templates match the repository's copy
+      ansible.builtin.assert:
+        that: item.stdout | trim == verify_systpl_want.stdout | trim
+        fail_msg: "{{ item.item.name }}: the hive/ agent templates differ from the repository (apply, or something edited them)."
+        success_msg: "{{ item.item.name }}: system agent templates are the repository's."
+        quiet: true
+      when: item is not skipped
+      loop: "{{ verify_systpl.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the management console (dormant unless a deployment declares it)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: The console source is the labelled release at the pinned commit
+      ansible.builtin.shell: |
+        r={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo
+        echo "head=$(git -C $r rev-parse HEAD 2>/dev/null || echo missing)"
+        echo "tag=$(git -C $r describe --tags --exact-match HEAD 2>/dev/null || echo none)"
+        echo "owner=$(stat -c '%U' $r 2>/dev/null || echo missing)"
+      args:
+        executable: /bin/bash
+      register: verify_console_src
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: hive_console_tenants | length > 0
+
+    - name: The checkout matches the pin (hash), the release label (tag) and is root-owned
+      ansible.builtin.assert:
+        that:
+          - "'head=' ~ hive_console_commit in verify_console_src.stdout"
+          - "'tag=' ~ hive_console_version in verify_console_src.stdout"
+          - "'owner=root' in verify_console_src.stdout"
+        fail_msg: "Console checkout does not match {{ hive_console_version }} / {{ hive_console_commit }}: {{ verify_console_src.stdout }}"
+        success_msg: "Console source is {{ hive_console_version }} at {{ hive_console_commit[:12] }}, root-owned."
+      when: hive_console_tenants | length > 0
+
+    - name: Probe each deployment's console (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_console_dir_name }}
+        export XDG_RUNTIME_DIR=/run/user/{{ item.uid }}
+        u=$(runuser -u {{ item.name }} -- systemctl --user is-active {{ hive_console_unit }} 2>/dev/null | head -1)
+        echo "unit=${u:-none}"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "creds=$(stat -c '%U %a' $d/credentials.json 2>/dev/null || echo missing)"
+        echo "config=$(stat -c '%U %a' $d/config.json 2>/dev/null || echo missing)"
+        {% if item.console is defined %}
+        p={{ item.console.port | default(0) | int }}
+        echo "listen=$(ss -Hltn "sport = :$p" | awk '{print $4}' | sort | paste -sd,)"
+        if [ "$u" = active ]; then
+          echo "anon.groups=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/api/groups -H "Host: 127.0.0.1:$p")"
+          echo "badhost=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:$p/ -H 'Host: evil.example')"
+          echo "csp=$(curl -sI --max-time 5 http://127.0.0.1:$p/ -H "Host: 127.0.0.1:$p" | grep -ci '^content-security-policy:.*default-src .none')"
+          cli={{ hive_console_root }}/{{ hive_console_commit[:12] }}/repo/src/cli.mjs
+          echo "audit=$(runuser -u {{ item.name }} -- {{ hive_nanoclaw_node_bin }}/node $cli audit-verify $d/audit.log 2>&1 | head -1)"
+        fi
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: verify_console
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A deployment that did not declare the console runs none
+      ansible.builtin.assert:
+        that:
+          - "'unit=active' not in item.stdout"
+        fail_msg: "{{ item.item.name }}: a console is running but not declared: {{ item.stdout }}"
+        success_msg: "{{ item.item.name }}: no console declared, none running."
+        quiet: true
+      when: item.item.name not in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: A declared console is private, loopback-only, refuses anonymous and foreign-host requests, and has an intact audit chain
+      vars:
+        o: "{{ item.stdout_lines }}"
+        cport: "{{ item.item.console.port | default(0) | int }}"
+        running: "{{ ('unit=active' in o) | ternary('yes', 'no') }}"
+      ansible.builtin.assert:
+        that:
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+          - "'creds=missing' in o or ('creds=' ~ item.item.name ~ ' 600') in o"
+          - "'config=missing' in o or ('config=' ~ item.item.name ~ ' 600') in o"
+          - "running == 'no' or 'creds=missing' not in o"
+          - "running == 'no' or ('listen=127.0.0.1:' ~ cport) in o"
+          - "running == 'no' or 'anon.groups=401' in o"
+          - "running == 'no' or 'badhost=421' in o"
+          - "running == 'no' or 'csp=1' in o"
+          - "running == 'no' or (o | select('match', '^audit=.*\"ok\":true') | list | length == 1)"
+        fail_msg: "{{ item.item.name }}: the console deviates from its declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: console {{ ('running on 127.0.0.1:' ~ cport ~ ', login required, audit chain intact')
+          if running == 'yes' else 'installed, waiting for its login record (not running)' }}.
+        quiet: true
+      when: item.item.name in hive_console_tenants
+      loop: "{{ verify_console.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify NanoClaw shims (dormant unless a deployment declares nanoclaw_shims)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each deployment's shims directory and unit environment (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_nanoclaw_shims_dir_name }}
+        u={{ item.home }}/.config/systemd/user/{{ hive_nanoclaw_unit }}
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "ceiling=$(stat -c '%U %a' $d/ceiling.json 2>/dev/null || echo missing)"
+        py='import json,sys;print(",".join(sorted(json.load(open(sys.argv[1]))["shims"])))'
+        echo "ceilingids=$(python3 -c "$py" $d/ceiling.json 2>/dev/null || echo none)"
+        echo "loose=$(find $d/pool \( -perm -g+w -o -perm -o+w -o -perm -o+r \) 2>/dev/null | wc -l)"
+        echo "env=$(grep -c '^Environment=NANOCLAW_SHIMS_DIR=' $u 2>/dev/null)"
+        {% for sid in ((item.nanoclaw_shims.ceiling | default([])) if item.nanoclaw_shims is defined else []) | intersect(hive_system_shims) %}
+        f=$d/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "sys={{ sid }} $(stat -c '%U %a' $f 2>/dev/null || echo missing) $(sha256sum $f 2>/dev/null | cut -c1-12)"
+        srcf={{ playbook_dir }}/../roles/hive_nanoclaw/files/system-shims/pool/{{ sid.split('/')[0] }}/{{ sid.split('/')[1] }}_host
+        echo "src={{ sid }} $(sha256sum $srcf | cut -c1-12)"
+        {% endfor %}
+      args:
+        executable: /bin/bash
+      register: verify_shims
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared shims setup is private, matches the declared ceiling and is named in the unit; an undeclared one is absent from the unit
+      vars:
+        o: "{{ item.stdout_lines }}"
+        ids: "{{ (item.item.nanoclaw_shims.ceiling | default([])) | unique | sort | join(',') }}"
+      ansible.builtin.assert:
+        that:
+          - "('env=1' in o) == (item.item.nanoclaw_shims is defined)"
+          - "item.item.nanoclaw_shims is not defined or 'dir=' ~ item.item.name ~ ' 700' in o"
+          - "item.item.nanoclaw_shims is not defined or 'ceiling=' ~ item.item.name ~ ' 600' in o"
+          - "item.item.nanoclaw_shims is not defined or ('ceilingids=' ~ (ids if ids else '')) in o"
+          - "item.item.nanoclaw_shims is not defined or 'loose=0' in o"
+        fail_msg: "{{ item.item.name }}: shims deviate from the declaration: {{ o }}"
+        success_msg: >-
+          {{ item.item.name }}: {{ ('shims ceiling [' ~ ids ~ '], private, in the unit.')
+          if item.item.nanoclaw_shims is defined else 'no shims declared, none configured.' }}
+        quiet: true
+      loop: "{{ verify_shims.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Each system shim named by a ceiling is in the pool, owned by the account, private and byte-identical to hive-infra's copy
+      vars:
+        sid: "{{ item.1 }}"
+        lines: "{{ item.0.stdout_lines }}"
+        got: "{{ lines | select('match', '^sys=' ~ sid ~ ' ') | first | default('') }}"
+        src: "{{ lines | select('match', '^src=' ~ sid ~ ' ') | first | default('') }}"
+      ansible.builtin.assert:
+        that:
+          - got != '' and src != ''
+          - got | regex_replace('^sys=' ~ sid ~ ' ', '') == item.0.item.name ~ ' 700 ' ~ (src | regex_replace('^src=' ~ sid ~ ' ', ''))
+        fail_msg: "{{ item.0.item.name }}: the system shim {{ sid }} in the pool deviates from hive-infra's copy or is missing: {{ lines }}"
+        quiet: true
+      loop: "{{ verify_shims.results | subelements('item.nanoclaw_shims.ceiling', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.item.name }}/{{ item.1 }}"
+      when: item.1 in hive_system_shims
+
+- name: Verify per-deployment scratch space (dormant unless a deployment declares `scratch:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  tasks:
+    - name: Probe each declaring deployment's scratch image and mount (read-only)
+      ansible.builtin.shell: |
+        d={{ item.home }}/{{ hive_scratch_dir_name }}
+        i={{ hive_scratch_img_root }}/{{ item.name }}.img
+        echo "img=$(stat -c '%U %a' $i 2>/dev/null || echo missing)"
+        echo "imgsize=$(stat -c %s $i 2>/dev/null || echo 0)"
+        echo "mounted=$(findmnt -n -o FSTYPE,OPTIONS $d 2>/dev/null | awk '{print $1}' || true)"
+        echo "opts=$(findmnt -n -o OPTIONS $d 2>/dev/null | tr ',' ' ' | grep -o -w -E 'nosuid|nodev' | sort | paste -sd, || true)"
+        echo "backing=$(findmnt -n -o SOURCE $d 2>/dev/null | grep -q '^/dev/loop' && echo loop || echo other)"
+        echo "dir=$(stat -c '%U %a' $d 2>/dev/null || echo missing)"
+        echo "usedpct=$(df --output=pcent $d 2>/dev/null | tail -1 | tr -dc 0-9)"
+      args:
+        executable: /bin/bash
+      register: verify_scratch
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('scratch', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: A declared scratch space is a private image of the declared size, mounted with nosuid and nodev, owned by the tenant
+      vars:
+        o: "{{ item.stdout_lines }}"
+        want: "{{ (item.item.scratch.quota_gb | int) * 1073741824 }}"
+      ansible.builtin.assert:
+        that:
+          - "'img=root 600' in o"
+          - "'imgsize=' ~ want in o"
+          - "'mounted=ext4' in o"
+          - "'opts=nodev,nosuid' in o"
+          - "'backing=loop' in o"
+          - "'dir=' ~ item.item.name ~ ' 700' in o"
+        fail_msg: "{{ item.item.name }}: scratch deviates from the declaration ({{ item.item.scratch.quota_gb }} GB): {{ o }}"
+        success_msg: "{{ item.item.name }}: scratch is a {{ item.item.scratch.quota_gb }} GB loop-mounted image, private to the tenant."
+        quiet: true
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Scratch usage above 80% is worth a look (a warning, not a failure)
+      vars:
+        pct: "{{ (item.stdout_lines | select('match', '^usedpct=[0-9]+$') | list | first | default('usedpct=0')).split('=')[1] | int }}"
+      ansible.builtin.debug:
+        msg: "WARNING {{ item.item.name }}: scratch is {{ pct }}% full."
+      when: (pct | int) >= 80
+      loop: "{{ verify_scratch.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify deploy keys for private sources (dormant while every source is a local path)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_sources: "{{ hive_source_wanted | selectattr('repo', 'match', '^(git@|ssh://)') | list }}"
+  tasks:
+    - name: Probe each SSH source's deploy key (read-only; no network)
+      ansible.builtin.shell:
+        cmd: |
+          k={{ hive_source_access_dir }}/{{ item.name }}
+          echo "key=$(stat -c '%U %a' $k 2>/dev/null || echo missing)"
+          echo "pub=$([ -s $k.pub ] && echo present || echo missing)"
+          echo "dir=$(stat -c '%U %a' {{ hive_source_access_dir }} 2>/dev/null || echo missing)"
+          echo "hosts=$([ -s {{ hive_source_access_known_hosts }} ] && echo present || echo missing)"
+      register: verify_srckeys
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ ssh_sources }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Each SSH source has a root-only private key, a public key, and GitHub's host keys
+      vars:
+        o: "{{ item.stdout_lines }}"
+      ansible.builtin.assert:
+        that:
+          - "'key=root 600' in o"
+          - "'pub=present' in o"
+          - "'dir=root 700' in o"
+          - "'hosts=present' in o"
+        fail_msg: "{{ item.item.name }}: deploy key state deviates: {{ o }}"
+        success_msg: "{{ item.item.name }}: deploy key is root-only; its public half and GitHub's host keys are in place."
+        quiet: true
+      loop: "{{ verify_srckeys.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+- name: Verify the SSH entry (dormant unless a deployment declares `ssh_keys:`)
+  hosts: hive_hosts
+  become: true
+  check_mode: true
+  gather_facts: false
+  vars:
+    ssh_dir: "{{ hive_ssh_entry_keys_dir }}"
+  tasks:
+    - name: Probe each declaring account's effective sshd settings and its key file (read-only)
+      ansible.builtin.shell:
+        cmd: |
+          {% raw %}
+          eff=$(/usr/sbin/sshd -T -C "user=$ACCT,host=localhost,addr=127.0.0.1" 2>&1)
+          echo "akf=$(echo "$eff" | awk '$1=="authorizedkeysfile"{$1=""; print substr($0,2)}')"
+          echo "password=$(echo "$eff" | awk '$1=="passwordauthentication"{print $2}')"
+          echo "kbd=$(echo "$eff" | awk '$1=="kbdinteractiveauthentication"{print $2}')"
+          echo "methods=$(echo "$eff" | awk '$1=="authenticationmethods"{print $2}')"
+          echo "forcecommand=$(echo "$eff" | awk '$1=="forcecommand"{print $2}')"
+          f=$KEYS/$ACCT
+          echo "file=$(stat -c '%U %a' $f 2>/dev/null || echo missing)"
+          echo "dir=$(stat -c '%U %a' $KEYS 2>/dev/null || echo missing)"
+          echo "lines=$(grep -vc '^#' $f 2>/dev/null)"
+          echo "restricted=$(grep -v '^#' $f 2>/dev/null | grep -Ec '^restrict,(pty,)?command="[^"]+" ')"
+          echo "sha=$(grep -v '^#' $f 2>/dev/null | sort | sha256sum | cut -d' ' -f1)"
+          echo "chat=$(stat -c '%U %a' $CHAT 2>/dev/null || echo missing)"
+          echo "chatsha=$(sha256sum $CHAT 2>/dev/null | cut -d' ' -f1)"
+          echo "superseded=$(for x in $SUPERSEDED; do [ -e $x ] && echo present; done | head -1)"
+          {% endraw %}
+      args:
+        executable: /bin/bash
+      environment:
+        ACCT: "{{ item.name }}"
+        KEYS: "{{ ssh_dir }}"
+        CHAT: "{{ hive_ssh_entry_chat_bin }}"
+        SUPERSEDED: "{{ hive_ssh_entry_superseded | join(' ') }}"
+      register: verify_ssh
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('ssh_keys', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Declared accounts take root-owned restricted keys, by key only, with no account-wide forced command
+      vars:
+        o: "{{ item.stdout_lines }}"
+        dep: "{{ item.item }}"
+        expected_lines: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for k in dep.ssh_keys -%}
+          {%- if k.access == 'files' -%}
+          {%- set ns.l = ns.l + ['restrict,command="internal-sftp" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- else -%}
+          {%- set ns.l = ns.l + ['restrict,pty,command="' ~ hive_ssh_entry_chat_bin ~ '" ' ~ k.key ~ ' hive:' ~ k.label] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.l | sort }}
+        want_sha: "{{ ((expected_lines | join('\n')) ~ ('\n' if dep.ssh_keys else '')) | hash('sha256') }}"
+      ansible.builtin.assert:
+        that:
+          - "('akf=' ~ ssh_dir ~ '/%u') in o"
+          - "'password=no' in o"
+          - "'kbd=no' in o"
+          - "'methods=publickey' in o"
+          - "'forcecommand=none' in o"
+          - "'file=root 644' in o"
+          - "'dir=root 755' in o"
+          - "('lines=' ~ (dep.ssh_keys | length)) in o"
+          - "('restricted=' ~ (dep.ssh_keys | length)) in o"
+          - "('sha=' ~ want_sha) in o"
+          - "'superseded=' in o"
+          - "'superseded=present' not in o"
+          - "'chat=root 755' in o or not (dep.ssh_keys | selectattr('access', 'equalto', 'chat') | list)"
+        fail_msg: "{{ dep.name }}: SSH entry deviates from the declaration: {{ o }}"
+        success_msg: >-
+          {{ dep.name }}: {{ dep.ssh_keys | length }} key(s), root-owned, each restricted with a forced command; key-only; no account-wide forced command.
+        quiet: true
+      loop: "{{ verify_ssh.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+# Host-level tools (Claude Code, Tailscale, scheduled updates): their own file, because `scripts/hive host-verify` runs it alone.
+- import_playbook: verify-host.yml
+, '=yes') | list)
              + (ve_optin | map('regex_replace', '^(.*)$', 'search-\\1=yes') | list) }}
       ansible.builtin.assert:
         that: want | difference(o) | length == 0
