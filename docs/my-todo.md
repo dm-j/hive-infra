@@ -142,7 +142,8 @@ Claude's own state notes are in `docs/trial-handoff.md` (read that first when re
 *Done 2026-12-13: the apply on maple (page code fixed, manifest written, verify PASS from the branch `fix-verify-manifest`, now merged).*
 1. **Set the page password and open it** (if you have not yet): `cd ~/hive-infra && scripts/hive web-password maple` (own terminal; it prints the password once and then the addresses: `https://hive.tail1527b2.ts.net:8480` on the tailnet). `--urls` prints only the addresses. Done when you sign in, see the agents and a chat box.
 2. **Put the two new read-only shims on maple's Concierge** (`tenant_status`, `agent_list`): Claude adds them to the ceiling and the Concierge's grants with `scripts/hive tenant set` and applies. Say "deploy the shims". Done when the Concierge answers "is everything working?" from the tool.
-3. Optional: a backup right now, so the page can show a last-backup time before tonight's 04:20 run (the new publish step only runs after a backup). Say "backup maple now".
+3. **Apply the page's tenant name** (branch `page-tenant-name`; the dry run shows 4 changes, all expected): the page then says "Hive · maple (for <owner>)". Say "apply".
+4. Optional: a backup right now, so the page can show a last-backup time before tonight's 04:20 run (the new publish step only runs after a backup). Say "backup maple now".
 
 **Z2. Decisions only you can make**
 * **Y1** where Lumen lives (new tenant on `hive`, or elsewhere); **Y2** importing the curated vault (Option A/B, `docs/decisions.md`); **Y3** Lumen's persona and identity; **Y4** which channel(s) on day one (Telegram is not started).
