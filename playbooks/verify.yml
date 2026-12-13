@@ -1448,6 +1448,8 @@
         code() { ( exec 3<>/dev/tcp/127.0.0.1/{{ item.web.port }} 2>/dev/null && printf 'GET %s HTTP/1.0\r\nHost: x\r\n\r\n' "$1" >&3 && head -1 <&3 | cut -d' ' -f2 ) || echo err; }
         echo "anon_root=$(code /)"
         echo "anon_status=$(code /api/status)"
+      args:
+        executable: /bin/bash
       register: verify_web
       changed_when: false
       failed_when: false
@@ -1464,7 +1466,8 @@
           - "o | select('match', '^file=') | map('regex_replace', '^file=[a-z]+ ', '') | unique | list == ['root 644']"
           - "'cfgdir=' ~ item.item.name ~ ' 700' in o"
           - "'active=active' in o"
-          - "('listen=127.0.0.1:' ~ item.item.web.port ~ ' ') in o"
+          - "(o | select('match', '^listen=') | first | default('')) is search('(^|[= ])127[.]0[.]0[.]1:' ~ item.item.web.port ~ '( |$)')"
+          - "(o | select('match', '^listen=') | first | default('')) is not search('(^|[= ])(0[.]0[.]0[.]0|[*]|\\[::\\]):' ~ item.item.web.port ~ '( |$)')"
           - "'anon_root=200' in o"
           - "'anon_status=401' in o"
           - "(not (hive_tailscale_enabled | bool)) or ('published=na' in o) or ('published=1' in o)"
