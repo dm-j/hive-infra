@@ -1192,7 +1192,7 @@
           - "'prefab=same' in o"
           - "'unit_enabled=enabled' in o"
           - "'lockdown=1' in o"
-          - "('egress=' ~ (item.item.egress_hosts | default([]) | join(','))) in o.split('\n')"
+          - "('egress=' ~ (item.item.egress_hosts | default([]) | join(','))) in o"
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"
