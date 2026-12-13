@@ -299,6 +299,28 @@ case "$CMD" in
         recipes=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_recipes",{}).keys()))')
         as_root "$NODE" scripts/hive-decl.mjs "$TSUB" "$@" --dir "$TDIR" --recipes "$recipes"
         ;;
+      seed)
+        # The owner's own working setup (docs/blank-machine-plan.md): declaration keys (archived, like any change) and the PrefixRouter user routing file. No secrets.
+        t=${1:?usage: scripts/hive tenant seed <tenant> <seed directory>}; sd=${2:?usage: scripts/hive tenant seed <tenant> <seed directory>}
+        need_sudo
+        as_root test -f "$TDIR/$t.json" || { echo "no tenant $t is declared here" >&2; exit 1; }
+        "$NODE" scripts/hive-seed.mjs check "$sd" || exit 1
+        recipes=$(ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("hive_recipes",{}).keys()))')
+        while IFS=$'\t' read -r path val; do
+          [[ -n $path ]] || continue
+          as_root "$NODE" scripts/hive-decl.mjs set "$t" "$path" "$val" --dir "$TDIR" --recipes "$recipes" | head -n 1
+        done < <("$NODE" scripts/hive-seed.mjs keys "$sd")
+        rp=$("$NODE" scripts/hive-seed.mjs routing "$sd")
+        if [[ -n $rp ]]; then
+          home=$(getent passwd "$t" | cut -d: -f6); [[ -n $home ]] || { echo "the account $t does not exist yet: build the tenant first (scripts/hive apply), then seed it." >&2; exit 1; }
+          dest=$home/prefixrouter-user/routing.json
+          as_root test -d "$home/prefixrouter-user" || { echo "$t has no router directory yet: build the tenant first (scripts/hive apply), then seed it." >&2; exit 1; }
+          as_root test ! -f "$dest" || as_root cp -p "$dest" "$dest.before-seed"
+          as_root install -o "$t" -g "$t" -m 0644 "$rp" "$dest"
+          echo "Installed the routing file: $dest (the previous one is kept as routing.json.before-seed)."
+        fi
+        echo "Declaration keys are declared only: run  scripts/hive-trial plan  (or scripts/hive dryrun) and apply with the operator's go-ahead."
+        ;;
       add)
         [[ -t 0 && -t 1 ]] || { echo "tenant add asks questions: run it in an interactive terminal." >&2; exit 1; }
         ansible-inventory --host hive 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("hive_tenants_dir") else 1)' \
@@ -396,6 +418,7 @@ PY
         echo "usage: scripts/hive tenant add [name]    create a tenant on this running host (asks first; builds only after you type 'apply')"
         echo "       scripts/hive tenant list           the tenants declared here"
         echo "       scripts/hive tenant show|history|set|unset|rollback <tenant> ...   the declaration (manifest) and its archive"
+        echo "       scripts/hive tenant seed <tenant> <dir>   apply the owner's own setup (routing file and a closed list of declaration keys; no secrets)"
         [[ $TSUB == help ]] || exit 64
         ;;
     esac
