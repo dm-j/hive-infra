@@ -43,11 +43,11 @@ export function allocate({ tenants = [], passwdUids = [], subidRanges = [] }) {
   let start = SUBID_BASE;
   while (taken.some((r) => overlaps({ start, count: SUBID_COUNT }, r))) start += SUBID_COUNT;
   // One index n for every per-tenant port, so the pattern in group_vars holds: OneCLI 10254+10n and 10255+10n, PrefixRouter 8787+n,
-  // Syncthing admin 8384+n, Syncthing sync 23400+n.
+  // Syncthing admin 8384+n, Syncthing sync 23400+n, the browser page 8480+n.
   const used = (p) => stacks.some((s) => [s.onecli_dashboard_port, s.onecli_gateway_port, s.prefixrouter_port].includes(p))
-    || deps.some((d) => d.syncthing_sync_port === p || d.syncthing_gui?.address === `127.0.0.1:${p}`);
+    || deps.some((d) => d.syncthing_sync_port === p || d.syncthing_gui?.address === `127.0.0.1:${p}` || d.web?.port === p);
   let n = 0;
-  while ([10254 + 10 * n, 10255 + 10 * n, 8787 + n, 8384 + n, 23400 + n].some(used)) n++;
+  while ([10254 + 10 * n, 10255 + 10 * n, 8787 + n, 8384 + n, 23400 + n, 8480 + n].some(used)) n++;
   return { uid, subid_start: start, n };
 }
 
@@ -93,6 +93,8 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
         transcript_groups: [{ folder: 'concierge', writer: `hive-${name}-concierge`, agent_name: 'Concierge' }],
       }),
       nanoclaw: true,
+      // The browser page (docs/web-page.md): on by default, loopback only, published on the tailnet when Tailscale runs. No password until the operator runs `scripts/hive web-password`.
+      web: { port: 8480 + n },
       nanoclaw_shims: { ceiling: ['agent/list', 'backup/now', 'tenant/status'] },
       restic: { adhoc: true },
       home_timezone: timezone,

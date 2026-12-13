@@ -18,10 +18,15 @@ One small Node server per tenant (no dependencies; `roles/hive_nanoclaw/files/hi
 * Five wrong tries lock logins for 1, 2, 4 ... up to 15 minutes (one counter for the page, on purpose: one owner, tailnet only; the cost is that someone on the tailnet can lock the owner out for a few minutes, and the operator can end it by `web-password`).
 * The page's code is root-owned; the tenant cannot change what runs. The service is sandboxed like NanoClaw's (no new privileges, read-only system, no ssh or private directories).
 
-## Turn it on for a tenant (operator steps)
-1. In the tenant's declaration add `web: {port: 8480}` (pick a free port per tenant) and apply (host change: needs your go-ahead). `scripts/hive verify` then checks the code is byte-identical, the page listens on loopback only, and an anonymous visitor gets the login page and a 401 for data.
+## On by default, and the Tailscale boot order
+* A new tenant made by `scripts/hive-tenant.mjs` gets `web: {port: 8480+n}` automatically (the same index n as its other ports, collision-checked). Apply installs the page, starts it, and publishes it with `tailscale serve --bg --https=<port>` when Tailscale is running (skipped, not failed, when it is absent or not logged in). No password exists until you run `scripts/hive web-password <tenant>`; until then the login page says so and nobody can sign in.
+* **No chicken and egg.** `tailscaled` is enabled at boot (`verify-host` asserts it) and keeps its serve settings in its own state, so after a reboot the page is published again by itself. The page listens on loopback and needs nothing from the tailnet to start; Tailscale needs nothing from Hive. Rootless services start through lingering, so the page is up with no one logged in. Verify checks the listener, and that the serve entry exists when Tailscale is on.
+* Tenants declared before this existed (maple) get it by adding `web: {port: N}` to their declaration.
+
+## Turn it on for an existing tenant (operator steps)
+1. Merge `web-status-page` to `main` and pull it on the machine that applies. Add `"web": {"port": 8480}` to the declaration (maple: `/etc/hive/tenants.d/maple.json`, deployment section). Dry run (`scripts/hive-trial plan`), then apply (host change: needs your go-ahead). `scripts/hive verify` then checks the code is byte-identical, the page listens on loopback only, the serve entry exists, and an anonymous visitor gets the login page and a 401 for data.
 2. `scripts/hive web-password <tenant>`; read the password off your own terminal and give it to the owner in person or by a private channel (never in a chat with an agent).
-3. `sudo tailscale serve --bg --https=<port> http://127.0.0.1:<port>`; open `https://<machine>.<tailnet>.ts.net:<port>`.
+3. Open `https://<machine>.<tailnet>.ts.net:<port>` (for maple: `https://hive.tail1527b2.ts.net:8480`).
 4. Done when: the owner signs in, sees the agents and chats with the one wired to the CLI channel; `web-password` makes the old browser sign in again.
 
 ## Known limits (decide later)

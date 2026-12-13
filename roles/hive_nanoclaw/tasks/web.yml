@@ -52,3 +52,17 @@
   become_user: "{{ dep.name }}"
   environment: "{{ nc_env }}"
   when: not ansible_check_mode
+
+# Published on the tailnet at https://<machine>.<tailnet>.ts.net:<port>. tailscaled is enabled at boot and keeps this serve setting in its own
+# state, so after a reboot the page comes back by itself; the page listens on loopback and needs nothing from the tailnet to start, and
+# Tailscale needs nothing from Hive (no ordering either way). Skipped, not failed, when Tailscale is absent or not logged in yet.
+- name: "{{ dep.name }} | web page: published on the tailnet over HTTPS (only when Tailscale is running)"
+  ansible.builtin.shell: |
+    set -e
+    command -v tailscale >/dev/null || { echo skipped-no-tailscale; exit 0; }
+    tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"' || { echo skipped-not-running; exit 0; }
+    if tailscale serve status --json 2>/dev/null | grep -q '127.0.0.1:{{ dep.web.port }}'; then echo unchanged
+    else tailscale serve --bg --https={{ dep.web.port }} http://127.0.0.1:{{ dep.web.port }} >/dev/null; echo changed; fi
+  register: web_serve
+  changed_when: "'changed' in web_serve.stdout"
+  when: not ansible_check_mode and hive_tailscale_enabled | bool
