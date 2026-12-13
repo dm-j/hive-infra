@@ -636,7 +636,7 @@ PY
 
   manifest)
     t=${1:?usage: scripts/hive manifest <tenant> [--live]}; shift
-    f=/var/lib/hive-manifest/$t.json
+    f=${HIVE_MANIFEST_DIR:-/var/lib/hive-manifest}/$t.json
     [[ -r $f ]] || { echo "no manifest for $t yet (it is written by an apply)." >&2; exit 1; }
     cat "$f"
     if [[ ${1:-} == --live ]]; then
