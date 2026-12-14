@@ -141,6 +141,7 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 Claude's own state notes are in `docs/trial-handoff.md` (read that first when resuming). This section is what **you** do or decide. Finished things are not listed.
 
 **Z1. Waiting for you (Claude is ready; each is a host change)**
+00. **Answer the pending approval card on maple** (the live proof of shim approval; I may not answer it myself). In a terminal on the spare: `sudo -u maple bash -lc 'cd ~/nanoclaw && PATH=/opt/hive/node/current/bin:$PATH pnpm run chat "approve 6nho98"'` (or `reject 6nho98`). Approving runs the concierge's backup once and the concierge is told the result; rejecting runs nothing. *Done when:* the reply says the backup ran (or was refused). Then tell Claude whether `backup/now` should keep needing approval on maple (it is declared that way now: `nanoclaw_shims.approval`) or go back to running at once.
 0. **Try Telegram on maple** (hive-v0.1.15 is applied; maple declares `channels: [telegram]`; the token is yours alone, Claude never sees it):
    1. In Telegram, message @BotFather, send `/newbot`, follow the prompts, copy the token.
    2. On the spare, in your own terminal: `cd ~/hive-infra && HIVE_INVENTORY=inventories/test-server/hosts.yml scripts/hive channel-secret maple telegram` and paste the token when asked (nothing is echoed). It stores two OneCLI secrets (granted to the NanoClaw host identity only) and adds a placeholder key to maple's `.env`.
