@@ -1491,6 +1491,8 @@
         echo "ceiling=$(stat -c '%U %a' $d/ceiling.json 2>/dev/null || echo missing)"
         py='import json,sys;print(",".join(sorted(json.load(open(sys.argv[1]))["shims"])))'
         echo "ceilingids=$(python3 -c "$py" $d/ceiling.json 2>/dev/null || echo none)"
+        pa='import json,sys;print(",".join(sorted(json.load(open(sys.argv[1])).get("approval",[]))))'
+        echo "approvalids=$(python3 -c "$pa" $d/ceiling.json 2>/dev/null || echo none)"
         echo "loose=$(find $d/pool \( -perm -g+w -o -perm -o+w -o -perm -o+r \) 2>/dev/null | wc -l)"
         echo "env=$(grep -c '^Environment=NANOCLAW_SHIMS_DIR=' $u 2>/dev/null)"
         {% for sid in ((item.nanoclaw_shims.ceiling | default([])) if item.nanoclaw_shims is defined else []) | intersect(hive_system_shims) %}
@@ -1520,6 +1522,7 @@
           - "item.item.nanoclaw_shims is not defined or 'ceiling=' ~ item.item.name ~ ' 600' in o"
           - "item.item.nanoclaw_shims is not defined or ('ceilingids=' ~ (ids if ids else '')) in o"
           - "item.item.nanoclaw_shims is not defined or 'loose=0' in o"
+          - "item.item.nanoclaw_shims is not defined or ('approvalids=' ~ ((item.item.nanoclaw_shims.approval | default([])) | unique | sort | join(','))) in o"
         fail_msg: "{{ item.item.name }}: shims deviate from the declaration: {{ o }}"
         success_msg: >-
           {{ item.item.name }}: {{ ('shims ceiling [' ~ ids ~ '], private, in the unit.')

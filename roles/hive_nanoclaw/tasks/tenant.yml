@@ -262,9 +262,16 @@
   loop: "{{ (dep.nanoclaw_shims.ceiling | default([])) | intersect(hive_system_shims) }}"
   when: nc_shims
 
+- name: "{{ dep.name }} | shims that need the owner's approval for each call are inside the ceiling"
+  ansible.builtin.assert:
+    that: (dep.nanoclaw_shims.approval | default([])) | difference(dep.nanoclaw_shims.ceiling) | length == 0
+    fail_msg: "{{ dep.name }}: nanoclaw_shims.approval {{ (dep.nanoclaw_shims.approval | default([])) | difference(dep.nanoclaw_shims.ceiling) }} is not in the ceiling (an approval list can only name shims the tenant may have at all)."
+    quiet: true
+  when: nc_shims
+
 - name: "{{ dep.name }} | shim ceiling (the operator's list; the management page can only grant within it)"
   ansible.builtin.copy:
-    content: "{{ {'shims': dep.nanoclaw_shims.ceiling | unique | sort} | to_nice_json }}\n"
+    content: "{{ ({'shims': dep.nanoclaw_shims.ceiling | unique | sort} | combine({'approval': dep.nanoclaw_shims.approval | unique | sort} if (dep.nanoclaw_shims.approval | default([])) | length > 0 else {})) | to_nice_json }}\n"
     dest: "{{ nc_shims_dir }}/ceiling.json"
     owner: "{{ dep.name }}"
     group: "{{ dep.name }}"
