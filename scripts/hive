@@ -818,7 +818,7 @@ print(json.dumps({"key": c["token_key"], "placeholder": c["placeholder"], "regex
       list) args=(roles list) ;;
       add|remove)
         [[ $uid =~ ^[a-z][a-z0-9-]*:[A-Za-z0-9_.@+-]+$ ]] || { echo "usage: scripts/hive owner $dep $act <user-id>   (for example cli:local or telegram:123456789; see: scripts/hive owner $dep users)" >&2; exit 1; }
-        args=(roles "$([[ $act == add ]] && echo grant || echo revoke)" --user "$uid" --role owner --granted_by operator) ;;
+        args=(roles "$([[ $act == add ]] && echo grant || echo revoke)" --user "$uid" --role owner) ;;
       users) args=(users list) ;;
       *) echo "usage: scripts/hive owner <tenant> list | users | add <user-id> | remove <user-id>" >&2; exit 1 ;;
     esac
