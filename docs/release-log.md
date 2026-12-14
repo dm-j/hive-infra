@@ -89,3 +89,5 @@ Telegram (upstream channels@601a613d5a64, @chat-adapter/telegram 4.41.1 + shared
 
 ## 2026-12-13: `jq` added to the base packages (not yet applied)
 Found while reading the host test failures (166 tests in 7 `scripts/*` files, exit 127): `jq` was not installed on the spare, so the fork's own shell helpers and their tests could not run. It was a missing dependency of the installation, not of the tests: added to `hive_base_packages` (roles/hive_base/defaults/main.yml). Apply with `--tags base` after the operator's go-ahead; then re-run `scripts/fork-test` and expect the 166 failures to go (that is the proof; until then the cause is established for the `jq: not found` lines, not for every failing file).
+
+**Proof (same day, after the apply):** `jq` 1.7 installed (1 change, 0 failures; verify PASS). Full host suite on hive-v0.1.15 (13c2fc10): 380 files passed, 1 skipped, **0 failed; 5486 tests passed, 0 failed**. The 166 failures were all the missing `jq`. Baseline for future releases is 0 failures again.
