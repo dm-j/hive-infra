@@ -51,6 +51,8 @@
 #                          into the concierge's workspace (status.md; it asks first)
 #   scripts/hive backup-status [deployment]            restic backups: newest snapshots and the timers' status
 #   scripts/hive manifest <tenant> [--live]   what is installed for a tenant (versions, commits, shims, services); --live also compares it with what is running
+#   scripts/hive owner <tenant> list|users|add <user-id>|remove <user-id>   who may approve things for the tenant (the owner role), e.g. add telegram:123456789
+#   scripts/hive channel-secret <tenant> <channel>   store a chat channel's token in the tenant's OneCLI (typed at a terminal, never shown or written to a file)
 #   scripts/hive web-password <tenant> [--sessions-only|--urls]   new password for the tenant's web page (printed once, own terminal); signs everyone out at once; then prints where to open it (--urls: only that)
 #   scripts/hive backup-key <deployment> [--acknowledge]   show the restic password (own terminal), record that it is stored off this machine
 #   scripts/hive backup-remote <deployment>             the tenant's own remote restic repository (secrets at hidden prompts)
@@ -804,6 +806,26 @@ print(json.dumps({"key": c["token_key"], "placeholder": c["placeholder"], "regex
     as_root -u "$dep" env TKEY="$tkey" TPH="$tph" bash -c 'f=$HOME/nanoclaw/.env; umask 077; [ -e "$f" ] || : > "$f"; chmod 600 "$f"; grep -q "^$TKEY=." "$f" || printf "%s=%s\n" "$TKEY" "$TPH" >> "$f"' || { echo "could not add the placeholder key to .env" >&2; exit 1; }
     echo
     echo "Done. The token itself was written to no file (.env holds only a placeholder). Next: restart $dep's NanoClaw once so the channel starts (ask the operator), then pair the chat."
+    ;;
+
+  owner)
+    # Who may approve things for a tenant (NanoClaw's "owner" role; docs/channels.md). Runs NanoClaw's own `ncl roles` as the tenant.
+    # list shows the users and roles; add/remove grant or revoke the global owner role. A user appears in the list after they have talked to
+    # the agent once (the terminal user is cli:local; a Telegram user is telegram:<their numeric id>, shown after pairing).
+    dep=${1:?usage: scripts/hive owner <tenant> list | add <user-id> | remove <user-id>}; act=${2:-list}; uid=${3:-}
+    deployments | tr ' ' '\n' | grep -qx -- "$dep" || { echo "unknown deployment: $dep" >&2; exit 1; }
+    case $act in
+      list) args=(roles list) ;;
+      add|remove)
+        [[ $uid =~ ^[a-z][a-z0-9-]*:[A-Za-z0-9_.@+-]+$ ]] || { echo "usage: scripts/hive owner $dep $act <user-id>   (for example cli:local or telegram:123456789; see: scripts/hive owner $dep users)" >&2; exit 1; }
+        args=(roles "$([[ $act == add ]] && echo grant || echo revoke)" --user "$uid" --role owner --granted_by operator) ;;
+      users) args=(users list) ;;
+      *) echo "usage: scripts/hive owner <tenant> list | users | add <user-id> | remove <user-id>" >&2; exit 1 ;;
+    esac
+    need_sudo
+    nodebin=$(ansible-inventory --host hive | python3 -c 'import json,sys; print(json.load(sys.stdin)["hive_nanoclaw_node_bin"])')
+    as_root -u "$dep" env PATH="$nodebin:/usr/local/bin:/usr/bin:/bin" bash -c 'cd ~/nanoclaw && exec corepack pnpm exec tsx src/cli/client.ts "$@"' _ "${args[@]}"
+    [[ $act == list || $act == users ]] || { echo; echo "Now:"; as_root -u "$dep" env PATH="$nodebin:/usr/local/bin:/usr/bin:/bin" bash -c 'cd ~/nanoclaw && exec corepack pnpm exec tsx src/cli/client.ts roles list'; }
     ;;
 
   requests)
