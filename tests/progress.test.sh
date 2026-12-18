@@ -30,4 +30,8 @@ check "a quick success returns 0" 0 "$rc"
 check "run: success" 0 "$rc"; grep -q 'still working' "$T/run.out"; check "run: heartbeat too" 0 $?
 ( run "bad step" false ) >"$T/run2.out" 2>&1; rc=$?
 check "run: failure dies" 1 "$rc"
+# The installer runs under set -e: a killed heartbeat makes wait return 143, which must not end the script.
+( set -e; run "under set -e" bash -c 'sleep 2'; stream bash -c 'sleep 2; echo PLAY x'; echo reached-end ) >"$T/sete.out" 2>&1; rc=$?
+check "run and stream survive set -e" 0 "$rc"
+grep -q reached-end "$T/sete.out"; check "the script goes on after run and stream under set -e" 0 $?
 exit $((fails > 0))
