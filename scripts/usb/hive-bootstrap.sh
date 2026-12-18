@@ -27,7 +27,7 @@ say "Checking this machine"
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root and not with sudo in front."
 . /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
-sudo -v || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
+{ sudo -n true 2>/dev/null || sudo -v; } || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
 getent hosts github.com >/dev/null || die "cannot reach github.com: check the network."
 ok "Debian 13, sudo works, the network works (user: $USER)"
 mkdir -p "$CFG"; chmod 700 "$CFG"

@@ -23,7 +23,7 @@ die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
 . /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
 command -v ansible-playbook >/dev/null && [[ -x /opt/hive/node/current/bin/node ]] || die "the host is not set up yet: run  bash scripts/install-host.sh  first."
-sudo -v || die "your user cannot use sudo."
+{ sudo -n true 2>/dev/null || sudo -v; } || die "your user cannot use sudo."
 mkdir -p "$CFG"
 
 # This machine's settings, kept outside the repository (the same two files scripts/install-hive.sh writes).
