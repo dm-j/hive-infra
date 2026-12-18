@@ -171,7 +171,7 @@
 
 - name: "{{ dep.name }} | transcript conversations: found direct messages (recorded), then the operator's own declarations (they win)"
   vars:
-    json: "{{ (hs_tr_mg.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
+    json: "{{ (hs_tr_mg.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}', true) }}"
     found: "{{ (json | from_json).data | default([]) }}"
     declared: "{{ dep.transcript_conversations | default([]) }}"
   ansible.builtin.set_fact:
@@ -193,7 +193,7 @@
 
 - name: "{{ dep.name }} | transcript config: groups found, existing config, whether the service can be rendered"
   vars:
-    json: "{{ (hs_tr_ncl.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
+    json: "{{ (hs_tr_ncl.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}', true) }}"
     ids: "{{ (json | from_json).data | default([]) | items2dict(key_name='folder', value_name='id') }}"
   ansible.builtin.set_fact:
     hs_tr_groups: >-
