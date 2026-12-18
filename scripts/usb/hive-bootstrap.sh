@@ -36,6 +36,28 @@ say "git"
 command -v git >/dev/null || sudo apt-get install -y git >/dev/null
 ok "git is installed"
 
+say "Remote login (ssh), so you can carry on from your own PC"
+if ! dpkg -s openssh-server >/dev/null 2>&1; then sudo apt-get install -y openssh-server >/dev/null; fi
+sudo systemctl enable --now ssh >/dev/null 2>&1 || true
+# Public keys only: a file `authorized_keys` beside this script (one `.pub` line per device). A private key must never be on the stick.
+if [[ -f $HERE/authorized_keys ]]; then
+  if grep -q 'PRIVATE KEY' "$HERE/authorized_keys"; then die "authorized_keys on the stick holds a PRIVATE key. Remove it from the stick and use a copy of the .pub file instead."; fi
+  mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; touch "$HOME/.ssh/authorized_keys"; chmod 600 "$HOME/.ssh/authorized_keys"
+  n=0; while IFS= read -r k; do
+    [[ $k =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9]+|sk-ssh-ed25519@openssh.com)\  ]] || continue
+    grep -qxF "$k" "$HOME/.ssh/authorized_keys" || { printf '%s\n' "$k" >>"$HOME/.ssh/authorized_keys"; n=$((n+1)); }
+  done <"$HERE/authorized_keys"
+  ok "your public key(s) are allowed to log in ($n added)"
+fi
+if systemctl is-active --quiet ssh; then
+  ok "the ssh server is running"
+  ips=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^100\.' | paste -sd' ' -)
+  for ip in $ips; do echo "      from your PC, on the same network:  ssh $USER@$ip"; done
+  [[ -n $ips ]] || echo "      (no address yet: is the network up? 'ip addr' shows it)"
+else
+  echo "   WARNING: the ssh server did not start; carry on at this keyboard." >&2
+fi
+
 export GIT_TERMINAL_PROMPT=0
 can_read() { git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
 if ! can_read hive-infra; then
