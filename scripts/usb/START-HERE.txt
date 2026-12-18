@@ -39,7 +39,20 @@ Do not use "sudo" in front of the script. Do not log in as root.
 6. If it stops or you close the window: run step 5 again. It carries on where it
    stopped. The full log is ~/.config/hive-install/install.log
 
-7. When finished, detach the stick:
+7. BEFORE YOU MOVE THE MACHINE (reboot test, do this at the table):
+       sudo reboot
+   Do not log in at the keyboard afterwards. Wait 2-3 minutes, then from your PC
+   (on the tailnet) run:  ssh you@NAME.your-tailnet.ts.net
+   If that works, the machine rejoins wifi and Tailscale by itself and can be
+   carried to its new spot. If it does not, log in at the keyboard and run
+       tailscale status      and      nmcli device status
+   (wifi saved for everyone? "nmcli connection show" lists it; the connection
+   must have autoconnect yes). Then, logged in, run:
+       cd ~/hive-infra && scripts/hive verify
+   It must end  VERIFY: PASS.  Only then move it.
+   After moving: use the Tailscale name, not the 192.168... address (it can change).
+
+8. Detach the stick:
        sudo umount /mnt
    Then unplug it.
 

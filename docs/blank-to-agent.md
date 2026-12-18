@@ -145,6 +145,9 @@ For a machine that already has Debian 13, a sudo user and a network (wired or Wi
    (hive-nanoclaw and hive-vault-tools are private; hive-infra and PrefixRouter are public), clones the latest code, and runs `install-hive.sh`.
 4. After the host is built it shows a Tailscale web address: open it, sign in and approve the machine. It then prints the tailnet name to ssh to.
 5. Then `tenant add`, the model key and the chat, as in Parts 3 and 4.
+6. **Before moving the machine to its permanent place, test a reboot at the table.** Run `sudo reboot`, do not log in at its keyboard, wait two to three minutes, and
+   `ssh` to it by its Tailscale name from your PC. It must rejoin wifi and Tailscale by itself. Then `scripts/hive verify` must end `VERIFY: PASS`. Afterwards reach it by the
+   Tailscale name (its local `192.168...` address can change after a move). A hard power cut can damage files: give it a steady power supply.
 
 ## Host only (no agent yet)
 
