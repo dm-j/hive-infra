@@ -1,0 +1,68 @@
+HIVE SETUP STICK - START HERE
+=============================
+Do this ON THE SERVER, at its own keyboard, logged in as your normal user.
+Do not use "sudo" in front of the script. Do not log in as root.
+
+0. Make sure the server is on the network (wifi). If not, connect it first.
+
+1. Plug the stick in. Wait about 5 seconds.
+
+2. Find the stick's name:
+       lsblk
+   Look for the line matching your stick's size, type "part", usually sdb1
+   or sda1. The server's own disk (sda or nvme0n1 and its parts) is NOT it.
+   Unsure? Run lsblk, unplug, run it again: the line that vanished is the stick.
+
+3. Attach it (use YOUR name from step 2 in place of sdb1):
+       sudo mount /dev/sdb1 /mnt
+   It asks for your password (nothing shows as you type). No message = worked.
+
+4. Look inside:
+       ls /mnt
+   You should see: hive-bootstrap.sh  authorized_keys
+   Empty? Wrong partition: "sudo umount /mnt" and try the other name.
+
+5. Run it:
+       bash /mnt/hive-bootstrap.sh
+
+   What it does, in order:
+   - checks Debian 13, sudo and the internet
+   - starts the ssh server and prints a line like   ssh you@192.168.1.50
+     -> from your PC (same network) you can now log in and carry on there
+   - asks for the GitHub token (hidden: nothing shows as you paste)
+   - downloads the latest Hive code and starts the installer
+   - the installer shows a rehearsal; type  build  to go ahead (10-30 min)
+   - then shows a Tailscale web address: open it on your PC or phone, sign in,
+     approve the machine
+   - then asks to create the first tenant
+
+6. If it stops or you close the window: run step 5 again. It carries on where it
+   stopped. The full log is ~/.config/hive-install/install.log
+
+7. BEFORE YOU MOVE THE MACHINE (reboot test, do this at the table):
+       sudo reboot
+   Do not log in at the keyboard afterwards. Wait 2-3 minutes, then from your PC
+   (on the tailnet) run:  ssh you@NAME.your-tailnet.ts.net
+   If that works, the machine rejoins wifi and Tailscale by itself and can be
+   carried to its new spot. If it does not, log in at the keyboard and run
+       tailscale status      and      nmcli device status
+   (wifi saved for everyone? "nmcli connection show" lists it; the connection
+   must have autoconnect yes). Then, logged in, run:
+       cd ~/hive-infra && scripts/hive verify
+   It must end  VERIFY: PASS.  Only then move it.
+   After moving: use the Tailscale name, not the 192.168... address (it can change).
+
+8. Detach the stick:
+       sudo umount /mnt
+   Then unplug it.
+
+IF SOMETHING GOES WRONG
+- unknown filesystem type 'exfat':  sudo apt-get install -y exfatprogs  (then step 3)
+- ntfs:  sudo mount -t ntfs3 /dev/sdb1 /mnt
+- lsblk shows no new line: try another USB port; check the stick works on the PC.
+- "Permission denied": use  bash /mnt/hive-bootstrap.sh  exactly (not ./ ).
+- "cannot reach github.com": the network is down. Connect wifi, run step 5 again.
+- Anything else: send the last 30 lines of ~/.config/hive-install/install.log
+  (it holds no secrets).
+
+NEVER put a private key, a password or the GitHub token on this stick.
