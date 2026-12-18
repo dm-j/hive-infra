@@ -35,6 +35,11 @@
   loop_control:
     label: "{{ item.name }}"
 
+- name: Which accounts exist yet? (a dry run on a new tenant happens before its account is made)
+  ansible.builtin.getent:
+    database: passwd
+  check_mode: false
+
 - name: Vault services for each deployment that opted in to any of them
   ansible.builtin.include_tasks: tenant.yml
   vars:
@@ -45,6 +50,8 @@
   loop_control:
     loop_var: dep
     label: "{{ dep.name }}"
+  # Probes run as the tenant: not possible in a dry run before its account exists (the real apply makes it earlier in the play).
+  when: not ansible_check_mode or dep.name in getent_passwd
 
 - name: Deployments that opted in to none run no vault service (stopped and removed if one was running)
   ansible.builtin.include_tasks: cleanup.yml
