@@ -15,7 +15,7 @@ die() { printf '\nSTOPPED: %s\nFix that, then run this script again.\n' "$*" >&2
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
 . /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
-sudo -v || die "your user cannot use sudo."
+{ sudo -n true 2>/dev/null || sudo -v; } || die "your user cannot use sudo."
 # keep sudo's password cached for the whole run
 ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null; sleep 50; done ) &
 
