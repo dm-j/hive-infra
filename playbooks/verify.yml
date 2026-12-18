@@ -180,7 +180,7 @@
         ports: "{{ hive_loopback_guard_rules | map(attribute='port') | map('int') | unique | list }}"
       ansible.builtin.assert:
         that:
-          - ports | length > 0
+          - ports | length > 0 or (hive_deployments | length) == 0   # a host with no tenant yet has no guarded ports
           - verify_guard_unit.stdout == 'active'
           - verify_guard_table.rc == 0
           - ports | select('in', verify_guard_table.stdout | regex_findall('dport ([0-9]+)') | map('int') | list) | list | length == ports | length
