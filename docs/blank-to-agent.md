@@ -139,7 +139,7 @@ The preseed does not install Hive. Its output holds a password hash: keep it off
 
 For a machine that already has Debian 13, a sudo user and a network (wired or Wi-Fi), with no ssh from your PC yet. **Status: written, not yet run on a real machine.**
 
-1. On your PC, copy `scripts\usb\hive-bootstrap.sh` to the stick (a plain, non-boot USB drive; the one file is enough). Optional beside it: `seed/`, `templates/`, `transcripts/` (no secrets).
+1. On your PC, copy `scripts\usb\hive-bootstrap.sh` to the stick (a plain, non-boot USB drive; the one file is enough). Optional beside it: `authorized_keys` (a copy of your PC's public key, `~\.ssh\id_ed25519.pub`; never the private file), `seed/`, `templates/`, `transcripts/` (no secrets).
 2. On the server, as your normal user: `sudo mount /dev/sdb1 /mnt` (`lsblk` shows the stick's name), then `bash /mnt/hive-bootstrap.sh`.
 3. It installs and starts the ssh server and prints `ssh USER@ADDRESS` for your PC (same network). From then on you can carry on from your PC: it asks for the GitHub token
    (hive-nanoclaw and hive-vault-tools are private; hive-infra and PrefixRouter are public), clones the latest code, and runs `install-hive.sh`.
