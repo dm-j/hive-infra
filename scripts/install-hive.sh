@@ -114,6 +114,8 @@ MSG
 ask "   Press Enter when the web page is open and you have copied the personal API key:" >/dev/null
 "${H[@]}" prefixrouter-proxy "$TENANT" || die "could not register the inference agent"
 ok "inference connected"
+# The memory services (search, briefing, vault manager) need PrefixRouter's network, which exists only now: start them.
+HIVE_YES=1 stream "${H[@]}" apply --tags vault-services "${EV[@]}" || warn "the memory services were not started (see the log). Later:  scripts/hive apply --tags vault-services"
 ask "   Press Enter when the provider key is added in the web page:" >/dev/null
 say "Checking the model really answers (one tiny request, a few tokens of your quota)"
 skipped=""
