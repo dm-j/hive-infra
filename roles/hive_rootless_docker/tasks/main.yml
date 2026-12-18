@@ -1,12 +1,14 @@
-- name: Docker CE packages are installed (never upgraded here)
-  ansible.builtin.apt:
-    name: "{{ hive_rootless_docker_packages }}"
-    state: present
-
 - name: Is Docker installed yet? (a first dry run has not installed it)
   ansible.builtin.stat:
     path: /usr/lib/systemd/system/docker.service
   register: hive_docker_unit
+
+# In a dry run on a blank machine the package is not visible yet (the apt source is only described, not fetched): do not ask for it then.
+- name: Docker CE packages are installed (never upgraded here)
+  ansible.builtin.apt:
+    name: "{{ hive_rootless_docker_packages }}"
+    state: present
+  when: not ansible_check_mode or hive_docker_unit.stat.exists
 
 - name: System (rootful) Docker is disabled and stopped
   ansible.builtin.systemd_service:
