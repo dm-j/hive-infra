@@ -34,6 +34,8 @@
       {{ dep.vault_path }} does not exist. Run the Syncthing role first (tag syncthing) after moving the vault into place
       (docs/procedures.md 6d); the services must never start on an empty directory that Docker created.
     quiet: true
+  # A dry run on a new tenant cannot see the directory the Syncthing role (earlier in the play) is about to create; the real apply still asserts.
+  when: not ansible_check_mode
 
 # --- one-time move from the search-only layout (vault-search.service, project vaultsearch, ~/vault-search) -------------------
 - name: "{{ dep.name }} | is the old search-only unit still installed?"
