@@ -37,7 +37,7 @@ hb_start() {
     done ) &
   HB_PID=$!
 }
-hb_stop() { if [[ -n ${HB_PID:-} ]]; then kill "$HB_PID" 2>/dev/null; wait "$HB_PID" 2>/dev/null; HB_PID=; fi; return 0; }
+hb_stop() { if [[ -n ${HB_PID:-} ]]; then kill "$HB_PID" 2>/dev/null || true; wait "$HB_PID" 2>/dev/null || true; HB_PID=; fi; return 0; }
 # Runs a long command with its full output kept in the log and a live progress view on screen: one line per PLAY/TASK and any error.
 # pipefail (set above) keeps the command's own exit status through the pipe.
 export ANSIBLE_NOCOLOR=1 PYTHONUNBUFFERED=1
