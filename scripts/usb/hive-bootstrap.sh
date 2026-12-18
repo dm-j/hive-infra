@@ -60,8 +60,11 @@ fi
 
 export GIT_TERMINAL_PROMPT=0
 can_read() { git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
-if ! can_read hive-infra; then
-  say "The Hive repositories are private: a read-only GitHub token is needed"
+# A token is asked for only when at least one of the four repositories cannot be read without it (they may be public or private, and may change).
+private_repos=""; for r in hive-infra hive-nanoclaw hive-vault-tools PrefixRouter; do can_read "$r" || private_repos="$private_repos $r"; done
+if [[ -n $private_repos ]]; then
+  say "Not readable without a token:$private_repos"
+  echo "   A read-only GitHub token is needed for those. (If you thought they were public, check their visibility on GitHub and run this again.)"
   tok=""; read -r -s -p "   Paste the GitHub token (nothing shows), then Enter: " tok; echo
   [[ -n $tok ]] || die "no token given."
   ( umask 077; gitcred_body "$tok" >"$CRED_USER" )
@@ -69,9 +72,11 @@ if ! can_read hive-infra; then
   gitcred_body "$tok" | sudo install -m 600 -o root -g root /dev/stdin "$CRED_SYS"
   sudo git config --system credential.helper "$(gitcred_helper "$CRED_SYS")"
   unset tok
-  can_read hive-infra || die "the token cannot read hive-infra (it must allow read access to the Hive repositories)."
+  for r in $private_repos; do can_read "$r" || die "the token cannot read $r (it must allow read access to the Hive repositories)."; done
   touch "$CFG/used-token"       # install-hive.sh removes the token when it finishes
   ok "the token works"
+else
+  ok "all four repositories are readable without a token"
 fi
 
 say "Getting the latest Hive code"
