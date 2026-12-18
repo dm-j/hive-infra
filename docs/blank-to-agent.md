@@ -135,6 +135,17 @@ machine off. A disk that already holds LVM or RAID volumes may also ask before r
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
 **Status: the generator, its guided flow and the stick preparation are tested (the stick patching also against the real 13.7 menu files); the preseed has not yet been run through a real Debian 13 installer, so whether the installer finds the file on an extracted stick is unconfirmed.**
 
+## Debian is already installed: the setup stick (bootstrap)
+
+For a machine that already has Debian 13, a sudo user and a network (wired or Wi-Fi), with no ssh from your PC yet. **Status: written, not yet run on a real machine.**
+
+1. On your PC, copy `scripts\usb\hive-bootstrap.sh` to the stick (a plain, non-boot USB drive; the one file is enough). Optional beside it: `seed/`, `templates/`, `transcripts/` (no secrets).
+2. On the server, as your normal user: `sudo mount /dev/sdb1 /mnt` (`lsblk` shows the stick's name), then `bash /mnt/hive-bootstrap.sh`.
+3. It installs and starts the ssh server and prints `ssh USER@ADDRESS` for your PC (same network). From then on you can carry on from your PC: it asks for the GitHub token
+   (hive-nanoclaw and hive-vault-tools are private; hive-infra and PrefixRouter are public), clones the latest code, and runs `install-hive.sh`.
+4. After the host is built it shows a Tailscale web address: open it, sign in and approve the machine. It then prints the tailnet name to ssh to.
+5. Then `tenant add`, the model key and the chat, as in Parts 3 and 4.
+
 ## Host only (no agent yet)
 
 To set up just the machine (Claude Code, Tailscale, tmux, the Syncthing package, weekly updates), with no tenant and no model key, run these on the server:

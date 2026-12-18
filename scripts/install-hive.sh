@@ -267,6 +267,23 @@ fi
 say "Checking the host"
 stream "${H[@]}" verify "${EV[@]}" && ok "VERIFY: PASS (the host, with no tenant yet)" || die "verify did not pass (see the log for the first failing check)"
 
+# Tailscale: the package is installed by the build; joining the tailnet is a person's step (the role holds no auth key). Asked every run until done.
+if command -v tailscale >/dev/null; then
+  if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+    ok "Tailscale is joined ($(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null))"
+  else
+    say "Join your tailnet"
+    echo "   It prints a web address. Open it on your PC or phone, sign in to Tailscale and approve this machine. This window waits."
+    echo "   (Press Ctrl+C to leave it for later: sudo tailscale up.) Afterwards this machine is reachable from your own devices without opening any router port."
+    trap 'echo; echo "   Skipped."' INT
+    sudo tailscale up || echo "   Not joined. Later: sudo tailscale up"
+    trap - INT
+    if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+      ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
+    else warn "Tailscale is not joined: the page, remote access and the tailnet address will not work until it is."; fi
+  fi
+fi
+
 if [[ -n $(tenants_declared) ]]; then
   remove_token
   say "Done. This machine already has tenant(s): $(tenants_declared | tr '\n' ' '). Another:  cd $DEST && scripts/hive tenant add     To talk to one:  bash $DEST/scripts/install-hive.sh chat"

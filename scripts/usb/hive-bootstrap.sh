@@ -36,6 +36,18 @@ say "git"
 command -v git >/dev/null || sudo apt-get install -y git >/dev/null
 ok "git is installed"
 
+say "Remote login (ssh), so you can carry on from your own PC"
+if ! dpkg -s openssh-server >/dev/null 2>&1; then sudo apt-get install -y openssh-server >/dev/null; fi
+sudo systemctl enable --now ssh >/dev/null 2>&1 || true
+if systemctl is-active --quiet ssh; then
+  ok "the ssh server is running"
+  ips=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^100\.' | paste -sd' ' -)
+  for ip in $ips; do echo "      from your PC, on the same network:  ssh $USER@$ip"; done
+  [[ -n $ips ]] || echo "      (no address yet: is the network up? 'ip addr' shows it)"
+else
+  echo "   WARNING: the ssh server did not start; carry on at this keyboard." >&2
+fi
+
 export GIT_TERMINAL_PROMPT=0
 can_read() { git ls-remote "$SRC_BASE/$1.git" HEAD >/dev/null 2>&1; }
 if ! can_read hive-infra; then
