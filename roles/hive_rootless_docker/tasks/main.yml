@@ -18,6 +18,23 @@
   loop: "{{ hive_rootless_docker_system_units_disabled }}"
   when: not ansible_check_mode or hive_docker_unit.stat.exists
 
+# Stopping the units leaves the socket file behind when the daemon had created it (the package starts it once on install). A file with no
+# listener is harmless but is exactly what verify checks for, so remove it once the daemon is stopped.
+- name: Is the system Docker daemon still running?
+  ansible.builtin.command: systemctl is-active --quiet docker.service
+  register: hive_docker_active
+  changed_when: false
+  failed_when: false
+  when: hive_docker_unit.stat.exists
+
+- name: Stale system Docker socket file is removed (no daemon is listening on it)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /run/docker.sock
+  when: hive_docker_unit.stat.exists and hive_docker_active.rc | default(0) != 0
+
 - name: Look up the docker group
   ansible.builtin.getent:
     database: group
