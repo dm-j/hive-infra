@@ -63,6 +63,25 @@
     RESTIC_PASSWORD_FILE: "{{ rs_pass }}"
   when: not ansible_check_mode
 
+# The request directory must exist before the local service is first started: its unit lists it in ReadWritePaths (a missing path fails the unit with status 226).
+- name: "{{ dep.name }} | the parent of the request directories (root-owned; a tenant cannot rename or replace its own directory)"
+  ansible.builtin.file:
+    path: "{{ hive_restic_request_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+  when: dep.restic.adhoc | default(false)
+
+- name: "{{ dep.name }} | the request directory (the tenant writes `now` here and reads `result`)"
+  ansible.builtin.file:
+    path: "{{ hive_restic_request_root }}/{{ dep.name }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  when: dep.restic.adhoc | default(false)
+
 - name: "{{ dep.name }} | local backup service and timer (root; the tenant cannot change or delete this repository)"
   ansible.builtin.template:
     src: "{{ item }}.j2"
@@ -137,24 +156,6 @@
   when: not rs_escrow.stat.exists and not ansible_check_mode
 
 # --- On-demand backup (the `backup/now` shim): the tenant can ONLY ask, by creating one file; root does the work -----------------
-- name: "{{ dep.name }} | the parent of the request directories (root-owned; a tenant cannot rename or replace its own directory)"
-  ansible.builtin.file:
-    path: "{{ hive_restic_request_root }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0711"
-  when: dep.restic.adhoc | default(false)
-
-- name: "{{ dep.name }} | the request directory (the tenant writes `now` here and reads `result`)"
-  ansible.builtin.file:
-    path: "{{ hive_restic_request_root }}/{{ dep.name }}"
-    state: directory
-    owner: "{{ dep.name }}"
-    group: "{{ dep.name }}"
-    mode: "0700"
-  when: dep.restic.adhoc | default(false)
-
 - name: "{{ dep.name }} | on-demand backup path unit and service"
   ansible.builtin.template:
     src: "{{ item }}.j2"
