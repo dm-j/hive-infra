@@ -247,6 +247,32 @@ H=(scripts/hive)
 EV=(-e "@$CFG/extra-vars.yml")
 printf 'HIVE_INVENTORY=%s\nHIVE_EXTRA_VARS=%s\n' "$HIVE_INVENTORY" "$CFG/extra-vars.yml" >"$CFG/hive.env"   # so later scripts/hive commands need no export
 
+# Joining the tailnet is a person's step (the Tailscale role holds no auth key). Asked every run until done; can be skipped with Ctrl+C.
+tailscale_join() {
+  command -v tailscale >/dev/null || return 0
+  if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+    ok "Tailscale is joined ($(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null))"
+  else
+    say "Join your tailnet"
+    echo "   It prints a web address. Open it on your PC or phone, sign in to Tailscale and approve this machine. This window waits."
+    echo "   (Press Ctrl+C to leave it for later: sudo tailscale up.) Afterwards this machine is reachable from your own devices without opening any router port."
+    trap 'echo; echo "   Skipped."' INT
+    sudo tailscale up || echo "   Not joined. Later: sudo tailscale up"
+    trap - INT
+    if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+      ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
+    else warn "Tailscale is not joined: the page, remote access and the tailnet address will not work until it is."; fi
+  fi
+}
+
+# Tailscale first: with it the machine is reachable from your own devices wherever it is put (the local address can change), and a later step that
+# needs the tailnet (a model server on another machine) can use it. Only the Tailscale role runs now; the rest of the build follows.
+if ! command -v tailscale >/dev/null; then
+  say "Tailscale first"
+  HIVE_YES=1 stream "${H[@]}" apply --tags tailscale "${EV[@]}" || warn "Tailscale could not be installed now (see the log). The full build below tries again."
+fi
+tailscale_join
+
 # A checkpoint is done only for the inputs it was done with: this code (commit plus any uncommitted change), these settings, this inventory
 # and the declared tenants. Anything else changing makes the step run again, which is safe because the build is idempotent.
 BUILD_FP=$(cp_fingerprint build/3 "tenants=$(cat /etc/hive/tenants.d/*.json 2>/dev/null | sha256sum | cut -d' ' -f1)" "inventory=$HIVE_INVENTORY" "commit=$(git rev-parse HEAD)"   "dirty=$(git diff HEAD | sha256sum | cut -d' ' -f1)" "extra-vars=$(cp_file_hash "$CFG/extra-vars.yml")")
@@ -269,22 +295,7 @@ fi
 say "Checking the host"
 stream "${H[@]}" verify "${EV[@]}" && ok "VERIFY: PASS (the host, with no tenant yet)" || die "verify did not pass (see the log for the first failing check)"
 
-# Tailscale: the package is installed by the build; joining the tailnet is a person's step (the role holds no auth key). Asked every run until done.
-if command -v tailscale >/dev/null; then
-  if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
-    ok "Tailscale is joined ($(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null))"
-  else
-    say "Join your tailnet"
-    echo "   It prints a web address. Open it on your PC or phone, sign in to Tailscale and approve this machine. This window waits."
-    echo "   (Press Ctrl+C to leave it for later: sudo tailscale up.) Afterwards this machine is reachable from your own devices without opening any router port."
-    trap 'echo; echo "   Skipped."' INT
-    sudo tailscale up || echo "   Not joined. Later: sudo tailscale up"
-    trap - INT
-    if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
-      ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
-    else warn "Tailscale is not joined: the page, remote access and the tailnet address will not work until it is."; fi
-  fi
-fi
+tailscale_join   # normally already done at the start of this run; this catches a skipped join
 
 if [[ -n $(tenants_declared) ]]; then
   remove_token

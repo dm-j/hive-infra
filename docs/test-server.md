@@ -64,6 +64,28 @@ templates (the `hive/concierge` template ships with the system), no private shim
 The playbooks never delete users. As the proof run was removed (`docs/setup-walkthrough.md`, 8b): stop the user services,
 `loginctl disable-linger`, `loginctl terminate-user`, `userdel -r`. Or reinstall the machine, which is the point of a test server.
 
+## The first run on a blank machine (2026-12-17 to 19): what it found
+
+Debian 13 installed by hand (Wi-Fi, ssh, no GUI), the stick (`scripts/usb/hive-bootstrap.sh`, a public key, a card) used for the first look, then `install-hive.sh` driven over ssh, tenant `lumen`. Every item below was a defect in our scripts or roles that only a blank machine shows (the old machine already had the thing). All are fixed on `main`.
+
+| What happened | Cause | Fix |
+|---|---|---|
+| The installer ended silently after "updating ..." | The heartbeat is killed with `kill`, and `wait` returned 143 under `set -e` | `|| true` on both; a test under `set -e` |
+| `sudo -v` waited for a password with passwordless sudo on | `sudo -v` is not covered by a NOPASSWD rule when a normal sudo-group rule also matches | `sudo -n true` first, in four scripts |
+| Dry run: "No package matching 'docker-ce'" | A first dry run cannot see packages whose apt source is only described | Skip the install in a dry run until Docker exists |
+| Verify: the system Docker socket exists | The package starts the daemon once; stopping leaves the socket file | The role removes it once the daemon is stopped |
+| Verify: "expected ports []" | A host with no tenant has no guarded ports | The check requires ports only when tenants are declared |
+| Dry run for a new tenant: vault directory missing, "unknown user lumen" | Dry-run probes ran before the account and the Syncthing role existed | Vault services skip a tenant in a dry run until its account exists; the directory assertion is real-apply only |
+| Apply: `from_json` of None | An empty answer from NanoClaw (not running yet) passed `default('{}')`, which replaces undefined only | `default('{}', true)` |
+| Apply: "network router_down not found" | PrefixRouter cannot run before the model key, so the network does not exist yet | PENDING, not a failure; the installer starts the services after the key step |
+| Apply: backup unit status 226 | The request directory was created after the first backup ran | Created before the service |
+| Inference check: "Cannot find module" | The tenant cannot read the operator's home (mode 700) | (superseded by the next row) |
+| Inference check: ECONNREFUSED 127.0.0.1:8787 | The router publishes no host port (decisions 2026-11-17); the check still used the host | The probe runs inside the router's container |
+
+**Lessons.** (1) A dry run on a blank machine must not assume anything an earlier task in the same run is about to create; write such checks as "skip in a dry run until it exists". (2) Probes that run as the tenant need the tenant to exist and to be able to read what it is given: never point it at a file under the operator's home. (3) Anything "pending until the operator acts" (the model key) must be a PENDING line, not a failure. (4) Wiping and reinstalling is cheap; do it after every change to the installer or the roles (operator, 2026-12-19: "run face first into every pothole").
+
+**Done on the real machine:** host built, `VERIFY: PASS`, Tailscale joined, tenant `lumen` built, model answered a real request through PrefixRouter and OneCLI. Not yet done: the chat with the concierge, the backup password, Telegram, the Lumen agent, the Syncthing folder.
+
 ## Fixes made on the test server
 
 The server's GitHub token is read-only on purpose, so a fix made there cannot be pushed from there. Collect it instead, on the server:
