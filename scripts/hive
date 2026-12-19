@@ -855,11 +855,11 @@ print(next(s for s in d.get("hive_inference_stacks", []) if s["account"] == sys.
     need_sudo
     node=/opt/hive/node/current/bin/node
     set +e
-    # The tenant cannot read the operator's home (mode 700 on a fresh Debian), where this clone lives: run a copy from a temporary directory it can read.
-    probedir=$(mktemp -d /tmp/hive-probe.XXXXXX); chmod 755 "$probedir"; install -m 644 "$REPO/scripts/hive-inference-probe.mjs" "$probedir/hive-inference-probe.mjs"
-    cd / && sudo -n -u "$user" "$node" "$probedir/hive-inference-probe.mjs" --port "$port" --model "$model"
+    # The router publishes no host port: run the probe inside its container (as the tenant, in its rootless Docker). The code goes in with -e.
+    code=$(cat "$REPO/scripts/hive-inference-probe.mjs"); uid=$(id -u "$user")
+    cd / && sudo -n -u "$user" env XDG_RUNTIME_DIR="/run/user/$uid" DOCKER_HOST="unix:///run/user/$uid/docker.sock" \
+      docker exec -e HIVE_PROBE_MAIN=1 prefixrouter node --input-type=module -e "$code" -- --port "$port" --model "$model"
     rc=$?
-    rm -rf "$probedir"
     set -e
     if [[ $rc -ne 0 ]]; then
       cat <<HINT

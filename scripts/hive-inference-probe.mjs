@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Bounded real-inference probe for one tenant's PrefixRouter. Run AS THE TENANT (the router port is loopback-guarded to its owner):
+// Bounded real-inference probe for one tenant's PrefixRouter. The router publishes no host port (docs/decisions.md, 2026-11-17), so scripts/hive
+// inference-check runs this INSIDE the router's container (docker exec, HIVE_PROBE_MAIN=1, code passed with -e):
 //   hive-inference-probe.mjs --port 8787 [--model role/cheap-worker] [--timeout-ms 45000]
 //
 // Sends one tiny chat request (max 8 tokens) and says which layer failed, so the operator is not left guessing:
@@ -48,7 +49,7 @@ export async function probe({ port, model = 'role/cheap-worker', timeoutMs = 450
   return { ...classify({ status, body, error }), status, detail: (error || (status === 200 ? '' : body)).replace(/\s+/g, ' ').slice(0, 160) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hive-inference-probe.mjs')) {
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hive-inference-probe.mjs') || process.env.HIVE_PROBE_MAIN === '1') {
   const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
   const port = Number(arg('port'));
   if (!Number.isInteger(port) || port < 1 || port > 65535) { console.error('usage: hive-inference-probe.mjs --port N [--model M] [--timeout-ms N]'); process.exit(2); }
