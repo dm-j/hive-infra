@@ -171,7 +171,7 @@
 
 - name: "{{ dep.name }} | transcript conversations: found direct messages (recorded), then the operator's own declarations (they win)"
   vars:
-    json: "{{ (hs_tr_mg.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
+    json: "{{ (hs_tr_mg.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}', true) }}"
     found: "{{ (json | from_json).data | default([]) }}"
     declared: "{{ dep.transcript_conversations | default([]) }}"
   ansible.builtin.set_fact:
@@ -193,7 +193,7 @@
 
 - name: "{{ dep.name }} | transcript config: groups found, existing config, whether the service can be rendered"
   vars:
-    json: "{{ (hs_tr_ncl.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}') }}"
+    json: "{{ (hs_tr_ncl.stdout | default('{}')) | regex_search('(?s)\\{.*\\}') | default('{}', true) }}"
     ids: "{{ (json | from_json).data | default([]) | items2dict(key_name='folder', value_name='id') }}"
   ansible.builtin.set_fact:
     hs_tr_groups: >-
@@ -285,12 +285,17 @@
   check_mode: false
   when: hs_seeker or hs_manager or hs_embed_remote
 
-- name: "{{ dep.name }} | stop here if the inference network is missing (a clear message beats a compose error)"
-  ansible.builtin.assert:
-    that: hs_net.rc == 0
-    fail_msg: "{{ dep.name }}: network {{ hive_inference_network_down }} not found. Apply the inference stack first (--tags prefixrouter)."
-    quiet: true
-  when: (hs_seeker or hs_manager or hs_embed_remote) and not ansible_check_mode
+# On a new tenant PrefixRouter does not run until the model key is provided, so its network does not exist yet. That is the normal first state: the files
+# below are written, the services are not started, and one more apply (scripts/hive apply --tags vault-services, run by the installer after the key step)
+# starts them. Not a failure.
+- name: "{{ dep.name }} | is the inference network there? (services that need it wait for it)"
+  ansible.builtin.set_fact:
+    hs_inference_ok: "{{ hs_net is skipped or hs_net.rc == 0 }}"
+
+- name: "PENDING: {{ dep.name }}: the vault services start once inference is connected"
+  ansible.builtin.debug:
+    msg: "PENDING: {{ dep.name }}: network {{ hive_inference_network_down }} not found yet (PrefixRouter needs the model key). After scripts/hive prefixrouter-proxy {{ dep.name }}, run scripts/hive apply --tags vault-services."
+  when: not hs_inference_ok and not ansible_check_mode
 
 # --- image, compose, unit ----------------------------------------------------------------------------------------------------
 - name: "{{ dep.name }} | is the image already in this deployment's Docker?"
@@ -349,7 +354,7 @@
     state: started
   become_user: "{{ dep.name }}"
   environment: "{{ hs_env }}"
-  when: not ansible_check_mode and (hs_have.rc == 0 or hs_loaded is changed)
+  when: not ansible_check_mode and hs_inference_ok and (hs_have.rc == 0 or hs_loaded is changed)
 
 - name: "{{ dep.name }} | apply a changed compose file or image to the running services (only changed parts are recreated)"
   ansible.builtin.systemd_service:
@@ -358,4 +363,4 @@
     state: reloaded
   become_user: "{{ dep.name }}"
   environment: "{{ hs_env }}"
-  when: not ansible_check_mode and (hs_compose is changed or hs_loaded is changed) and hs_unit is not changed
+  when: not ansible_check_mode and hs_inference_ok and (hs_compose is changed or hs_loaded is changed) and hs_unit is not changed
