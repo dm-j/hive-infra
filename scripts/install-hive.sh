@@ -268,7 +268,10 @@ tailscale_join() {
     [[ ${PIPESTATUS[0]} == 0 ]] || echo "   Not joined. Later: sudo tailscale up"
     trap - INT
     if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
-      ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
+      ts_name=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)
+      ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$ts_name"
+      # For a phone ssh app: this link opens a connection to the machine.
+      command -v qrencode >/dev/null && { echo "   Scan to open an ssh connection from a phone on the tailnet:"; qrencode -t ANSIUTF8 -m 2 -s 1 "ssh://$USER@$ts_name" || true; }
     else warn "Tailscale is not joined: the page, remote access and the tailnet address will not work until it is."; fi
   fi
 }

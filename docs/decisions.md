@@ -204,3 +204,6 @@ The first real run on a blank Debian 13 machine found eleven defects, listed wit
 * **The inference check runs inside the router's container**, because the router publishes no host port.
 * **Wipe and reinstall after changes to the installer or the roles** is the acceptance routine; passwordless sudo is a test-only convenience (`~/test-sudo.sh on|off`, removed with the wipe).
 
+
+## 2026-12-20: QR codes for addresses, never for secrets
+The installer shows a QR code (`qrencode -t ANSIUTF8 -m 2 -s 1`) beside: the Tailscale sign-in address, the `ssh://` link after joining, and the tailnet address of a tenant's page (`scripts/hive web-password`). Rule: addresses and public pairing links only. Never a password, token, key or backup password (a QR is a photograph waiting to happen). Planned: the Telegram pairing link, with the channel.
