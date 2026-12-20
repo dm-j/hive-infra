@@ -22,6 +22,8 @@ die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
 gitcred_helper() { printf '!f() { [ "$1" = get ] || exit 0; while IFS= read -r l; do [ "$l" = host=github.com ] && h=1; done; [ -n "$h" ] && cat %s; }; f' "$1"; }
 gitcred_body() { printf 'username=x-access-token\npassword=%s\n' "$1"; }
 
+echo "== Hive bootstrap: stage 1 of 2 (get sudo, git and the code). Stage 2, the installer, starts by itself at the end."
+echo "   Where the install has got to, at any time:  bash ~/hive-infra/scripts/install-hive.sh whereami   (once the code is here)"
 say "Checking this machine"
 [[ -t 0 && -t 1 ]] || die "run this in a normal terminal (it asks questions)."
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root and not with sudo in front."

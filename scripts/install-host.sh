@@ -24,6 +24,7 @@ if ! command -v git >/dev/null || ! command -v ansible-playbook >/dev/null; then
   { sudo apt-get update && sudo apt-get install -y git ansible-core; } || die "could not install git and ansible."
 fi
 
+echo "== Hive host setup. Where the install has got to:  bash $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-hive.sh whereami"
 say "Rehearsal: what would change (nothing is changed yet)"
 scripts/hive host-dryrun || die "the rehearsal failed (see above)."
 read -r -p "Type 'build' to go ahead: " answer

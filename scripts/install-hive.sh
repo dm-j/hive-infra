@@ -74,14 +74,8 @@ ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
 
 [[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh whereami            # the furthest step reached on this machine, and what to do next (changes nothing)"; echo "   bash install-hive.sh chat [tenant]       # only talk to a tenant's agent (after a finished install)"; echo "   bash install-hive.sh onboard <tenant>    # a tenant's model key and first chat (scripts/hive tenant add offers this)"; exit 0; }
 MODE=${1:-install}; TENANT=${2:-}
-# whereami: the furthest step this installer has reached on this machine, and what to do next. Changes nothing and needs no sudo.
-if [[ $MODE == whereami || $MODE == --whereami || $MODE == -whereami ]]; then
-  echo "Where this install is (read-only)"
-  if [[ -s $CFG/steps.log ]]; then
-    echo; echo "Last steps reached (newest last):"; tail -8 "$CFG/steps.log" | sed 's/^/   /'
-    last=$(tail -1 "$CFG/steps.log")
-    if [[ $last == *STOPPED:* ]]; then echo; echo "It stopped there. Run it again; it carries on:  bash $DEST/scripts/install-hive.sh"; fi
-  else echo "   (nothing yet: the installer has not run on this machine)"; fi
+# The facts, ticked. Used by whereami and by the banner at the start of a run.
+where_facts() {
   echo; echo "Facts:"
   yn() { if eval "$2" >/dev/null 2>&1; then printf '   [x] %s\n' "$1"; else printf '   [ ] %s\n' "$1"; fi; }
   yn "the code is in $DEST" "[[ -d $DEST/.git ]]"
@@ -91,6 +85,23 @@ if [[ $MODE == whereami || $MODE == --whereami || $MODE == -whereami ]]; then
   yn "machine built (build checkpoint)" "[[ -f $CFG/checkpoints/build ]]"
   yn "a tenant is declared (/etc/hive/tenants.d)" "ls /etc/hive/tenants.d/*.json"
   yn "model key proved with a real request (key checkpoint)" "[[ -f $CFG/checkpoints/key ]]"
+}
+# Every run starts by saying where it is (the full report is:  bash install-hive.sh whereami).
+where_banner() {
+  echo "== Hive installer. Where you are:"
+  if [[ -s $CFG/steps.log ]]; then printf '   last step reached: %s\n' "$(tail -1 "$CFG/steps.log" | tr '\t' ' ')"; else echo "   first run on this machine"; fi
+  where_facts | sed -n '3,$p'
+  echo "   (the full report, changing nothing:  bash $DEST/scripts/install-hive.sh whereami)"
+}
+# whereami: the furthest step this installer has reached on this machine, and what to do next. Changes nothing and needs no sudo.
+if [[ $MODE == whereami || $MODE == --whereami || $MODE == -whereami ]]; then
+  echo "Where this install is (read-only)"
+  if [[ -s $CFG/steps.log ]]; then
+    echo; echo "Last steps reached (newest last):"; tail -8 "$CFG/steps.log" | sed 's/^/   /'
+    last=$(tail -1 "$CFG/steps.log")
+    if [[ $last == *STOPPED:* ]]; then echo; echo "It stopped there. Run it again; it carries on:  bash $DEST/scripts/install-hive.sh"; fi
+  else echo "   (nothing yet: the installer has not run on this machine)"; fi
+  where_facts
   echo; echo "Next:  bash $DEST/scripts/install-hive.sh    (it skips what is done)"
   exit 0
 fi
@@ -203,8 +214,9 @@ if [[ $MODE == onboard ]]; then
   EV=(-e "@$CFG/extra-vars.yml")
   onboard_tenant
 fi
-[[ $MODE == install ]] || die "unknown mode '$MODE' (use install, chat or onboard)"
+[[ $MODE == install || $MODE == chat || $MODE == onboard ]] || die "unknown mode '$MODE' (use install, chat or onboard)"
 
+where_banner
 say "Checking this machine"
 [[ -t 0 && -t 1 ]] || die "this needs an interactive terminal (it asks questions). Run it in a normal login or SSH session, not piped or from a script."
 export GIT_TERMINAL_PROMPT=0   # git must fail with a message, never wait on a hidden password prompt
