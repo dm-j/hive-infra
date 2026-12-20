@@ -257,7 +257,15 @@ tailscale_join() {
     echo "   It prints a web address. Open it on your PC or phone, sign in to Tailscale and approve this machine. This window waits."
     echo "   (Press Ctrl+C to leave it for later: sudo tailscale up.) Afterwards this machine is reachable from your own devices without opening any router port."
     trap 'echo; echo "   Skipped."' INT
-    sudo tailscale up || echo "   Not joined. Later: sudo tailscale up"
+    # The sign-in address is shown as text and, when qrencode is there, as a QR code to scan with a phone.
+    ts_rc=0
+    sudo tailscale up 2>&1 | while IFS= read -r line; do
+      printf '%s\n' "$line"
+      if [[ $line =~ (https://[^[:space:]]+) ]] && command -v qrencode >/dev/null; then
+        qrencode -t ANSIUTF8 -m 2 -s 1 "${BASH_REMATCH[1]}" || true
+      fi
+    done || true
+    [[ ${PIPESTATUS[0]} == 0 ]] || echo "   Not joined. Later: sudo tailscale up"
     trap - INT
     if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
       ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)"
