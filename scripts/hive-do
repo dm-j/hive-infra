@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Short commands for the things an operator does most. The installer links each name below into /usr/local/bin, so you type just the name:
+#   hive-add-tenant     create a tenant (asks its questions)
+#   hive-chat [TENANT]  talk to a tenant's concierge
+#   hive-verify         check the host (the last line should say VERIFY: PASS)
+#   hive-install        run (or re-run) the installer; it carries on where it stopped
+#   hive-whereami       how far the install has got, and what to do next (changes nothing)
+#   hive-commands       this list
+# Also works without the links:  bash scripts/hive-do add-tenant
+set -euo pipefail
+self=$(readlink -f "${BASH_SOURCE[0]}")
+REPO=$(cd "$(dirname "$self")/.." && pwd)
+name=$(basename "$0"); name=${name#hive-}
+[[ $name == hive-do || $name == do ]] && { name=${1:-commands}; shift || true; }
+case $name in
+  add-tenant) exec "$REPO/scripts/hive" tenant add "$@" ;;
+  chat)       exec bash "$REPO/scripts/install-hive.sh" chat "$@" ;;
+  verify)     exec "$REPO/scripts/hive" verify "$@" ;;
+  install)    exec bash "$REPO/scripts/install-hive.sh" "$@" ;;
+  whereami)   exec bash "$REPO/scripts/install-hive.sh" whereami ;;
+  commands|help|-h|--help) sed -n '2,9p' "$self" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown command: hive-$name" >&2; sed -n '2,9p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+esac

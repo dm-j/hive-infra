@@ -197,7 +197,7 @@ fi
 
 remove_token
 
-say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+D to leave; to talk again later run:  bash $DEST/scripts/install-hive.sh chat"
+say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+D to leave; to talk again later run:  hive-chat"
 start_chat
 }
 
@@ -280,6 +280,10 @@ cd "$DEST"
 . "$DEST/scripts/lib/checkpoint.sh"
 CP_DIR="$CFG/checkpoints"
 cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
+
+# Short commands (scripts/hive-do): hive-add-tenant, hive-chat, hive-verify, hive-install, hive-whereami, hive-commands.
+for c in add-tenant chat verify install whereami commands; do sudo ln -sfn "$DEST/scripts/hive-do" "/usr/local/bin/hive-$c"; done
+ok "short commands are ready: hive-add-tenant, hive-chat, hive-verify, hive-whereami (list: hive-commands)"
 
 say "Writing this machine's settings (outside the repository)"
 # A second machine of the owner's that serves models (Ollama for embeddings; a big local model for digests) is optional. Kept across runs: asked once.
@@ -378,22 +382,22 @@ tailscale_join   # normally already done at the start of this run; this catches 
 
 if [[ -n $(tenants_declared) ]]; then
   remove_token
-  say "Done. This machine already has tenant(s): $(tenants_declared | tr '\n' ' '). Another:  cd $DEST && scripts/hive tenant add     To talk to one:  bash $DEST/scripts/install-hive.sh chat"
+  say "Done. This machine already has tenant(s): $(tenants_declared | tr '\n' ' '). Another:  hive-add-tenant     To talk to one:  hive-chat"
   exit 0
 fi
 say "Your first tenant"
 cat <<MSG
    The machine is built and checked. It has no tenant yet. A tenant is one owner's agent space: its own account and private Docker, its own
    model key, the concierge agent, and its Hive folder (the Syncthing folder holding the agent's files, transcripts and memory).
-   Tenants are made on the running machine, now or any time later, with:   cd $DEST && scripts/hive tenant add
+   Tenants are made on the running machine, now or any time later, with:   hive-add-tenant
 MSG
 if [[ $(ask "   Create the first tenant now? [Y/n]") == [nN]* ]]; then
   remove_token
-  say "Done. When you are ready:  cd $DEST && scripts/hive tenant add"
+  say "Done. When you are ready:  hive-add-tenant"
   exit 0
 fi
 # tenant add asks its own questions, builds the tenant and offers its model key and a first chat (which replaces this process when taken).
-"$DEST/scripts/hive" tenant add || warn "tenant add did not finish (its messages are above). Run it again:  cd $DEST && scripts/hive tenant add"
+"$DEST/scripts/hive" tenant add || warn "tenant add did not finish (its messages are above). Run it again:  hive-add-tenant"
 # Your own working setup (router file, digest settings), if the stick or a folder carried one: $CFG/seed (bootstrap copies it there).
 if [[ -d $CFG/seed && -n $(tenants_declared) ]]; then
   t1=$(tenants_declared | head -n1)
@@ -403,4 +407,4 @@ if [[ -d $CFG/seed && -n $(tenants_declared) ]]; then
   fi
 fi
 remove_token
-say "Done. Another tenant later:  cd $DEST && scripts/hive tenant add     To talk to one:  bash $DEST/scripts/install-hive.sh chat"
+say "Done. Another tenant later:  hive-add-tenant     To talk to one:  hive-chat"
