@@ -33,6 +33,12 @@
     state: present
   when: hive_tailscale_enabled | bool and (not ansible_check_mode or hive_tailscaled.stat.exists)
 
+- name: qrencode is installed (the installer shows the Tailscale sign-in address as a QR code)
+  ansible.builtin.apt:
+    name: qrencode
+    state: present
+  when: hive_tailscale_enabled | bool
+
 - name: Tailscale daemon is enabled and running
   ansible.builtin.systemd_service:
     name: tailscaled.service
