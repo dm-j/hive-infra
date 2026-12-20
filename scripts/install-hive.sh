@@ -282,8 +282,8 @@ cd "$DEST"
 CP_DIR="$CFG/checkpoints"
 cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
 
-# Short commands (scripts/hive-do): hive-add-tenant, hive-chat, hive-verify, hive-install, hive-whereami, hive-commands.
-for c in add-tenant chat verify update install whereami commands; do sudo ln -sfn "$DEST/scripts/hive-do" "/usr/local/bin/hive-$c"; done
+# Short commands (scripts/hive-do): hive-commands lists them.
+bash "$DEST/scripts/hive-do" links >/dev/null
 ok "short commands are ready: hive-add-tenant, hive-chat --concierge TENANT, hive-verify, hive-update, hive-whereami (list: hive-commands)"
 
 say "Writing this machine's settings (outside the repository)"

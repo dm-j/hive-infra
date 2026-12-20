@@ -6,13 +6,28 @@
 #   hive-update         update Hive itself: newest code, a dry run, then (when you type apply) apply and verify
 #   hive-install        run (or re-run) the installer; it carries on where it stopped
 #   hive-whereami       how far the install has got, and what to do next (changes nothing)
+#   hive-requests T     the concierge's waiting requests for tenant T (read-only)
+#   hive-agent-add T --latest   turn the concierge's newest agent request into an agent for T (asks first; builds nothing)
+#   hive-status T       the setup checklist for tenant T (add --publish to tell its concierge)
+#   hive-tenants        the tenants on this machine
+#   hive-owner T list|add ID|remove ID   who may approve things for tenant T
+#   hive-channel-secret T CHANNEL        store a chat channel's token (typed at a hidden prompt)
+#   hive-backup-key T   show the backup password (own terminal; then --acknowledge once stored off this machine)
+#   hive-backup-status [T]   newest backups and timers
+#   hive-web-password T      a new password for the tenant's web page
+#   hive-manifest T     what is installed for the tenant (add --live to compare with what runs)
+#   hive-inference-check T   one tiny real model request through the tenant's router
+#   hive-vault-peer T add|remove DEVICE-ID   pair another Syncthing device with the vault
+#   hive-links          (re)create these commands in /usr/local/bin (the installer does it too; run it after hive-update if a new command is missing)
 #   hive-commands       this list
 # Also works without the links:  bash scripts/hive-do add-tenant
 set -euo pipefail
 self=$(readlink -f "${BASH_SOURCE[0]}")
 REPO=$(cd "$(dirname "$self")/.." && pwd)
 name=$(basename "$0"); name=${name#hive-}
+ALL="links add-tenant chat verify update install whereami commands requests agent-add status tenants owner channel-secret backup-key backup-status web-password manifest inference-check vault-peer"
 [[ $name == hive-do || $name == do ]] && { name=${1:-commands}; shift || true; }
+[[ $name == --names ]] && { echo "$ALL"; exit 0; }
 case $name in
   add-tenant) exec "$REPO/scripts/hive" tenant add "$@" ;;
   chat)
@@ -35,10 +50,17 @@ case $name in
     read -r -p "Type 'apply' to make those changes now (anything else stops here): " a
     [[ $a == apply ]] || { echo "Nothing was changed."; exit 0; }
     HIVE_YES=1 "$REPO/scripts/hive" apply
-    "$REPO/scripts/hive" verify ;;
+    "$REPO/scripts/hive" verify
+    bash "$self" links ;;   # a new release may bring a new command
   verify)     exec "$REPO/scripts/hive" verify "$@" ;;
   install)    exec bash "$REPO/scripts/install-hive.sh" "$@" ;;
   whereami)   exec bash "$REPO/scripts/install-hive.sh" whereami ;;
-  commands|help|-h|--help) sed -n '2,10p' "$self" | sed 's/^# \{0,1\}//' ;;
-  *) echo "unknown command: hive-$name" >&2; sed -n '2,10p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+  requests|owner|channel-secret|backup-key|backup-status|web-password|manifest|inference-check|vault-peer)
+    exec "$REPO/scripts/hive" "$name" "$@" ;;
+  agent-add)  exec "$REPO/scripts/hive" agent add "$@" ;;
+  status)     exec "$REPO/scripts/hive" setup-status "$@" ;;
+  tenants)    exec "$REPO/scripts/hive" tenant list "$@" ;;
+  links)      for c in $ALL; do [[ $c == links ]] || sudo ln -sfn "$self" "/usr/local/bin/hive-$c"; done; sudo ln -sfn "$self" /usr/local/bin/hive-links; echo "short commands linked in /usr/local/bin (list: hive-commands)" ;;
+  commands|help|-h|--help) sed -n '2,25p' "$self" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown command: hive-$name" >&2; sed -n '2,25p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
 esac
