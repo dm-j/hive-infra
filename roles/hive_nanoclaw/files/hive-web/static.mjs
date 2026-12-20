@@ -14,6 +14,14 @@ export const HTML = `<!doctype html>
   <section id="problems" hidden><h2>Needs attention</h2><ul id="problemlist"></ul></section>
   <section><h2>Agents</h2><div id="agents"></div></section>
   <section><h2>Host</h2><dl id="host"></dl></section>
+  <section id="keybox" hidden><h2>Keys for model providers</h2>
+    <p class="muted">A key you add here goes straight into this tenant's own safe box. It is never shown again, never sent to an assistant, never written to a log.</p>
+    <div id="keylist"></div>
+    <form id="keyform"><label for="kname">Name</label><input id="kname" autocomplete="off" maxlength="60" placeholder="for example: my-provider" required>
+      <label for="khost">Provider's host name</label><input id="khost" autocomplete="off" maxlength="120" placeholder="for example: llm.example.com" required>
+      <label for="kpreset">How the provider wants the key</label><select id="kpreset"></select>
+      <label for="kvalue">The key</label><input id="kvalue" type="password" autocomplete="off" spellcheck="false" maxlength="4000" required>
+      <button type="submit" id="kgo">Save key</button><p id="kmsg" role="alert"></p></form></section>
   <section id="chatbox"><h2 id="chattitle">Chat</h2><div id="log" aria-live="polite"></div>
     <form id="chatform"><input id="msg" autocomplete="off" maxlength="4000" placeholder="Say something"><button type="submit">Send</button></form></section>
 </main>
@@ -32,6 +40,7 @@ input{padding:.5rem;font-size:1rem;min-width:0}button{padding:.5rem .9rem;font-s
 #loginform{display:grid;gap:.6rem;max-width:20rem}
 #log{border:1px solid color-mix(in srgb,CanvasText 25%,transparent);border-radius:.5rem;min-height:8rem;max-height:24rem;overflow:auto;padding:.5rem}
 .m{margin:.3rem 0;white-space:pre-wrap}.m.you{text-align:right;opacity:.8}.m.note{opacity:.6;font-style:italic}
+#keyform{display:grid;gap:.4rem;max-width:26rem}#keyform label{opacity:.7;margin-top:.3rem}select{padding:.5rem;font-size:1rem}
 #chatform{display:flex;gap:.5rem;margin-top:.5rem}#chatform input{flex:1}
 `;
 
@@ -74,10 +83,26 @@ function poll(){if(polling)return;polling=true;(function loop(){api('/api/chat?a
   return r.json().then(function(j){after=j.next;j.messages.forEach(function(m){note(m.text,m.failure?'note':'agent')});setTimeout(loop,200)})}).catch(function(){setTimeout(loop,3000)})})()}
 $('loginform').addEventListener('submit',function(e){e.preventDefault();
   api('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:$('pw').value})}).then(function(r){
-    return r.json().then(function(j){if(r.ok){$('pw').value='';$('loginmsg').textContent='';refresh();poll()}else $('loginmsg').textContent=j.error||'Could not sign in'})})});
+    return r.json().then(function(j){if(r.ok){$('pw').value='';$('loginmsg').textContent='';refresh();poll();loadKeys()}else $('loginmsg').textContent=j.error||'Could not sign in'})})});
+var keys=[];
+function loadKeys(){return api('/api/secrets').then(function(r){if(r.status===503){$('keybox').hidden=true;return}if(r.status===401){show('login');return}
+  return r.json().then(function(j){if(!r.ok){$('keybox').hidden=false;$('keylist').textContent=j.error||'The key store is not reachable.';return}
+    $('keybox').hidden=false;keys=j.secrets;var l=$('keylist');l.textContent='';
+    if(!keys.length)l.appendChild(el('p','muted','No keys yet.'));
+    keys.forEach(function(k){var c=el('div','card');c.appendChild(el('b','',k.name));c.appendChild(el('div','muted',k.host+' \u00b7 sent as '+k.how));l.appendChild(c)});
+    var sel=$('kpreset');if(!sel.options.length)Object.keys(j.presets).forEach(function(p){var o=document.createElement('option');o.value=p;o.textContent=j.presets[p];sel.appendChild(o)})})}).catch(function(){})}
+$('keyform').addEventListener('submit',function(e){e.preventDefault();var name=$('kname').value.trim();
+  var have=keys.filter(function(k){return k.name.toLowerCase()===name.toLowerCase()})[0];
+  if(have&&!window.confirm('A key called '+have.name+' already exists. Replace its key?'))return;
+  var body=have?{id:have.id,value:$('kvalue').value}:{name:name,host:$('khost').value,preset:$('kpreset').value,value:$('kvalue').value};
+  $('kgo').disabled=true;
+  api(have?'/api/secrets/replace':'/api/secrets',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){
+    $('kvalue').value='';$('kgo').disabled=false;
+    if(r.ok){$('kmsg').className='good';$('kmsg').textContent='Saved. It is not shown again. Ask the administrator to test it (hive-inference-check).';$('kname').value='';$('khost').value='';loadKeys()}
+    else{$('kmsg').className='bad';$('kmsg').textContent=j.error||'Not saved'}})}).catch(function(){$('kgo').disabled=false;$('kmsg').className='bad';$('kmsg').textContent='Not saved: the page could not be reached.'})});
 $('logout').addEventListener('click',function(){api('/api/logout',{method:'POST'}).then(function(){show('login')})});
 $('chatform').addEventListener('submit',function(e){e.preventDefault();var t=$('msg').value.trim();if(!t)return;$('msg').value='';note(t,'you');
   api('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:t})}).then(function(r){if(!r.ok)r.json().then(function(j){note(j.error||'Not sent','note')})})});
-refresh().then(function(){if(!$('app').hidden)poll()});setInterval(function(){if(!$('app').hidden)refresh()},30000);
+refresh().then(function(){if(!$('app').hidden){poll();loadKeys()}});setInterval(function(){if(!$('app').hidden)refresh()},30000);
 })();
 `;

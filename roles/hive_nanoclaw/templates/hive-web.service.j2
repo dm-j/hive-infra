@@ -9,6 +9,8 @@ WorkingDirectory=%h/hive-web
 Environment=HIVE_WEB_PORT={{ dep.web.port }}
 Environment=HIVE_WEB_HOME=%h
 Environment=HIVE_WEB_SECURE=1
+# The secret box talks to this tenant's own OneCLI on loopback (the loopback guard admits only this account to that port).
+Environment=HIVE_ONECLI_URL=http://127.0.0.1:{{ nc_stack.onecli_dashboard_port }}
 # The page reads the tenant's own ncl socket (a closed list of read verbs in code) and speaks to its CLI channel; nothing else.
 NoNewPrivileges=yes
 PrivateTmp=yes

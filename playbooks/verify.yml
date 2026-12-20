@@ -1584,7 +1584,7 @@
     - name: Probe each declaring deployment's web page, read-only (files, unit, listener, and what an anonymous visitor gets)
       ansible.builtin.shell: |
         d={{ item.home }}/hive-web
-        for f in auth passwd server static status; do
+        for f in auth passwd secrets server static status; do
           want=$(sha256sum {{ playbook_dir }}/../roles/hive_nanoclaw/files/hive-web/$f.mjs | cut -d' ' -f1)
           got=$(sha256sum $d/$f.mjs 2>/dev/null | cut -d' ' -f1)
           echo "file=$f $([ "$want" = "$got" ] && stat -c '%U %a' $d/$f.mjs || echo DIFFERS)"
@@ -1597,6 +1597,7 @@
         code() { ( exec 3<>/dev/tcp/127.0.0.1/{{ item.web.port }} 2>/dev/null && printf 'GET %s HTTP/1.0\r\nHost: x\r\n\r\n' "$1" >&3 && head -1 <&3 | cut -d' ' -f2 ) || echo err; }
         echo "anon_root=$(code /)"
         echo "anon_status=$(code /api/status)"
+        echo "anon_secrets=$(code /api/secrets)"
       args:
         executable: /bin/bash
       register: verify_web
@@ -1619,6 +1620,7 @@
           - "(o | select('match', '^listen=') | first | default('')) is not search('(^|[= ])(0[.]0[.]0[.]0|[*]|\\[::\\]):' ~ item.item.web.port ~ '( |$)')"
           - "'anon_root=200' in o"
           - "'anon_status=401' in o"
+          - "'anon_secrets=401' in o"
           - "(not (hive_tailscale_enabled | bool)) or ('published=na' in o) or ('published=1' in o)"
         fail_msg: "{{ item.item.name }}: the web page deviates from the declaration: {{ o }}"
         success_msg: >-
