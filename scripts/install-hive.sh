@@ -20,15 +20,15 @@ CFG="$HOME/.config/hive-install"
 LOG="$CFG/install.log"
 mkdir -p "$CFG"; : >>"$LOG"
 
-say()  { printf '\n== %s\n' "$*"; }
+say()  { printf '\n== %s\n' "$*"; printf '%s\t%s\n' "$(date '+%F %T')" "$*" >>"$CFG/steps.log" 2>/dev/null || true; }   # steps.log: what `whereami` reports
 ok()   { printf '   ok: %s\n' "$*"; }
-die()  { printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run this script again: it carries on where it stopped.\n' "$*" "$LOG" >&2; exit 1; }
+die()  { printf '%s\tSTOPPED: %s\n' "$(date '+%F %T')" "$*" >>"$CFG/steps.log" 2>/dev/null || true; printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run this script again: it carries on where it stopped.\n' "$*" "$LOG" >&2; exit 1; }
 warn() { printf '   WARNING: %s
 ' "$*" >&2; }
 # Always run the latest code: when started from the clone, fetch the current branch first and, if it moved, start the new copy of this script.
 # (One function, so bash has read all of it before the file on disk changes.) Skipped: HIVE_NO_UPDATE=1; local edits; no network; a script outside the clone.
 self_update() {
-  [[ ${HIVE_NO_UPDATE:-} == 1 || ${HIVE_UPDATED:-} == 1 ]] && return 0
+  [[ ${HIVE_NO_UPDATE:-} == 1 || ${HIVE_UPDATED:-} == 1 || ${1:-} == *whereami ]] && return 0
   local here before after
   here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   [[ -d $here/.git ]] || return 0
@@ -72,8 +72,28 @@ run() { local what=$1; shift; printf '   ... %s\n' "$what"; hb_start; if "$@" >>
 # <<< progress
 ask()  { local a; read -r -p "$1 " a || a=""; printf '%s' "$a"; }
 
-[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh chat [tenant]       # only talk to a tenant's agent (after a finished install)"; echo "   bash install-hive.sh onboard <tenant>    # a tenant's model key and first chat (scripts/hive tenant add offers this)"; exit 0; }
+[[ ${1:-} == --help || ${1:-} == -h ]] && { sed -n 2,13p "$0"; echo "   bash install-hive.sh whereami            # the furthest step reached on this machine, and what to do next (changes nothing)"; echo "   bash install-hive.sh chat [tenant]       # only talk to a tenant's agent (after a finished install)"; echo "   bash install-hive.sh onboard <tenant>    # a tenant's model key and first chat (scripts/hive tenant add offers this)"; exit 0; }
 MODE=${1:-install}; TENANT=${2:-}
+# whereami: the furthest step this installer has reached on this machine, and what to do next. Changes nothing and needs no sudo.
+if [[ $MODE == whereami || $MODE == --whereami || $MODE == -whereami ]]; then
+  echo "Where this install is (read-only)"
+  if [[ -s $CFG/steps.log ]]; then
+    echo; echo "Last steps reached (newest last):"; tail -8 "$CFG/steps.log" | sed 's/^/   /'
+    last=$(tail -1 "$CFG/steps.log")
+    if [[ $last == *STOPPED:* ]]; then echo; echo "It stopped there. Run it again; it carries on:  bash $DEST/scripts/install-hive.sh"; fi
+  else echo "   (nothing yet: the installer has not run on this machine)"; fi
+  echo; echo "Facts:"
+  yn() { if eval "$2" >/dev/null 2>&1; then printf '   [x] %s\n' "$1"; else printf '   [ ] %s\n' "$1"; fi; }
+  yn "the code is in $DEST" "[[ -d $DEST/.git ]]"
+  yn "settings written ($CFG/extra-vars.yml)" "[[ -f $CFG/extra-vars.yml ]]"
+  yn "Tailscale installed" "command -v tailscale"
+  yn "Tailscale joined" "tailscale status --json | grep -q '\"BackendState\": *\"Running\"'"
+  yn "machine built (build checkpoint)" "[[ -f $CFG/checkpoints/build ]]"
+  yn "a tenant is declared (/etc/hive/tenants.d)" "ls /etc/hive/tenants.d/*.json"
+  yn "model key proved with a real request (key checkpoint)" "[[ -f $CFG/checkpoints/key ]]"
+  echo; echo "Next:  bash $DEST/scripts/install-hive.sh    (it skips what is done)"
+  exit 0
+fi
 CRED_SYS=/etc/hive-install-git-credentials
 CRED_USER="$HOME/.hive-install-git-credentials"
 # >>> gitcred (tests/gitcred.test.sh extracts this block)
