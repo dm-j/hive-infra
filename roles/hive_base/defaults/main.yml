@@ -13,7 +13,10 @@ hive_base_packages:
   - nftables            # per-user loopback guard (hive_loopback_guard)
   - sqlite3             # read NanoClaw's databases (v2.db, sessions) when managing a deployment, and for Claude Code on the host
   - jq                  # the fork's release and test scripts (scripts/*.sh, skill-apply) call it; without it 166 host tests fail with exit 127
-  - qrencode            # the installer shows the Tailscale sign-in address as a QR code
+  - qrencode            # the installer shows addresses as a QR code (scripts/lib/qr-show.sh)
+  - fbi                 # ... as a picture on the machine's own console, where the text QR cannot be drawn
+  - imagemagick         # ... which adds the address under the picture
+  - fonts-dejavu-core   # the font for that caption
   - e2fsprogs           # mkfs.ext4 and resize2fs for the per-deployment scratch image (hive_scratch)
 
 # Sleep states are masked: hive is an always-on server.

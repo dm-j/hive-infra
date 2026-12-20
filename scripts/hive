@@ -764,7 +764,7 @@ PY
       name=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
       if as_root tailscale serve status --json 2>/dev/null | grep -q "127.0.0.1:$port"; then ts=1; echo "  On your tailnet:   https://$name:$port"
         # A QR code of the address (never of the password) so a phone on the tailnet opens the page with one scan.
-        if command -v qrencode >/dev/null 2>&1; then echo "  Scan to open it on a phone that is on your tailnet:"; qrencode -t ANSIUTF8 -m 2 -s 1 "https://$name:$port" || true; fi
+        if command -v qrencode >/dev/null 2>&1; then echo "  Scan to open it on a phone that is on your tailnet:"; bash "$REPO/scripts/lib/qr-show.sh" "https://$name:$port"; fi
       else echo "  On your tailnet:   not published yet (the apply publishes it: tailscale serve --bg --https=$port http://127.0.0.1:$port)"; fi
     else
       echo "  On your tailnet:   Tailscale is not running on this machine"
