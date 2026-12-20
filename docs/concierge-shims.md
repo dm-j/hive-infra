@@ -43,6 +43,7 @@ The Concierge also never holds a shim that edits shims. If a task is not on the 
 3. **`agent_update`, `chat_with`, `tenant_timezone` (tier 1).** `agent_update` changes the same fields later ("less chatty") and keeps every manifest version, so a change can be undone.
 4. **`agent_model`, `search_transcripts`, `digest_toggle`, `agent_archive` (tier 2).**
 5. **`request_operator` (tier 3).** A narrow replacement for the free-form request file: a typed request (kind, short reason, owner's words) that the Operator Claude Code reads with `scripts/hive requests`. This also closes the "Concierge could not write its request file" finding.
+   **Built 2026-12-20** as the system shim `operator/request` (`roles/hive_nanoclaw/files/system-shims/pool/operator/request_host`, tool `operator_request`): writes one validated JSON file into the concierge's own `requests/` (fixed folder, exclusive create, never deletes, at most 40 waiting, secret-looking text refused by field name); unit tests `tests/operator-request-shim.test.mjs` also check it agrees with `scripts/hive-requests.mjs`. **Not yet:** the adherence test (needs the real model in the scratch container), and it is not deployed anywhere: a tenant gets it with `operator/request` in its ceiling and in the concierge's `shims`. New tenants made by `scripts/hive tenant add` get it by default. Found live on `lumen` (2026-12-20): the concierge said honestly that it could not file the request.
 
 ## Where the truth lives (the main open design point)
 

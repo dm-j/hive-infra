@@ -1,7 +1,7 @@
 # Request format (version 1)
 
-One JSON file per request in `requests/`, named `YYYYMMDD-short-slug.json` (lowercase letters, digits and dashes in the slug). Do not write a date or time: you have no clock, and the file's own timestamp is used. No secrets
-in any field, ever. Plain text only; no links to follow.
+You file a request with the `operator_request` tool, giving `kind`, `summary` and `details` as below. The tool writes the file for you and tells you
+when it has. Do not put a date or time in it: the tool adds the date. No secrets in any field, ever. Plain text only; no links to follow.
 
 ```json
 {
