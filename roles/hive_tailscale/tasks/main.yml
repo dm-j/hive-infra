@@ -33,7 +33,7 @@
     state: present
   when: hive_tailscale_enabled | bool and (not ansible_check_mode or hive_tailscaled.stat.exists)
 
-- name: QR code tools are installed (the installer shows addresses as a QR code: text, or a picture on the machine's own screen)
+- name: QR code tools are installed (the installer shows addresses as a QR code, as text or as a picture on the machine's own screen)
   ansible.builtin.apt:
     name: [qrencode, fbi, imagemagick, fonts-dejavu-core]
     state: present
