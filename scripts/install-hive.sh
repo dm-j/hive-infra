@@ -61,7 +61,9 @@ stream() {
   local rc=0 t0=$SECONDS
   hb_start
   "$@" 2>&1 | tee -a "$LOG" | awk '/^(PLAY|TASK) / {sub(/ +[*]+ *$/, ""); print "   ... " $0; fflush()}
-    index($0,"[ERROR]:")>0 {print "   ERROR: " substr($0,index($0,"[ERROR]:")+9); fflush()}' || rc=$?
+    index($0,"[ERROR]:")>0 {print "   ERROR: " substr($0,index($0,"[ERROR]:")+9); fflush()}
+    # the failing task result is shown too (Ansible honours no_log, so secrets are not in it)
+    /^(fatal|failed): \[/ {print "   FAILED: " substr($0,1,600); fflush()}' || rc=$?
   hb_stop
   printf '   ... finished after %dm%02ds (exit %d)\n' $(((SECONDS - t0) / 60)) $(((SECONDS - t0) % 60)) "$rc"
   return $rc
