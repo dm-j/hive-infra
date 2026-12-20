@@ -135,7 +135,27 @@ machine off. A disk that already holds LVM or RAID volumes may also ask before r
 The preseed does not install Hive. Its output holds a password hash: keep it off GitHub (the folder is gitignored).
 **Status: the generator, its guided flow and the stick preparation are tested (the stick patching also against the real 13.7 menu files); the preseed has not yet been run through a real Debian 13 installer, so whether the installer finds the file on an extracted stick is unconfirmed.**
 
-## Debian is already installed: the setup stick (bootstrap)
+## Debian is already installed: two steps, no stick needed (bootstrap)
+
+For a plain Debian 13 with a network (wired or Wi-Fi), with or without `sudo`. **Status: written, not yet run on a real machine.**
+
+**Step 1, as root, once** (the root password from the installer; skip it if `sudo` already works for your user):
+```
+su -
+apt-get update && apt-get install -y sudo git curl && usermod -aG sudo YOURNAME
+exit
+exit
+```
+The two `exit`s leave root and then log you out. Log back in as YOURNAME: the group applies from the next login.
+
+**Step 2, as yourself:**
+```
+curl -fsSL https://raw.githubusercontent.com/dm-j/hive-infra/main/scripts/usb/hive-bootstrap.sh -o hive-bootstrap.sh
+bash hive-bootstrap.sh
+```
+Do not pipe it into `bash`: the installer asks questions and needs the keyboard. The script installs and starts ssh, then hands over to the installer (Tailscale, build, tenant). The repositories are public, so there is no token prompt. Anything you cannot download (your public key as `authorized_keys`, `seed/`, `templates/`, `transcripts/`) goes on a stick beside the script, as below; or copy it later with `scp`.
+
+## The setup stick (bootstrap with your own files)
 
 For a machine that already has Debian 13, a sudo user and a network (wired or Wi-Fi), with no ssh from your PC yet. **Status: written, not yet run on a real machine.**
 
