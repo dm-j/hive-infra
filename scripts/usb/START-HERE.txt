@@ -4,6 +4,16 @@ Do this ON THE SERVER, at its own keyboard, logged in as your normal user.
 Do not use "sudo" in front of the script. Do not log in as root.
 
 0. Make sure the server is on the network (wifi). If not, connect it first.
+   No "sudo" yet (a root password was set when Debian was installed)? Do this first,
+   then log out and back in as your user:
+       su -
+       apt-get update && apt-get install -y sudo git curl && usermod -aG sudo YOURNAME
+       exit
+       exit
+   (No stick at all? Then after logging in:
+       curl -fsSL https://raw.githubusercontent.com/dm-j/hive-infra/main/scripts/usb/hive-bootstrap.sh -o hive-bootstrap.sh
+       bash hive-bootstrap.sh
+   and skip steps 1-4 below.)
 
 1. Plug the stick in. Wait about 5 seconds.
 
