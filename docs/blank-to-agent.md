@@ -185,7 +185,7 @@ It shows a rehearsal, asks you to type `build`, then gives you a web address to 
 Safe to run again; `git pull` first and it also moves the pinned tools (Node.js, Claude Code) to the repository's versions.
 
 **Updates.** `hive-update.timer` upgrades all apt packages (Debian, Tailscale, Syncthing, Docker) every Sunday about 03:30 and never restarts the machine.
-Run it by hand with `sudo hive-update`; read the last run with `journalctl -u hive-update` (look for `RESTART NEEDED`). The schedule is
+Run it by hand with `sudo hive-os-update` (the timer keeps the name `hive-update.timer`; the short command `hive-update` is something else: it updates Hive itself); read the last run with `journalctl -u hive-update` (look for `RESTART NEEDED`). The schedule is
 `hive_update_schedule` in `inventories/test-server/host_vars/hive.yml`; emptying it does not remove a timer already installed
 (`sudo systemctl disable --now hive-update.timer` does). Pinned tools are **not** upgraded by the timer. **Status: not yet run on a real machine.**
 

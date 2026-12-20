@@ -41,4 +41,4 @@ fi
 say "Checking"
 scripts/hive host-verify || die "verification failed (see above)."
 
-say "Done. Next: bash scripts/add-tenant.sh for a tenant; run 'claude' and sign in. Updates run weekly; by hand: sudo hive-update"
+say "Done. Next: bash scripts/add-tenant.sh for a tenant; run 'claude' and sign in. Updates run weekly; by hand: sudo hive-os-update"

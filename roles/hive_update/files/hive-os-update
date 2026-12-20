@@ -1,9 +1,9 @@
 #!/bin/bash
 # Managed by hive-infra (role hive_update). Upgrades every apt package on this host: Debian, Docker, Tailscale, Syncthing.
 # It does NOT move the tools pinned in the repository (Node.js, Claude Code, ...): those change when the pin changes and you apply it.
-# It never removes packages and never restarts the machine. Run by hive-update.timer, or by hand: sudo hive-update
+# It never removes packages and never restarts the machine. Run by hive-update.timer, or by hand: sudo hive-os-update
 set -euo pipefail
-[[ $EUID -eq 0 ]] || { echo "run it as root: sudo hive-update" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "run it as root: sudo hive-os-update" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt=(apt-get -o DPkg::Lock::Timeout=600)
 "${apt[@]}" update --error-on=any
@@ -13,4 +13,4 @@ newest=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlin
 if [[ -n $newest && $newest != "$(uname -r)" ]]; then
   echo "RESTART NEEDED: running kernel $(uname -r), installed $newest"
 fi
-echo "hive-update: done"
+echo "hive-os-update: done"
