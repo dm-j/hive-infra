@@ -85,6 +85,10 @@
       ansible.builtin.assert:
         that: not verify_rootful_sock.stat.exists
         success_msg: /run/docker.sock absent (system daemon not running).
+        fail_msg: >-
+          /run/docker.sock exists, so the system (rootful) Docker daemon is, or was, running (socket kind: {{ 'socket' if verify_rootful_sock.stat.issock | default(false) else 'not a socket' }}).
+          Hive uses a private rootless Docker per tenant; a rootful daemon is a privilege hole. Look: systemctl status docker.service docker.socket.
+          Then: sudo systemctl disable --now docker.service docker.socket; sudo rm -f /run/docker.sock; run the installer again.
 
     - name: Managed files match repository copies (check mode diff)
       ansible.builtin.copy:
