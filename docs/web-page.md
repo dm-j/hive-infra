@@ -1,6 +1,6 @@
 # The tenant's browser page (hive-web)
 
-Status: **built on branch `web-status-page`, tested, not deployed.** Operator idea 2026-12-13 (my-todo Y13). A tenant owner opens a web page instead of using ssh.
+Status: status, chat and (2026-12-20) the secret box are built and tested; **not yet deployed to the new install.** Operator idea 2026-12-13 (my-todo Y13). A tenant owner opens a web page instead of using ssh.
 
 ## What it is
 One small Node server per tenant (no dependencies; `roles/hive_nanoclaw/files/hive-web/`), run as the tenant, listening on `127.0.0.1:<port>` only. Publish it on the tailnet with
@@ -8,7 +8,8 @@ One small Node server per tenant (no dependencies; `roles/hive_nanoclaw/files/hi
 
 * **Status** (part 1, built): agents (model, chats, tools granted), host and chat connection, last local backup, digest failures in the last day, a "needs attention" list. Facts only, never message text (`docs/privacy.md`). It asks the tenant's own `ncl` socket a closed list of read verbs (`status`, `groups list`, `groups config get`, `wirings list`, `messaging-groups list`, `shims list`); the code cannot send anything else.
 * **Chat** (part 2, built): talks to whichever agent is wired to the CLI channel (`cli/local`; the page shows its name). It sends only `{text}` to `data/cli.sock`, never a route. Replies are held in memory (last 200), never written to disk or logs. The CLI channel allows one client at a time, so an ssh chat and the page push each other out.
-* **Approval cards and the secret box** (part 3, NOT built): wait for the shim approval step (see `docs/concierge-shims.md`); the secret box goes straight to OneCLI, never through the model.
+* **The secret box** (part 3a, built 2026-12-20, tested against a stand-in OneCLI, **not deployed**): the owner adds or replaces a model-provider key on the page. The form is fixed: a name, the provider's host name (no scheme, path or wildcard), how the key is sent (two presets: `Authorization: Bearer KEY` or `x-api-key: KEY`) and the key. The page's server posts it to the tenant's own OneCLI on loopback (`POST /api/secrets`, `PATCH /api/secrets/:id`; shapes read from OneCLI v1.45.0's source at that tag, not guessed), as a generic inline secret. The key is never in a response, a log, a file or any model's context; the list shows names, hosts and how each is sent. Needs sign-in, same origin, one change a second; a name that exists must be replaced, not duplicated; nothing can be deleted from the page. Code: `secrets.mjs`; tests: `tests/hive-web-secrets.test.mjs`; `verify` checks the file and that `/api/secrets` shows nothing without a session. **Power:** the page's service now reaches the tenant's OneCLI API (the loopback guard admits only that account to that port), which is open without a login (see the finding below): the box limits what the *page* will ask of it, not what the account could. The owner may add a key for any host; the key then goes only where OneCLI injects it (that host's requests). After adding a key for a new provider the route must also exist: see `docs/tenant-inference.md`.
+* **Approval cards** (part 3b, NOT built): wait for the shim approval step (see `docs/concierge-shims.md`).
 
 ## Password and sessions
 * `scripts/hive web-password <tenant>`: makes a new random password (20 characters from an unambiguous alphabet, about 99 bits, shown once on your terminal, stored only as an scrypt hash in `~/.config/hive-web/auth.json`, 0600) **and signs every browser out immediately**. The server re-reads the file when it changes; no restart.

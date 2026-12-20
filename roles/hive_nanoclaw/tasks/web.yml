@@ -22,7 +22,7 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [auth.mjs, passwd.mjs, server.mjs, static.mjs, status.mjs]
+  loop: [auth.mjs, passwd.mjs, secrets.mjs, server.mjs, static.mjs, status.mjs]
   register: web_code
 
 - name: "{{ dep.name }} | web page: whom the page is for (root-owned; the tenant's account name and the owner's name from the declaration)"

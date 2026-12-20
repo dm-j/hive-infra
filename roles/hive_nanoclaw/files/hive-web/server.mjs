@@ -6,6 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { authFile, authStore, checkPassword, checkSession, makeSession, limiter, SESSION_SECONDS } from './auth.mjs';
 import { collect } from './status.mjs';
+import { oneCli, validateNew, validateReplace, PRESETS } from './secrets.mjs';
 import { HTML, CSS, JS } from './static.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ export function makeServer(env = process.env) {
     sock: env.HIVE_NCL_SOCKET || path.join(home, 'nanoclaw', 'data', 'ncl.sock'),
     cliSock: env.HIVE_CLI_SOCKET || path.join(home, 'nanoclaw', 'data', 'cli.sock'),
     backupFile: env.HIVE_BACKUP_PUBLISHED || undefined,
+    oneCliUrl: env.HIVE_ONECLI_URL || '',   // the tenant's own OneCLI on loopback (the secret box); empty = the box is off
     digestFailLog: env.HIVE_WEB_DIGEST_LOG || path.join(home, 'vault-services', 'manager', 'git', 'digest-failures.jsonl'),
   };
   // Who this page is for: written by Ansible from the tenant's declaration (root-owned, next to the code); read each time, never trusted as HTML.
@@ -51,7 +53,8 @@ export function makeServer(env = process.env) {
       c.on('close', () => { if (conn === c) conn = null; });
     });
   }
-  let lastSend = 0;
+  let lastSend = 0, lastSecret = 0;
+  const box = () => (cfg.oneCliUrl ? oneCli(cfg.oneCliUrl) : null);
 
   const send = (res, code, body, type = 'application/json', extra = {}) => {
     res.writeHead(code, {
@@ -94,6 +97,13 @@ export function makeServer(env = process.env) {
           waiters.push(done); req.on('close', () => { waiters = waiters.filter((f) => f !== done); clearTimeout(t); });
           return;
         }
+        if (url.pathname === '/api/secrets') {
+          if (!sessionOk(req)) return send(res, 401, { error: 'sign in' });
+          const b = box();
+          if (!b) return send(res, 503, { error: 'The key box is not set up on this page.' });
+          try { return send(res, 200, { secrets: await b.list(), presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])) }); }
+          catch (e) { return send(res, 502, { error: 'The key store is not reachable right now.' }); }
+        }
         return send(res, 404, { error: 'not found' });
       }
       if (req.method === 'POST') {
@@ -114,6 +124,31 @@ export function makeServer(env = process.env) {
         }
         if (url.pathname === '/api/logout') {
           return send(res, 200, { ok: true }, undefined, { 'set-cookie': `hw=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}` });
+        }
+        if (url.pathname === '/api/secrets' || url.pathname === '/api/secrets/replace') {
+          if (!sessionOk(req)) return send(res, 401, { error: 'sign in' });
+          const b = box();
+          if (!b) return send(res, 503, { error: 'The key box is not set up on this page.' });
+          if (Date.now() - lastSecret < 1000) return send(res, 429, { error: 'Slow down a little.' });
+          lastSecret = Date.now();
+          const body = await readJson(req);
+          const replacing = url.pathname.endsWith('/replace');
+          const { errors, clean } = replacing ? validateReplace(body) : validateNew(body);
+          if (errors.length) return send(res, 400, { error: errors.join(' ') });
+          try {
+            const have = await b.list();
+            if (replacing) {
+              const target = have.find((x) => x.id === clean.id);
+              if (!target) return send(res, 404, { error: 'That key is not there any more.' });
+              await b.replace(clean);
+              process.stdout.write(`key replaced: ${target.name} (${target.host})\n`);   // names and hosts only, never a value
+            } else {
+              if (have.some((x) => x.name.toLowerCase() === clean.name.toLowerCase())) return send(res, 409, { error: 'A key with that name exists: use Replace on it.' });
+              await b.create(clean);
+              process.stdout.write(`key added: ${clean.name} (${clean.host})\n`);
+            }
+          } catch (e) { return send(res, 502, { error: String(e.message || 'The key store refused it.').slice(0, 200) }); }
+          return send(res, 200, { ok: true });
         }
         if (url.pathname === '/api/chat') {
           if (!sessionOk(req)) return send(res, 401, { error: 'sign in' });
