@@ -140,7 +140,14 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 Claude's own state notes are in `docs/trial-handoff.md` (read that first when resuming). This section is what **you** do or decide. Finished things are not listed.
 
-**Z1. Waiting for you (Claude is ready; each is a host change)**
+**Z0. Waiting for you on the new install (tenant `lumen` on `hive`, `david@hive.tail1527b2.ts.net`; verify PASS, the model answers)**
+1. **Save the backup password** (own terminal on the server; never in chat): `cd ~/hive-infra && scripts/hive backup-key lumen`, store the password in your password manager, then `scripts/hive backup-key lumen --acknowledge`. *Done when:* `scripts/hive verify` no longer lists "PENDING: copy the restic password off this machine".
+2. **Say hello to the concierge:** `bash ~/hive-infra/scripts/install-hive.sh chat`. *Done when:* it answers.
+3. **Passwordless sudo is ON (test only):** `bash ~/test-sudo.sh status`; `bash ~/test-sudo.sh off` removes it. It goes away with the next wipe.
+4. **Telegram on `lumen` (later, when you have a token):** in Telegram message @BotFather, `/newbot`, copy the token. Then tell Claude "declare Telegram for lumen" (a one-line declaration and an apply); then in your own terminal on the server `scripts/hive channel-secret lumen telegram` and paste the token; then Claude restarts NanoClaw and walks the pairing. The same five steps as the maple item below, with `lumen` for `maple`.
+5. **Next decisions for `lumen`:** Y1 to Y4 below (Lumen's persona, importing the vault, the channel on day one).
+
+**Z1. (old, maple) Waiting for you (Claude is ready; each is a host change)**
 00. **Answer the pending approval card on maple** (the live proof of shim approval; I may not answer it myself). In a terminal on the spare: `sudo -u maple bash -lc 'cd ~/nanoclaw && export PATH=/opt/hive/node/current/bin:$PATH && corepack pnpm run chat "approve 6nho98"'` (or `reject 6nho98`). Approving runs the concierge's backup once and the concierge is told the result; rejecting runs nothing. *Done when:* the reply says the backup ran (or was refused). (2026-12-14: you decided `backup/now` should NOT need approval, so I removed it from `nanoclaw_shims.approval` on maple and applied; verify PASS. The card is now a leftover test: answering it is optional and harmless, and it goes stale after 24 hours either way. The approval feature stays available for any shim you list under `nanoclaw_shims.approval`.)
 0. **Try Telegram on maple** (hive-v0.1.15 is applied; maple declares `channels: [telegram]`; the token is yours alone, Claude never sees it):
    1. In Telegram, message @BotFather, send `/newbot`, follow the prompts, copy the token.
