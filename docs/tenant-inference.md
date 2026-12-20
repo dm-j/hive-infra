@@ -60,7 +60,7 @@ should pick up the new file on its next request without a restart (seen on the s
 restart that tenant's router container (ask Claude: it is a host change that needs your go-ahead).
 
 ### 3.3 Give the tenant the key for it
-In the tenant's own OneCLI dashboard (the tunnel line the installer shows; **Secrets**, **Add secret**, Generic Secret):
+Either in the tenant's **web page** (sign in, "Keys for model providers": name, the host, how the key is sent, the key; the owner can do this without the administrator, once the secret box is deployed: `docs/web-page.md`), or in the tenant's own OneCLI dashboard (the tunnel line the installer shows; **Secrets**, **Add secret**, Generic Secret):
 
 | Field | Value |
 |---|---|
