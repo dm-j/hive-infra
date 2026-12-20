@@ -18,6 +18,7 @@ say() { printf '\n== %s\n' "$*"; }
 ok()  { printf '   ok: %s\n' "$*"; }
 die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
 
+echo "== Hive: add a tenant. Where the install has got to:  bash $REPO/scripts/install-hive.sh whereami"
 [[ -t 0 && -t 1 ]] || die "this needs an interactive terminal (it asks questions)."
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
 . /etc/os-release
