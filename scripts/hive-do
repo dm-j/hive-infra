@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Short commands for the things an operator does most. The installer links each name below into /usr/local/bin, so you type just the name:
 #   hive-add-tenant     create a tenant (asks its questions)
-#   hive-chat --concierge [TENANT]   talk to a tenant's concierge (you say who you want to talk to)
+#   hive-chat --concierge TENANT    talk to that tenant's concierge (you say whose)
 #   hive-verify         check the host (the last line should say VERIFY: PASS)
 #   hive-update         update Hive itself: newest code, a dry run, then (when you type apply) apply and verify
 #   hive-install        run (or re-run) the installer; it carries on where it stopped
@@ -17,9 +17,14 @@ case $name in
   add-tenant) exec "$REPO/scripts/hive" tenant add "$@" ;;
   chat)
     case ${1:-} in
-      --concierge) shift; exec bash "$REPO/scripts/install-hive.sh" chat "$@" ;;
-      "") echo "Who do you want to talk to?   hive-chat --concierge [TENANT]   (the concierge finishes setting up a tenant and can create agents)" >&2; exit 1 ;;
-      *)  echo "Only the concierge can be talked to from here for now:   hive-chat --concierge [TENANT]" >&2; exit 1 ;;
+      --concierge)
+        shift
+        have=$(cd /etc/hive/tenants.d 2>/dev/null && ls *.json 2>/dev/null | sed 's/\.json$//' | paste -sd' ' -) || have=''
+        if [[ -z ${1:-} ]]; then echo "Whose concierge?   hive-chat --concierge TENANT   (tenants on this machine: ${have:-none yet; create one with hive-add-tenant})" >&2; exit 1; fi
+        if [[ " $have " != *" $1 "* ]]; then echo "There is no tenant '$1' on this machine (tenants: ${have:-none})." >&2; exit 1; fi
+        exec bash "$REPO/scripts/install-hive.sh" chat "$@" ;;
+      "") echo "Who do you want to talk to?   hive-chat --concierge TENANT   (the concierge finishes setting up a tenant and can create agents)" >&2; exit 1 ;;
+      *)  echo "Only the concierge can be talked to from here for now:   hive-chat --concierge TENANT" >&2; exit 1 ;;
     esac ;;
   update)
     cd "$REPO"
