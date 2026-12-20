@@ -54,15 +54,35 @@ ok "git is installed"
 say "Remote login (ssh), so you can carry on from your own PC"
 if ! dpkg -s openssh-server >/dev/null 2>&1; then sudo apt-get install -y openssh-server >/dev/null; fi
 sudo systemctl enable --now ssh >/dev/null 2>&1 || true
-# Public keys only: a file `authorized_keys` beside this script (one `.pub` line per device). A private key must never be on the stick.
+# Public keys only. A private key must never be on the stick or typed here.
+KEYRE='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9]+|sk-ssh-ed25519@openssh.com) '
+add_keys() {   # reads lines on stdin; adds each public-key line not already allowed; prints how many were added
+  mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; touch "$HOME/.ssh/authorized_keys"; chmod 600 "$HOME/.ssh/authorized_keys"
+  local k n=0
+  while IFS= read -r k; do
+    k=${k%$'\r'}
+    [[ $k =~ $KEYRE ]] || continue
+    grep -qxF "$k" "$HOME/.ssh/authorized_keys" || { printf '%s\n' "$k" >>"$HOME/.ssh/authorized_keys"; n=$((n+1)); }
+  done
+  echo "$n"
+}
 if [[ -f $HERE/authorized_keys ]]; then
   if grep -q 'PRIVATE KEY' "$HERE/authorized_keys"; then die "authorized_keys on the stick holds a PRIVATE key. Remove it from the stick and use a copy of the .pub file instead."; fi
-  mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; touch "$HOME/.ssh/authorized_keys"; chmod 600 "$HOME/.ssh/authorized_keys"
-  n=0; while IFS= read -r k; do
-    [[ $k =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9]+|sk-ssh-ed25519@openssh.com)\  ]] || continue
-    grep -qxF "$k" "$HOME/.ssh/authorized_keys" || { printf '%s\n' "$k" >>"$HOME/.ssh/authorized_keys"; n=$((n+1)); }
-  done <"$HERE/authorized_keys"
-  ok "your public key(s) are allowed to log in ($n added)"
+  ok "your public key(s) from the stick are allowed to log in ($(add_keys <"$HERE/authorized_keys") added)"
+fi
+# No key yet (no stick, or a different PC): offer to take one now, so a remote helper or your own PC can log in without the keyboard.
+if [[ -t 0 ]] && ! grep -qE "$KEYRE" "$HOME/.ssh/authorized_keys" 2>/dev/null; then
+  echo "   Optional: let your own PC log in with a key (no password). Paste ONE public key line (it starts with ssh-ed25519), or your GitHub"
+  echo "   user name (its published keys are used), or just press Enter to skip. Never a private key."
+  read -r -p "   public key or GitHub name: " answer || answer=""
+  answer=${answer%$'\r'}
+  if [[ -z $answer ]]; then echo "   skipped."
+  elif [[ $answer == *"PRIVATE KEY"* ]]; then echo "   That is a private key. Not used. Keep it secret and never paste it anywhere; revoke it if it was shown."
+  elif [[ $answer =~ $KEYRE ]]; then ok "key added ($(printf '%s\n' "$answer" | add_keys) new)"
+  elif [[ $answer =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]]; then
+    keys=$(curl -fsS --max-time 15 "https://github.com/$answer.keys" 2>/dev/null || true)
+    if [[ -n $keys ]]; then ok "$answer's published GitHub keys added ($(printf '%s\n' "$keys" | add_keys) new)"; else echo "   No keys found for '$answer' on GitHub (or no network). Skipped."; fi
+  else echo "   Not recognised as a public key or a GitHub name. Skipped."; fi
 fi
 if systemctl is-active --quiet ssh; then
   ok "the ssh server is running"
