@@ -97,3 +97,6 @@ cd ~/hive-infra && bash scripts/export-local-changes.sh . ~/local-changes
 It writes `uncommitted.patch` (edits and new files), `commits/*.patch` (local commits not upstream) and `STATUS.txt`, changes nothing in the checkout, and warns if the
 patch looks like it holds a secret (read it first). Copy the folder to a development checkout, then `git am commits/*.patch` and `git apply --index uncommitted.patch`,
 review, commit on a branch and push.
+
+### 2026-12-20, second blank install: the stale Docker socket came back
+The fix of 2026-12-19 looked at the Docker unit before the install, so on a first apply (package not yet there) it was skipped, and the package's one start of the system daemon left `/run/docker.sock` behind: verify failed "No rootful Docker daemon socket". Fixed by looking again after the install (`Is the Docker unit there now?`). Lesson: a check that gates a cleanup must be taken after the thing it cleans up after. Also learnt: the installer now prints the failing task result on screen (`FAILED: fatal: ...`), and the bootstrap leaves no ssh key for a remote helper when there is no stick (see my-todo).
