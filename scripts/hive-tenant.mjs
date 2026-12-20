@@ -109,12 +109,12 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
       nanoclaw: true,
       // The browser page (docs/web-page.md): on by default, loopback only, published on the tailnet when Tailscale runs. No password until the operator runs `scripts/hive web-password`.
       web: { port: 8480 + n },
-      nanoclaw_shims: { ceiling: ['agent/list', 'backup/now', 'tenant/status'] },
+      nanoclaw_shims: { ceiling: ['agent/list', 'backup/now', 'operator/request', 'tenant/status'] },
       restic: { adhoc: true },
       home_timezone: timezone,
       ssh_keys: [],
       agents: [{
-        folder: 'concierge', name: 'Concierge', template: 'hive/concierge', shims: ['agent/list', 'backup/now', 'tenant/status'],
+        folder: 'concierge', name: 'Concierge', template: 'hive/concierge', shims: ['agent/list', 'backup/now', 'operator/request', 'tenant/status'],
         config: { cli_scope: 'disabled', provider: 'pi', model: 'role/medium-worker' },
         wirings: [{ channel_type: 'cli', platform_id: 'local', instance: 'cli', name: 'CLI', unknown_sender_policy: 'public',
           engage_mode: 'pattern', engage_pattern: '.', sender_scope: 'all', ignored_message_policy: 'drop', session_mode: 'shared', priority: 0 }],

@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim; deployed into a pool only when a deployment's ceiling names operator/request).
+// Shim `operator/request`: file a request for the host operator (a new agent, a chat channel, a time zone, a capability, anything else).
+// It writes ONE JSON file into the concierge's own requests folder and nothing else: the folder is fixed here, never chosen by the caller;
+// files are created exclusively (never overwritten, never deleted); the format is validated in code (same rules as `scripts/hive requests`,
+// which validates again when the operator reads); a value that looks like a secret is refused by field name, never echoed.
+// The operator reads it with `hive-requests <tenant>`. Nothing changes because a request was filed.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const ZONE = /^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const KINDS = ['agent', 'channel', 'timezone', 'capability', 'other'];
+const SHIM_ID = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
+const SECRETISH = [/[A-Za-z0-9_-]{32,}/, /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\b\d{8,10}:[A-Za-z0-9_-]{30,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abprs]-[A-Za-z0-9-]{10,}/];
+const LIMIT = { summary: 300, about: 2000, notes: 500, text: 2000, name: 80, goal: 1000, limits: 1000, example: 300 };
+const MAX_WAITING = 40;       // requests waiting in the folder: more than this and the caller is told to wait for the operator
+const MAX_BYTES = 8000;       // the whole request
+
+const HELP = {
+  description: 'Use when the owner asks for something only the host operator can do or decide (a new assistant, a chat channel, a time zone change, a new ability), and the owner has clearly said yes. Not for anything you can do yourself.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: KINDS, description: 'What is being asked for: agent (a new assistant), channel (a chat app), timezone, capability (something an assistant cannot do yet) or other.' },
+      summary: { type: 'string', maxLength: LIMIT.summary, description: 'One plain sentence for the operator saying what the owner wants.' },
+      details: { type: 'object', description: 'The facts, by kind. agent: folder (lowercase slug), name, timezone (IANA, e.g. America/Chicago), about (up to 2000 characters), optional quiet_hours {from,to as HH:MM} and others_may_use (first names). channel: channel (lowercase name), who_may_talk (first names), optional notes. capability: agent (folder), goal, optional limits, example, existing. timezone: timezone. other: text. Never a secret of any kind.' },
+    },
+    required: ['kind', 'summary', 'details'],
+    additionalProperties: false,
+  },
+  timeoutMs: 30000,
+};
+
+function texts(value, p, out) {
+  if (typeof value === 'string') out.push([p, value]);
+  else if (Array.isArray(value)) value.forEach((v, i) => texts(v, `${p}[${i}]`, out));
+  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) texts(v, p ? `${p}.${k}` : k, out);
+}
+
+// The same rules as scripts/hive-requests.mjs (version 1). Returns a list of problems; empty means valid. A secret-looking value is named by field only.
+function validate(r) {
+  const errors = [];
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return ['the request must be an object'];
+  if (!KINDS.includes(r.kind)) errors.push(`kind must be one of ${KINDS.join(', ')}`);
+  if (typeof r.summary !== 'string' || !r.summary.trim() || r.summary.length > LIMIT.summary) errors.push('summary: one sentence, up to 300 characters');
+  const d = r.details;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) { errors.push('details must be an object'); return errors; }
+  const only = (allowed) => { for (const k of Object.keys(d)) if (!allowed.includes(k)) errors.push(`details: unknown field ${k}`); };
+  const str = (k, max, required = true) => {
+    if (d[k] === undefined) { if (required) errors.push(`details.${k} is required`); return; }
+    if (typeof d[k] !== 'string' || !d[k].trim() || d[k].length > max) errors.push(`details.${k}: text up to ${max} characters`);
+  };
+  const names = (k, required = false) => {
+    if (d[k] === undefined) { if (required) errors.push(`details.${k} is required`); return; }
+    if (!Array.isArray(d[k]) || d[k].length > 20 || d[k].some((n) => typeof n !== 'string' || !n.trim() || n.length > 40)) errors.push(`details.${k}: up to 20 short names`);
+  };
+  const zone = (k) => {
+    if (d[k] === undefined) { errors.push(`details.${k} is required`); return; }
+    if (typeof d[k] !== 'string' || !ZONE.test(d[k])) errors.push(`details.${k} must be an IANA zone such as America/Chicago`);
+  };
+  if (r.kind === 'agent') {
+    only(['folder', 'name', 'timezone', 'quiet_hours', 'about', 'others_may_use']);
+    if (typeof d.folder !== 'string' || !SLUG.test(d.folder)) errors.push('details.folder must be a lowercase slug');
+    str('name', LIMIT.name); zone('timezone'); str('about', LIMIT.about); names('others_may_use');
+    if (d.quiet_hours !== undefined) {
+      const q = d.quiet_hours;
+      if (!q || typeof q !== 'object' || !HHMM.test(q.from || '') || !HHMM.test(q.to || '') || Object.keys(q).length !== 2) errors.push('details.quiet_hours must be {"from": "HH:MM", "to": "HH:MM"}');
+    }
+  } else if (r.kind === 'channel') {
+    only(['channel', 'who_may_talk', 'notes']);
+    if (typeof d.channel !== 'string' || !SLUG.test(d.channel)) errors.push('details.channel must be a lowercase name');
+    names('who_may_talk', true); str('notes', LIMIT.notes, false);
+  } else if (r.kind === 'capability') {
+    only(['agent', 'goal', 'limits', 'example', 'existing']);
+    if (typeof d.agent !== 'string' || !SLUG.test(d.agent)) errors.push('details.agent must be a lowercase slug');
+    str('goal', LIMIT.goal); str('limits', LIMIT.limits, false); str('example', LIMIT.example, false);
+    if (d.existing !== undefined && (typeof d.existing !== 'string' || !SHIM_ID.test(d.existing))) errors.push('details.existing must be a shim id such as journal/append');
+  } else if (r.kind === 'timezone') {
+    only(['timezone']); zone('timezone');
+  } else if (r.kind === 'other') {
+    only(['text']); str('text', LIMIT.text);
+  }
+  const all = [];
+  texts(r, '', all);
+  for (const [p, v] of all) if (SECRETISH.some((re) => re.test(v))) errors.push(`${p}: looks like a secret (value not shown); requests must never contain one`);
+  return errors;
+}
+
+// <home>/nanoclaw-shims/state/<folder> -> <home>/nanoclaw/groups/concierge/requests (fixed: the caller never names a path).
+function requestsDir(env = process.env) {
+  if (env.HIVE_REQUESTS_DIR) return env.HIVE_REQUESTS_DIR;
+  const state = env.NANOCLAW_SHIM_STATE_DIR;
+  if (!state) throw new Error('not run by NanoClaw (no state directory)');
+  return path.join(path.dirname(path.dirname(path.dirname(state))), 'nanoclaw', 'groups', 'concierge', 'requests');
+}
+
+function slugFor(r) {
+  const d = r.details;
+  const base = [r.kind, d.folder || d.channel || d.agent || ''].filter(Boolean).join('-')
+    || r.kind;
+  const s = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return s || 'request';
+}
+
+function file(args, env = process.env, now = new Date()) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw Object.assign(new Error('the arguments must be an object'), { problems: ['the arguments must be an object'] });
+  for (const k of Object.keys(args)) if (!['kind', 'summary', 'details'].includes(k)) throw Object.assign(new Error('unknown field'), { problems: [`unknown field ${k}`] });
+  const r = { version: 1, kind: args.kind, summary: args.summary, created: now.toISOString(), details: args.details };
+  const problems = validate(r);
+  if (problems.length) throw Object.assign(new Error('invalid'), { problems });
+  const body = JSON.stringify(r, null, 2) + '\n';
+  if (Buffer.byteLength(body) > MAX_BYTES) throw Object.assign(new Error('too big'), { problems: [`the request is too long (more than ${MAX_BYTES} bytes)`] });
+  const dir = requestsDir(env);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o775 });
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('the requests folder is not a plain folder');
+  if (fs.readdirSync(dir).filter((f) => f.endsWith('.json')).length >= MAX_WAITING) throw new Error('the operator already has many requests waiting; ask the owner to wait for them to be read');
+  const day = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const slug = slugFor(r);
+  for (let i = 1; i <= 20; i++) {
+    const name = `${day}-${slug}${i > 1 ? `-${i}` : ''}.json`;
+    try {
+      fs.writeFileSync(path.join(dir, name), body, { flag: 'wx', mode: 0o664 });   // exclusive: never overwrites
+      return name;
+    } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  throw new Error('could not find a free file name');
+}
+
+if (require.main === module) {
+  if (process.argv[2] === '--help') { process.stdout.write(JSON.stringify(HELP) + '\n'); process.exit(0); }
+  try {
+    let args;
+    try { args = JSON.parse(process.argv[2] ?? ''); } catch { throw Object.assign(new Error('bad arguments'), { problems: ['the arguments must be JSON'] }); }
+    const name = file(args);
+    process.stdout.write(`Request filed (${name}). The operator reads it and decides; nothing has changed yet. Tell the owner it needs the host owner, and not to expect a time.\n`);
+  } catch (e) {
+    if (e.problems) process.stderr.write(`The request was not filed. Fix these and try again: ${e.problems.join('; ')}.\n`);
+    else process.stderr.write(`The request was not filed: ${e.message}. Tell the owner the operator should be told another way.\n`);
+    process.exit(1);
+  }
+} else {
+  module.exports = { validate, file, HELP, requestsDir };
+}
