@@ -25,6 +25,22 @@ ok()   { printf '   ok: %s\n' "$*"; }
 die()  { printf '\nSTOPPED: %s\nThe full output is in %s\nFix that, then run this script again: it carries on where it stopped.\n' "$*" "$LOG" >&2; exit 1; }
 warn() { printf '   WARNING: %s
 ' "$*" >&2; }
+# Always run the latest code: when started from the clone, fetch the current branch first and, if it moved, start the new copy of this script.
+# (One function, so bash has read all of it before the file on disk changes.) Skipped: HIVE_NO_UPDATE=1; local edits; no network; a script outside the clone.
+self_update() {
+  [[ ${HIVE_NO_UPDATE:-} == 1 || ${HIVE_UPDATED:-} == 1 ]] && return 0
+  local here before after
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  [[ -d $here/.git ]] || return 0
+  git -C "$here" diff --quiet HEAD 2>/dev/null || { echo "   (not updating: this copy has local changes)"; return 0; }
+  before=$(git -C "$here" rev-parse HEAD)
+  timeout 60 git -C "$here" pull --ff-only -q 2>/dev/null || { echo "   (could not fetch the latest code; carrying on with this copy)"; return 0; }
+  after=$(git -C "$here" rev-parse HEAD)
+  [[ $before == "$after" ]] && return 0
+  echo "   updated to the latest code ($(git -C "$here" log -1 --format=%h)); starting it"
+  HIVE_UPDATED=1 exec bash "$here/scripts/install-hive.sh" "$@"
+}
+self_update "$@"
 # >>> progress (tests/progress.test.sh extracts this block)
 # Long steps show a heartbeat every HB_INTERVAL seconds, so a quiet download or build is never mistaken for a hang.
 HB_INTERVAL=${HB_INTERVAL:-30}
