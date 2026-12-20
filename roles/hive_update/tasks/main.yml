@@ -1,12 +1,18 @@
 # Dormant unless `hive_update_schedule` is set (a systemd OnCalendar value, local time; declared in group_vars because `verify` reads it).
 - name: The update command (root-owned; the timer never runs anything from a user's clone)
   ansible.builtin.copy:
-    src: hive-update
-    dest: /usr/local/sbin/hive-update
+    src: hive-os-update
+    dest: /usr/local/sbin/hive-os-update
     owner: root
     group: root
     mode: "0755"
   when: hive_update_schedule | length > 0
+
+# The command was called hive-update until 2026-12-20; that name now means "update Hive itself" (scripts/hive-do), so the old file is removed.
+- name: The old name of the update command is gone
+  ansible.builtin.file:
+    path: /usr/local/sbin/hive-update
+    state: absent
 
 - name: Update service and timer units
   ansible.builtin.template:

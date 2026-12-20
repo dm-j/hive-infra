@@ -3,6 +3,7 @@
 #   hive-add-tenant     create a tenant (asks its questions)
 #   hive-chat [TENANT]  talk to a tenant's concierge
 #   hive-verify         check the host (the last line should say VERIFY: PASS)
+#   hive-update         update Hive itself: newest code, a dry run, then (when you type apply) apply and verify
 #   hive-install        run (or re-run) the installer; it carries on where it stopped
 #   hive-whereami       how far the install has got, and what to do next (changes nothing)
 #   hive-commands       this list
@@ -15,9 +16,19 @@ name=$(basename "$0"); name=${name#hive-}
 case $name in
   add-tenant) exec "$REPO/scripts/hive" tenant add "$@" ;;
   chat)       exec bash "$REPO/scripts/install-hive.sh" chat "$@" ;;
+  update)
+    cd "$REPO"
+    git diff --quiet HEAD || { echo "STOPPED: $REPO has local changes; not updating over them." >&2; exit 1; }
+    git pull --ff-only
+    echo; echo "== Dry run: what the new code would change (nothing is changed yet)"
+    "$REPO/scripts/hive" dryrun
+    read -r -p "Type 'apply' to make those changes now (anything else stops here): " a
+    [[ $a == apply ]] || { echo "Nothing was changed."; exit 0; }
+    HIVE_YES=1 "$REPO/scripts/hive" apply
+    "$REPO/scripts/hive" verify ;;
   verify)     exec "$REPO/scripts/hive" verify "$@" ;;
   install)    exec bash "$REPO/scripts/install-hive.sh" "$@" ;;
   whereami)   exec bash "$REPO/scripts/install-hive.sh" whereami ;;
-  commands|help|-h|--help) sed -n '2,9p' "$self" | sed 's/^# \{0,1\}//' ;;
-  *) echo "unknown command: hive-$name" >&2; sed -n '2,9p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+  commands|help|-h|--help) sed -n '2,10p' "$self" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown command: hive-$name" >&2; sed -n '2,10p' "$self" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
 esac

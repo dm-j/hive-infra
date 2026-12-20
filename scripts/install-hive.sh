@@ -282,8 +282,8 @@ CP_DIR="$CFG/checkpoints"
 cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idempotent steps below simply run once more
 
 # Short commands (scripts/hive-do): hive-add-tenant, hive-chat, hive-verify, hive-install, hive-whereami, hive-commands.
-for c in add-tenant chat verify install whereami commands; do sudo ln -sfn "$DEST/scripts/hive-do" "/usr/local/bin/hive-$c"; done
-ok "short commands are ready: hive-add-tenant, hive-chat, hive-verify, hive-whereami (list: hive-commands)"
+for c in add-tenant chat verify update install whereami commands; do sudo ln -sfn "$DEST/scripts/hive-do" "/usr/local/bin/hive-$c"; done
+ok "short commands are ready: hive-add-tenant, hive-chat, hive-verify, hive-update, hive-whereami (list: hive-commands)"
 
 say "Writing this machine's settings (outside the repository)"
 # A second machine of the owner's that serves models (Ollama for embeddings; a big local model for digests) is optional. Kept across runs: asked once.
