@@ -262,7 +262,7 @@ tailscale_join() {
     sudo tailscale up 2>&1 | while IFS= read -r line; do
       printf '%s\n' "$line"
       if [[ $line =~ (https://[^[:space:]]+) ]] && command -v qrencode >/dev/null; then
-        qrencode -t ANSIUTF8 -m 2 -s 1 "${BASH_REMATCH[1]}" || true
+        bash "$DEST/scripts/lib/qr-show.sh" "${BASH_REMATCH[1]}"
       fi
     done || true
     [[ ${PIPESTATUS[0]} == 0 ]] || echo "   Not joined. Later: sudo tailscale up"
@@ -271,7 +271,7 @@ tailscale_join() {
       ts_name=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)
       ok "joined the tailnet; from your PC (also on the tailnet):  ssh $USER@$ts_name"
       # For a phone ssh app: this link opens a connection to the machine.
-      command -v qrencode >/dev/null && { echo "   Scan to open an ssh connection from a phone on the tailnet:"; qrencode -t ANSIUTF8 -m 2 -s 1 "ssh://$USER@$ts_name" || true; }
+      command -v qrencode >/dev/null && { echo "   Scan to open an ssh connection from a phone on the tailnet:"; bash "$DEST/scripts/lib/qr-show.sh" "ssh://$USER@$ts_name"; }
     else warn "Tailscale is not joined: the page, remote access and the tailnet address will not work until it is."; fi
   fi
 }

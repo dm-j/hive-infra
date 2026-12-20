@@ -33,9 +33,9 @@
     state: present
   when: hive_tailscale_enabled | bool and (not ansible_check_mode or hive_tailscaled.stat.exists)
 
-- name: qrencode is installed (the installer shows the Tailscale sign-in address as a QR code)
+- name: QR code tools are installed (the installer shows addresses as a QR code: text, or a picture on the machine's own screen)
   ansible.builtin.apt:
-    name: qrencode
+    name: [qrencode, fbi, imagemagick, fonts-dejavu-core]
     state: present
   when: hive_tailscale_enabled | bool
 
