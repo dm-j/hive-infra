@@ -20,12 +20,20 @@
 
 # Stopping the units leaves the socket file behind when the daemon had created it (the package starts it once on install). A file with no
 # listener is harmless but is exactly what verify checks for, so remove it once the daemon is stopped.
+# (Looked at again here: on a first apply the package, and so the unit, only exists after the install above.)
+- name: Is the Docker unit there now?
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system/docker.service
+  register: hive_docker_unit_now
+  check_mode: false
+
 - name: Is the system Docker daemon still running?
   ansible.builtin.command: systemctl is-active --quiet docker.service
   register: hive_docker_active
   changed_when: false
   failed_when: false
-  when: hive_docker_unit.stat.exists
+  check_mode: false
+  when: hive_docker_unit_now.stat.exists
 
 - name: Stale system Docker socket file is removed (no daemon is listening on it)
   ansible.builtin.file:
@@ -33,7 +41,7 @@
     state: absent
   loop:
     - /run/docker.sock
-  when: hive_docker_unit.stat.exists and hive_docker_active.rc | default(0) != 0
+  when: hive_docker_unit_now.stat.exists and hive_docker_active.rc | default(0) != 0
 
 - name: Look up the docker group
   ansible.builtin.getent:
