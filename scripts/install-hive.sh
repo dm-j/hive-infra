@@ -125,7 +125,7 @@ tenants_declared() { local f; for f in /etc/hive/tenants.d/*.json; do [[ -e $f ]
 resolve_tenant() {
   [[ -z $TENANT ]] || return 0
   local t n; t=$(tenants_declared); n=$(wc -w <<<"$t")
-  if [[ $n == 0 ]]; then echo "There is no tenant on this machine yet. Create one with:  scripts/hive tenant add" >&2; exit 1
+  if [[ $n == 0 ]]; then echo "There is no tenant on this machine yet. Create one with:  hive-add-tenant" >&2; exit 1
   elif [[ $n == 1 ]]; then TENANT=$t
   else TENANT=$(ask "Which tenant ($(echo $t))?"); fi
 }
@@ -197,7 +197,8 @@ fi
 
 remove_token
 
-say "Done. Starting a chat with the concierge. Say hello. Press Ctrl+D to leave; to talk again later run:  hive-chat"
+say "The Concierge is ready to work to finish setting up your tenant. If you'd like to create a new agent, just say so."
+echo "   Say hello. Press Ctrl+D to leave; to talk to the concierge again later run:  hive-chat --concierge"
 start_chat
 }
 
@@ -283,7 +284,7 @@ cp_migrate_legacy   # the old empty done-* markers recorded no inputs; the idemp
 
 # Short commands (scripts/hive-do): hive-add-tenant, hive-chat, hive-verify, hive-install, hive-whereami, hive-commands.
 for c in add-tenant chat verify update install whereami commands; do sudo ln -sfn "$DEST/scripts/hive-do" "/usr/local/bin/hive-$c"; done
-ok "short commands are ready: hive-add-tenant, hive-chat, hive-verify, hive-update, hive-whereami (list: hive-commands)"
+ok "short commands are ready: hive-add-tenant, hive-chat --concierge, hive-verify, hive-update, hive-whereami (list: hive-commands)"
 
 say "Writing this machine's settings (outside the repository)"
 # A second machine of the owner's that serves models (Ollama for embeddings; a big local model for digests) is optional. Kept across runs: asked once.
@@ -382,7 +383,7 @@ tailscale_join   # normally already done at the start of this run; this catches 
 
 if [[ -n $(tenants_declared) ]]; then
   remove_token
-  say "Done. This machine already has tenant(s): $(tenants_declared | tr '\n' ' '). Another:  hive-add-tenant     To talk to one:  hive-chat"
+  say "Done. This machine already has tenant(s): $(tenants_declared | tr '\n' ' '). Another:  hive-add-tenant     To talk to a tenant's concierge:  hive-chat --concierge"
   exit 0
 fi
 say "Your first tenant"
@@ -407,4 +408,4 @@ if [[ -d $CFG/seed && -n $(tenants_declared) ]]; then
   fi
 fi
 remove_token
-say "Done. Another tenant later:  hive-add-tenant     To talk to one:  hive-chat"
+say "Done. Another tenant later:  hive-add-tenant     To talk to a tenant's concierge:  hive-chat --concierge"
