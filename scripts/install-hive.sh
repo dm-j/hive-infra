@@ -223,7 +223,25 @@ export GIT_TERMINAL_PROMPT=0   # git must fail with a message, never wait on a h
 [[ $EUID -ne 0 ]] || die "run this as your normal user, not as root (and not with sudo in front)."
 . /etc/os-release
 [[ ${ID:-} == debian && ${VERSION_ID:-} == 13 ]] || die "this needs Debian 13; this is ${PRETTY_NAME:-unknown}."
-{ sudo -n true 2>/dev/null || sudo -v; } || die "your user cannot use sudo. In the Debian installer, leave the root password empty so the first user gets sudo."
+# Asked ONCE for the whole run: the password goes to a 0600 file in the runtime directory (memory-backed), shared with every scripts/hive this run
+# starts (HIVE_SUDO_PWFILE), and shredded when the installer ends. Passwordless sudo needs none.
+sudo_once() {
+  sudo -n -k true 2>/dev/null && return 0
+  local dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} pw tries
+  [[ -d $dir && -w $dir ]] || return 1
+  SUDO_PWFILE=$(umask 077; mktemp "$dir/hive-sudo.XXXXXX")
+  trap 'shred -u "$SUDO_PWFILE" 2>/dev/null || rm -f "$SUDO_PWFILE"' EXIT
+  for tries in 1 2 3; do
+    read -r -s -p "[sudo] password for $USER (asked once for the whole install): " pw <"${HIVE_TTY:-/dev/tty}" || return 1
+    echo
+    printf '%s\n' "$pw" >"$SUDO_PWFILE"; unset pw
+    sudo -k
+    if sudo -S -p '' -v <"$SUDO_PWFILE" 2>/dev/null; then export HIVE_SUDO_PWFILE=$SUDO_PWFILE; return 0; fi
+    echo "   That password was not accepted." >&2
+  done
+  return 1
+}
+sudo_once || die "your user cannot use sudo (or the password was not accepted). In the Debian installer, leave the root password empty so the first user gets sudo."
 getent hosts github.com >/dev/null || die "cannot reach github.com: check the network cable and the internet connection."
 ok "Debian 13, sudo works, internet works (user: $USER)"
 # Keep sudo's password cached for the whole run, so the later steps (whose output goes to the log) never stop on a hidden prompt.

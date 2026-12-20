@@ -107,8 +107,9 @@ load_private() {
 }
 
 PWFILE=""
+ADOPTED=0  # 1 when the password file belongs to the installer (HIVE_SUDO_PWFILE): it is not ours to delete
 NOPASS=0   # 1 when sudo needs no password (then no password file is created)
-cleanup() { [[ -n $PWFILE && -f $PWFILE ]] && shred -u "$PWFILE" 2>/dev/null || rm -f "$PWFILE"; }
+cleanup() { [[ $ADOPTED == 1 ]] && return 0; [[ -n $PWFILE && -f $PWFILE ]] && shred -u "$PWFILE" 2>/dev/null || rm -f "$PWFILE"; }
 trap cleanup EXIT
 
 need_sudo() {
@@ -117,6 +118,8 @@ need_sudo() {
   # -k: ignore any cached password. A cached one makes a plain `sudo -n true` succeed here, but Ansible runs without this terminal and cannot use it
   # (it then fails with "a password is required"). Only truly passwordless sudo may skip the password prompt.
   if sudo -n -k true 2>/dev/null; then NOPASS=1; return; fi
+  # The installer asks for the password once and shares the file with every scripts/hive it starts (HIVE_SUDO_PWFILE, 0600, in the runtime directory).
+  if [[ -n ${HIVE_SUDO_PWFILE:-} && -r $HIVE_SUDO_PWFILE ]] && sudo -S -p '' -v <"$HIVE_SUDO_PWFILE" 2>/dev/null; then PWFILE=$HIVE_SUDO_PWFILE; ADOPTED=1; return; fi
   local dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
   PWFILE=$(umask 077; mktemp "$dir/hive-infra.XXXXXX")
   local pw
