@@ -70,7 +70,7 @@
     set -e
     command -v tailscale >/dev/null || { echo skipped-no-tailscale; exit 0; }
     tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"' || { echo skipped-not-running; exit 0; }
-    # The serve rule is keyed by this machine's tailnet name: if the machine was renamed, the old rule stays and answers nothing
+    # The serve rule is keyed by the tailnet name of this machine: if the machine was renamed, the old rule stays and answers nothing
     # (the browser shows ERR_SSL_PROTOCOL_ERROR). So the rule must name the CURRENT name, or it is replaced.
     me=$(tailscale status --json 2>/dev/null | grep -m1 '"DNSName"' | sed -E 's/.*"DNSName": *"([^"]*)".*/\1/; s/\.$//')
     if tailscale serve status --json 2>/dev/null | grep -q "127.0.0.1:{{ dep.web.port }}" \
