@@ -140,7 +140,7 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 Claude's own state notes are in `docs/trial-handoff.md` (read that first when resuming). This section is what **you** do or decide. Finished things are not listed.
 
-**Z0. Waiting for you on the new install (tenant `lumen` on the spare, which is `hive-2` in your tailnet: `david@hive-2.tail1527b2.ts.net` (`hive` is the LIVE host; never use that name for the spare); verify PASS, the model answers)**
+**Z0. Waiting for you on the new install (tenant `lumen` on the spare, `david@hive.tail1527b2.ts.net` or its tailnet address `100.75.32.69` (check with `tailscale status`: the name and address change when the machine is wiped and joined again); verify PASS, the model answers)**
 1. **Save the backup password** (own terminal on the server; never in chat): `cd ~/hive-infra && scripts/hive backup-key lumen`, store the password in your password manager, then `scripts/hive backup-key lumen --acknowledge`. *Done when:* `scripts/hive verify` no longer lists "PENDING: copy the restic password off this machine".
 2. **Say hello to the concierge:** `bash ~/hive-infra/scripts/install-hive.sh chat`. *Done when:* it answers.
 3. **Passwordless sudo is ON (test only):** `bash ~/test-sudo.sh status`; `bash ~/test-sudo.sh off` removes it. It goes away with the next wipe.
