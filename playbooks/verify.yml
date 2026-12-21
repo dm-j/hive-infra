@@ -1593,7 +1593,9 @@
         echo "auth=$(stat -c '%U %a' {{ item.home }}/.config/hive-web/auth.json 2>/dev/null || echo none)"
         echo "active=$(sudo -u {{ item.name }} env XDG_RUNTIME_DIR=/run/user/{{ item.uid }} systemctl --user is-active hive-web.service 2>&1)"
         echo "listen=$(ss -ltnH 'sport = :{{ item.web.port }}' | awk '{print $4}' | sort -u | tr '\n' ' ')"
-        echo "published=$(if command -v tailscale >/dev/null && tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then tailscale serve status --json 2>/dev/null | grep -c '127.0.0.1:{{ item.web.port }}'; else echo na; fi)"
+        # Counted by the CURRENT tailnet name: a rule left over under an old name is harmless and must not fail the check.
+        me=$(tailscale status --json 2>/dev/null | grep -m1 '"DNSName"' | sed -E 's/.*"DNSName": *"([^"]*)".*/\1/; s/\.$//')
+        echo "published=$(if command -v tailscale >/dev/null && tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then tailscale serve status --json 2>/dev/null | grep -c "\"$me:{{ item.web.port }}\""; else echo na; fi)"
         code() { ( exec 3<>/dev/tcp/127.0.0.1/{{ item.web.port }} 2>/dev/null && printf 'GET %s HTTP/1.0\r\nHost: x\r\n\r\n' "$1" >&3 && head -1 <&3 | cut -d' ' -f2 ) || echo err; }
         echo "anon_root=$(code /)"
         echo "anon_status=$(code /api/status)"

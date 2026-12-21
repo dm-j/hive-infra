@@ -76,7 +76,6 @@
     if tailscale serve status --json 2>/dev/null | grep -q "127.0.0.1:{{ dep.web.port }}" \
        && { [ -z "$me" ] || tailscale serve status --json 2>/dev/null | grep -q "$me:{{ dep.web.port }}"; }; then echo unchanged
     else
-      tailscale serve --https={{ dep.web.port }} off >/dev/null 2>&1 || true
       tailscale serve --bg --https={{ dep.web.port }} http://127.0.0.1:{{ dep.web.port }} >/dev/null; echo changed
     fi
   register: web_serve
