@@ -186,7 +186,12 @@ case "$CMD" in
   verify)
     need_sudo
     play verify playbooks/verify.yml "$@"
-    PENDING=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/$STAMP-verify.log" | grep -E "^ +msg: '?PENDING: " | sed -E "s/^ +msg: '?PENDING: //; s/'$//" | sort -u || true)
+    # A long msg is wrapped by Ansible over several indented lines: join them back into one.
+    PENDING=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/$STAMP-verify.log" | awk '
+      /^ +msg: .?PENDING: /{ if (cur!="") print cur; sub(/^ +msg: .?PENDING: /,""); cur=$0; next }
+      cur!="" && /^ +[^ ]/ && !/^ +(msg|changed|skipping|ok|failed|item):/ && !/^(TASK|PLAY)/ { sub(/^ +/,""); cur=cur " " $0; next }
+      cur!="" { print cur; cur="" }
+      END { if (cur!="") print cur }' | sed -E "s/'$//" | sort -u || true)
     if [[ $LAST_RC -eq 0 && $LAST_FAILED == 0 && $LAST_CHANGED == 0 ]]; then
       echo; echo "VERIFY: PASS"
       if [[ -n $PENDING ]]; then echo; echo "Operator steps still pending:"; sed 's/^/  - /' <<<"$PENDING"; fi

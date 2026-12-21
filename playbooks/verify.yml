@@ -495,8 +495,8 @@
     - name: "PENDING: copy the restic password off this machine"
       ansible.builtin.debug:
         msg: >-
-          PENDING: {{ item.item.name }}: the restic password exists only on this machine. Run `scripts/hive backup-key {{ item.item.name }}`,
-          store it in your password manager, then `scripts/hive backup-key {{ item.item.name }} --acknowledge`.
+          PENDING: {{ item.item.name }}: the restic password exists only on this machine. Run `hive-backup-key {{ item.item.name }}`,
+          store it in your password manager, then `hive-backup-key {{ item.item.name }} --acknowledge`.
       loop: "{{ vr_state.results | default([]) | selectattr('stdout', 'search', 'escrow=no') | list }}"
       loop_control:
         label: "{{ item.item.name }}"
