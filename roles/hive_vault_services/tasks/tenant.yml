@@ -364,3 +364,15 @@
   become_user: "{{ dep.name }}"
   environment: "{{ hs_env }}"
   when: not ansible_check_mode and hs_inference_ok and (hs_compose is changed or hs_loaded is changed) and hs_unit is not changed
+
+# The recorder reads its config file only when it starts, and `compose up` does not notice a changed config file (it is not part of the compose
+# file). So a new agent was never recorded until someone restarted the container by hand (found 2026-12-21: Lumen made, no transcripts). Restart it
+# whenever the config changed and it is running; it works from the session databases, so it catches up.
+- name: "{{ dep.name }} | restart the transcript recorder when its config changed (it reads the config only at start)"
+  ansible.builtin.shell: |
+    if [ -n "$(docker ps -q --filter name=^transcript$)" ]; then docker restart transcript >/dev/null && echo restarted; else echo not-running; fi
+  become_user: "{{ dep.name }}"
+  environment: "{{ hs_env }}"
+  register: hs_tr_restart
+  changed_when: "'restarted' in hs_tr_restart.stdout"
+  when: not ansible_check_mode and hs_inference_ok and hs_transcript and hs_tr_cfg is changed
