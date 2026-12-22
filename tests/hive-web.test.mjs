@@ -200,3 +200,40 @@ test('the page says which tenant it is for: the account name to anyone, the owne
   assert.ok(/who/.test(JS) && /textContent/.test(JS), 'shown with textContent');
   server.close(); server.closeAllConnections?.(); rmSync(d, { recursive: true, force: true });
 });
+
+test('seekerBriefing: reads the Seeker health summary as numbers only; unreachable or an older build gives null', async () => {
+  const { seekerBriefing, collect } = await import(new URL('status.mjs', DIR).href);
+  const http = await import('node:http');
+  const d = mkdtempSync(join(tmpdir(), 'hs-'));
+  let body = { ok: true, briefing: { window_h: 24, n: 6, ok: 4, failed: 2, p50_ms: 15000, p95_ms: 24000, max_ms: 25003, resubmitted: 5, rejected_rules: { 'tag-count': 3, 'x<script>': 9, voice: 'lots' } } };
+  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(body)); });
+  const sock = pipe(d, 'seeker.sock');
+  await new Promise((r) => srv.listen(sock, r));
+  try {
+    const b = await seekerBriefing(sock);
+    assert.deepEqual(b, { hours: 24, n: 6, ok: 4, failed: 2, p50Ms: 15000, maxMs: 25003, resubmitted: 5, rules: { 'tag-count': 3 } });   // a hostile rule name or value is dropped
+    body = { ok: true };                                                // an older Seeker: no summary, so no claim either way
+    assert.equal(await seekerBriefing(sock), null);
+    assert.equal(await seekerBriefing(pipe(d, 'nothing-here.sock')), null);
+  } finally { srv.close(); rmSync(d, { recursive: true, force: true }); }
+});
+
+test('status: many failed or slow briefings become a problem; a few do not', async () => {
+  const { collect } = await import(new URL('status.mjs', DIR).href);
+  const http = await import('node:http');
+  const d = mkdtempSync(join(tmpdir(), 'hs-'));
+  let s = { n: 10, ok: 5, failed: 5, p50_ms: 9000, max_ms: 25000, resubmitted: 0, window_h: 24 };
+  const srv = http.createServer((q, r) => r.end(JSON.stringify({ briefing: s })));
+  const sock = pipe(d, 'seeker.sock');
+  await new Promise((r) => srv.listen(sock, r));
+  const cfg = { home: d, sock: pipe(d, 'no-ncl.sock'), seekerSock: sock, backupFile: join(d, 'none') };
+  try {
+    assert.ok((await collect(cfg)).problems.some((p) => /5 of 10 memory briefings failed/.test(p)));
+    s = { ...s, failed: 1, ok: 9 };
+    assert.ok(!(await collect(cfg)).problems.some((p) => /briefings/.test(p)));
+    s = { ...s, p50_ms: 30000 };
+    assert.ok((await collect(cfg)).problems.some((p) => /slow \(typically 30 s\)/.test(p)));
+    s = { n: 2, ok: 0, failed: 2, p50_ms: 30000, window_h: 24 };         // too few to say anything
+    assert.ok(!(await collect(cfg)).problems.some((p) => /briefings/.test(p)));
+  } finally { srv.close(); rmSync(d, { recursive: true, force: true }); }
+});

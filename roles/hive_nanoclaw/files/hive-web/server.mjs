@@ -19,6 +19,7 @@ export function makeServer(env = process.env) {
     cliSock: env.HIVE_CLI_SOCKET || path.join(home, 'nanoclaw', 'data', 'cli.sock'),
     backupFile: env.HIVE_BACKUP_PUBLISHED || undefined,
     oneCliUrl: env.HIVE_ONECLI_URL || '',   // the tenant's own OneCLI on loopback (the secret box); empty = the box is off
+    seekerSock: env.HIVE_SEEKER_SOCKET || path.join(home, 'vault-services', 'api', 'seeker.sock'),   // the Seeker's health summary (counts and times only)
     digestFailLog: env.HIVE_WEB_DIGEST_LOG || path.join(home, 'vault-services', 'manager', 'git', 'digest-failures.jsonl'),
   };
   // Who this page is for: written by Ansible from the tenant's declaration (root-owned, next to the code); read each time, never trusted as HTML.

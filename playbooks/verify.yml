@@ -773,6 +773,10 @@
         sj="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>console.log(r.statusCode))"
         sj="$sj.on('error',()=>console.log('down'))"
         echo "seeker.health=$(docker exec seeker node -e "$sj" 2>/dev/null || echo down)"
+        # The Seeker's own summary of its last 24 h of briefings (counts and times only): n ok failed median_ms. "none" = an older build; "down" = unreachable.
+        sb="require('http').get({socketPath:'/api/seeker.sock',path:'/health'},r=>{let b='';r.on('data',d=>b+=d);r.on('end',()=>{try{const s=JSON.parse(b).briefing;console.log(s?[s.n,s.ok,s.failed,s.p50_ms||0].join(' '):'none')}catch(e){console.log('none')}})})"
+        sb="$sb.on('error',()=>console.log('down'))"
+        echo "seeker.briefing=$(docker exec seeker node -e "$sb" 2>/dev/null || echo down)"
         echo "seeker.debug=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' seeker 2>/dev/null | grep -c '^HIVE_DEBUG_DIR=')"
         echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
         echo "transcript.netmode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' transcript 2>/dev/null || echo none-container)"
@@ -954,6 +958,19 @@
         fail_msg: "Seeker for {{ item.item.name }} deviates: {{ o }}"
         success_msg: "{{ item.item.name }}: seeker healthy; socket owned by {{ item.item.name }}, mode 600."
         quiet: true
+      loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # A heads-up, never a failure: briefings that fail or are slow make the agent answer without its memory, but nothing is broken on the host.
+    - name: "PENDING: memory briefings are failing or slow"
+      vars:
+        b: "{{ ((item.stdout_lines | select('match', '^seeker[.]briefing=') | first | default('seeker.briefing=none')).split('=', 1)[1]).split() }}"
+      ansible.builtin.debug:
+        msg: >-
+          PENDING: {{ item.item.name }}: memory briefings in the last day: {{ b[1] }} ok, {{ b[2] }} failed, median {{ ((b[3] | int) / 1000) | round | int }} s.
+          Look at the Seeker log (docker logs seeker: the "rejectedRules" field says which checks reject a draft) or the page's "Memory briefings" line.
+      when: b | length == 4 and (b[0] | int) >= 5 and ((((b[2] | int) * 10) >= ((b[0] | int) * 3)) or ((b[3] | int) > 20000))
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_seeker_tenants) | list }}"
       loop_control:
         label: "{{ item.item.name }}"

@@ -1,6 +1,7 @@
 // What the page shows about the tenant. FACTS ONLY: names, settings, counts, times. Never message text, never secrets.
 // It asks the tenant's own ncl socket a closed list of read verbs (the same list as the Concierge shims tenant/status and agent/list).
 import net from 'node:net';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -50,6 +51,31 @@ export function digestFailures(file, now = Date.now()) {
   return { last24h: n, last };
 }
 
+/**
+ * The Seeker's own summary of its last 24 h of briefings (GET /health on its socket): counts and times only, never any text. Null when the Seeker
+ * cannot be reached or is an older build with no summary, so the page simply shows nothing rather than a false "no briefings".
+ */
+export function seekerBriefing(sock, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const num = (v) => (Number.isFinite(v) ? v : null);
+    const req = http.get({ socketPath: sock, path: '/health', timeout: timeoutMs }, (res) => {
+      let b = '';
+      res.on('data', (d) => { b += d; if (b.length > 100000) req.destroy(); });
+      res.on('end', () => {
+        try {
+          const s = JSON.parse(b).briefing;
+          if (!s || typeof s !== 'object') return resolve(null);
+          const rules = {};
+          for (const [k, v] of Object.entries(s.rejected_rules ?? {})) if (/^[a-z-]{1,40}$/.test(k) && Number.isFinite(v)) rules[k] = v;
+          resolve({ hours: num(s.window_h), n: num(s.n) ?? 0, ok: num(s.ok) ?? 0, failed: num(s.failed) ?? 0, p50Ms: num(s.p50_ms), maxMs: num(s.max_ms), resubmitted: num(s.resubmitted) ?? 0, rules });
+        } catch { resolve(null); }
+      });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+
 export async function collect(cfg, now = Date.now()) {
   const out = { at: new Date(now).toISOString(), cap: AGENT_CAP, problems: [] };
   try {
@@ -85,5 +111,9 @@ export async function collect(cfg, now = Date.now()) {
   else if (now / 1000 - last > 36 * 3600) out.problems.push('The last local backup is more than a day and a half old.');
   out.digest = cfg.digestFailLog ? digestFailures(cfg.digestFailLog, now) : null;
   if (out.digest && out.digest.last24h > 0) out.problems.push(`${out.digest.last24h} memory-digest failure(s) in the last day.`);
+  out.briefing = cfg.seekerSock ? await seekerBriefing(cfg.seekerSock) : null;
+  const b = out.briefing;
+  if (b && b.n >= 5 && b.failed / b.n >= 0.3) out.problems.push(`${b.failed} of ${b.n} memory briefings failed in the last day.`);
+  else if (b && b.n >= 5 && b.p50Ms > 20000) out.problems.push(`Memory briefings are slow (typically ${Math.round(b.p50Ms / 1000)} s).`);
   return out;
 }

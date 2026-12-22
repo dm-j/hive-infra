@@ -75,6 +75,8 @@ function render(d){
   if(d.host){row('Running since',new Date(d.host.startedAt).toLocaleString());
     d.host.channels.forEach(function(c){row('Chat: '+c.name,c.connected?'connected':'NOT connected',c.connected?'good':'bad')})}
   row('Last local backup',ago(d.backup.lastLocal));
+  if(d.briefing){var b=d.briefing;
+    row('Memory briefings, last 24 h',b.n?(b.ok+' ok, '+b.failed+' failed; typical '+Math.round(b.p50Ms/1000)+' s, slowest '+Math.round(b.maxMs/1000)+' s'+(b.resubmitted?'; '+b.resubmitted+' needed a second try':'')):'none yet',b.failed&&b.n&&b.failed/b.n>=0.3?'bad':'good')}
   if(d.digest)row('Memory digest, last 24 h',d.digest.last24h?d.digest.last24h+' failure(s)':'no failures',d.digest.last24h?'bad':'good')}
 function refresh(){return api('/api/status').then(function(r){if(r.status===401){show('login');return}return r.json().then(function(d){show('app');render(d)})})}
 function note(t,cls){var m=el('div','m '+cls,t);var l=$('log');l.appendChild(m);l.scrollTop=l.scrollHeight}
