@@ -127,9 +127,9 @@ hive_recipe_default: hive-base
 # `scripts/hive tenant add` prints, and which the web page can show. `tenant add` offers the recipes as a "Features" menu when there is more than one.
 hive_recipes:
   hive-base:
-    revision: 13
+    revision: 14
     purpose: "NanoClaw with the Hive features and no chat channels, the vault services, the Concierge and owner agents."
-    nanoclaw: {version: hive-v0.1.21, commit: a66455f617fd4c55c55314632baa56f93f16099b}
+    nanoclaw: {version: hive-v0.1.22, commit: d341087f7c6f16864d9dadd81f6f9814291bb001}
     vault_tools: {version: v0.6.16, commit: e650bc12f5f90b7693505296363336e72fe31b31}
 # ---- Chat channels (docs/channels.md). A channel ships in the fork once reviewed and is DORMANT until a deployment declares it
 # (`channels: [telegram]`) and the owner stores its token with `scripts/hive channel-secret`. The real token lives in OneCLI: the NanoClaw host
@@ -406,7 +406,7 @@ hive_restic_snapshot_dirs: [nanoclaw/data, prefixrouter-data]
 hive_restic_exclude: ["*.db", "*.db-shm", "*.db-wal", "*.db-journal", "*.sock", "*.lock", ".stfolder", ".stversions"]
 # System shims shipped with hive-infra (roles/hive_nanoclaw/files/system-shims/pool/<server>/<name>_host). One is copied into a deployment's pool
 # only when its `nanoclaw_shims.ceiling` names it; granting it to an agent is `shims:` on that agent (reconciled additively).
-hive_system_shims: [agent/list, backup/now, operator/request, tenant/status]
+hive_system_shims: [agent/list, backup/now, operator/request, tenant/status, vision/detect, vision/look_at]
 hive_restic_request_root: /var/lib/hive-restic-request
 hive_restic_now_bin: /opt/hive/bin/hive-restic-now
 
