@@ -1,4 +1,4 @@
-# Lumen vision: pictures, detected objects, and zooming in (design; nothing built except the 640 px guardrail)
+# Lumen vision: pictures, detected objects, and zooming in (built: guardrail, store, sidecars, look_at; not built: a real detector, the vault location)
 
 Written 2026-12-23 from the operator's design, after the first live test: **a photo of a dog sent over Telegram was received and read by Lumen** (release hive-v0.1.19), which shows
 that PrefixRouter forwards image blocks and that Gemma 4 31B accepts them. Evidence labels as in `docs/status.md`. Related: `docs/reachy.md` section 5 (the robot's camera uses the
@@ -24,7 +24,7 @@ same pieces), `docs/privacy.md`.
 
 * `image` is an id Lumen has seen; `box` is a detection id from that image's sidecar (or four numbers as fractions, for something the detector missed).
 * The tool **crops from the original** (never from a downscale or an earlier crop) with a small margin (default 8 percent), saves the crop as a **new image** with its own id (`img_7f3a.mug1`), runs the
-  detector on the crop, writes its sidecar (`parent: "img_7f3a"`, `crop_box` in the parent's coordinates), and returns the crop at the same size cap plus that sidecar. Lumen can call it again on the crop's
+  detector on the crop, writes its sidecar (`parent: "img_7f3a"`, `crop_box` in the ORIGINAL's pixels (every crop is cut 1:1 from the original, so offsets simply add)), and returns the crop at the same size cap plus that sidecar. Lumen can call it again on the crop's
   boxes: the same pipeline, so she can zoom in repeatedly.
 * Limits: depth at most 4 from the original, at most about 8 crops per turn and 40 per image, a crop smaller than 32 px on a side is refused with a reason. Every refusal says why.
 * The tool only reads images in Lumen's own image store, by id. It takes no path.
@@ -64,3 +64,13 @@ Plan: pick by testing 3 candidates on `inference` against a few of the operator'
 * Which detector (section 5) and where its service runs and is started.
 * Vault layout, retention, and whether crops are kept or only their sidecars.
 * Crop margin and depth limits are guesses until we see Lumen use it.
+
+## 8. Status, 2026-12-23 (fork hive-v0.1.21, live on the spare for tenant lumen)
+
+* **Built and live:** 640 px guardrail (v0.1.20); image store with sidecars, arrival description in the prompt, `look_at` (v0.1.21). Declared per deployment by `vision_dir` (a path inside the container).
+  For lumen it is `/workspace/agent/images` = her group folder on the host (`groups/lumen/images`): **kept, but not in Syncthing and not necessarily in restic: a stopgap**.
+* **Not built:** (a) a real detector: the container cannot reach `inference` (egress lockdown allows only the forwarder: gateway proxy port and router port), so it needs a forwarder alias or a
+  router route; the wire format is in `detect.ts` (`POST <url>/detect`, answer `{"detections":[{"label","conf","box":[x0,y0,x1,y1]}]}` in pixels). Until then every picture says `objects: not available`
+  and `look_at` works with fractions only. (b) Moving the store into the vault on Syncthing: needs the vault subfolder declared as synced, a mount allow-list root for it, the group's `additionalMounts`
+  (it appears in the container under `/workspace/extra/...`), and `vision_dir` pointing there; plus a decision on retention. (c) `keep_image` for robot frames. (d) EXIF rotation.
+
