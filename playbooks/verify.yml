@@ -1134,6 +1134,7 @@
         echo "lockdown=$(grep -c '^Environment=NANOCLAW_EGRESS_LOCKDOWN=true' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
         echo "egress=$(grep -m1 '^Environment=HIVE_EGRESS_HOSTS=' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | cut -d= -f3)"
         echo "debug=$(grep -c '^Environment=NANOCLAW_DEBUG_INFERENCE=1' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null)"
+        echo "pi_input=$(sed -n 's/^Environment=NANOCLAW_PI_INPUT=//p' $HOME/.config/systemd/user/$NC_UNIT 2>/dev/null | head -1)."
         echo "agents=$(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null | wc -l)"
         nets=''
         for c in $(docker ps -q --filter label=nanoclaw-install=$NC_NAME 2>/dev/null); do
@@ -1216,6 +1217,7 @@
           - "'lockdown=1' in o"
           - "('egress=' ~ (((item.item.egress_hosts | default([])) + (item.item.channels | default([]) | map('extract', hive_channels, 'hosts') | flatten | list)) | unique | sort | join(','))) in o"
           - "('debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o"
+          - "('pi_input=' ~ ((['text'] + (item.item.pi_input | default([]) | difference(['text']))) | join(',') if (item.item.pi_input | default([]) | length > 0) else '') ~ '.') in o"
           - "'unit_active=active' in o"
           - "'env=missing' in o or have_env"
           - "('unit.tz=' ~ (item.item.home_timezone | default(''))) in o"

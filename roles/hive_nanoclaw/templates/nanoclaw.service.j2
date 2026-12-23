@@ -44,6 +44,10 @@ Environment=HIVE_SEEKER_SOCKET=%h/{{ hive_vault_services_dir_name }}/api/seeker.
 Environment=HIVE_EGRESS_HOSTS={{ nc_egress_hosts | join(',') }}
 Environment=HIVE_EGRESS_GATEWAY=127.0.0.1:{{ nc_stack.onecli_gateway_port }}
 {% endif %}
+{% if nc_pi_input | length > 0 %}
+# The Pi agents' model takes these kinds of input (images are passed to it only when this includes image).
+Environment=NANOCLAW_PI_INPUT={{ nc_pi_input | join(',') }}
+{% endif %}
 {% if nc_debug %}
 # DEBUG CAPTURE ON: full inference requests and replies (conversation content) are written to disk. Not for production.
 Environment=NANOCLAW_DEBUG_INFERENCE=1
