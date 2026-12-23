@@ -87,3 +87,11 @@ test('folder defaults to a slug of the name', () => {
   assert.equal(m.slugOf('Zoë'), 'zoe');
   assert.ok(m.validateAnswers({ ...good, name: '!!!' }).length > 0);
 });
+
+test('every assistant is told that an action is done only when its tool succeeded, and to report a refusal plainly', () => {
+  // Seen live (2026-12-22): a tool refused (CLI access disabled) and the assistant still told its owner the reminder was set.
+  const p = m.renderPersona(good);
+  assert.ok(p.includes('only after you have seen the tool\'s success'), 'done only on success');
+  assert.ok(p.includes('that it was NOT done'), 'say plainly that it was not done');
+  assert.ok(p.includes('Never say it is done after an error'), 'never claim success after an error');
+});
