@@ -38,6 +38,8 @@ Everything below is readable by root on the host. "Metadata only" means counts, 
 | Backups (restic, local) | `/var/backups/hive-restic/<tenant>` | **Yes** | The repository password is generated on the host and the administrator holds it (`scripts/hive backup-key`). |
 | Backups (OneCLI, age) | `/var/backups/hive/<tenant>` | **Yes** | Encrypted to a key the administrator holds. |
 | Embeddings | `user` mode: the tenant's own search container; `host` mode: one shared process; router mode: the operator's Mac | **Yes** in every mode | Text passes through a process the administrator controls. The `host` mode is documented as a stopgap (`docs/embedding-modes.md`). |
+| Camera frames, detections and face templates (**planned**, Reachy Mini, `docs/reachy.md`) | a ring-buffer frame store on the tenant host, outside Syncthing, restic and inference capture; face templates on the model machine | **Yes** | Designed, not built. Idle detection processes frames in memory only. Phase 1 may send frames and conversation text to Ollama Cloud (the judge): a disclosed, temporary exception. Home-office scope only; any public placement needs review. |
+| Microphone audio from the robot (**planned**) | in memory on the model machine for speech-to-text, not stored | **Yes** (root of that machine) | Designed, not built. Logs hold ids and timings only. |
 | The tenant's local ports (OneCLI dashboard, router, console) | loopback | **Yes** | The loopback guard admits root and `hive_operator_users`. |
 | What the concierge writes (requests) | the tenant's workspace and `scripts/hive requests` | **Yes, by design** | Requests are meant for the administrator. They never carry secrets. |
 

@@ -134,6 +134,37 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ---
 
+## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
+
+Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
+
+**H1. Look at the robot's daemon from the server (read-only, 5 minutes).** `ssh david@hive`, then (use the robot's tailnet name):
+`curl -s http://<robot-name>:8000/api/state/full | head -c 300` and `curl -s http://<robot-name>:8000/api/camera/specs | head -c 300`.
+* Done when: you have seen JSON (or an error) for both. A JSON answer from the server proves anything on the tailnet can reach the robot's controls, which the design
+  fixes by making the daemon loopback-only (design rule S1; Claude will not change the robot without your go-ahead).
+
+**H2. Does Gemma 4 E2B hear audio on the Mac Mini?** (15 minutes). Update Ollama, `ollama pull gemma4:e2b`, record a 5-second WAV of yourself, then
+`ollama run gemma4:e2b --think=false ./test.wav "Transcribe the audio exactly as spoken."`.
+* Done when: you can tell Claude "it transcribed correctly in N seconds", or what error you got (and the `ollama --version`).
+
+**H3. Does the model behind `role/conversational-agent` (Gemma 4 31B on Ollama Cloud) accept an image?** (10 minutes). Run it with a photo and "describe this picture".
+* Done when: you know yes or no. If no, Lumen sees pictures only through the local describer (`look_closer`), not raw.
+
+**H4. Is there a smaller Clef 2?** Open https://ollama.com/library/clef-2 and note every tag and its size.
+* Done when: you can tell Claude the tags and sizes.
+
+**H5. Which machine runs the vision and judge models?** The Mac Mini M4 (24 GB), or `angel`? `docs/model-machine.md` says `angel` serves Ollama; `docs/embeddings-via-router.md` says the Mac Mini.
+* Done when: you tell Claude which machine serves what today, and `angel`'s RAM and GPU.
+
+**H6. Before the camera is first switched on:** put up a notice where visitors will see it (a camera and microphone, the robot may look at you). Check what the rules where you live say about biometric data if you will enrol faces.
+* Done when: the notice is up.
+
+**H7. Answers Claude is waiting for** (open questions, `docs/reachy.md` section 9): STT and TTS location and voice, acquisition timeout, a persistent Lumen anchor later or not, whether a person arriving should reach Lumen, hold-face-steady while someone speaks to it.
+
+(The Syncthing copy, `/home/nanotest/Hive/my-todo.md`, has not been updated for this section: that is a change on the server, and I need your go-ahead and a route to it.)
+
+---
+
 ## Z. Where the maple trial stands (rewritten 2026-12-13, end of day)
 
 > **Plan (operator, 2026-12-13): `maple` is a throwaway test and will be removed.** The spare will be wiped, Debian installed fresh, a USB drive with the setup scripts plugged in (dependencies, the host owner's details recorded, GitHub tokens used to pull), and **Lumen created afresh**. That is the acceptance test of the whole setup. So: everything in Z1 and Z5 that only concerns maple is **moot** (apply, shims on maple, backup now, password, Concierge rewiring, branch and scratch cleanups, sudo-off on the spare until the wipe); the Claude queue below is re-ordered around the blank-machine path (item 5, the rehearsal, comes first). Things that carry over to the new install: the Ollama tightening on `angel`, the backup-key step, the decisions Y1 to Y4, Y7b, Y10.
