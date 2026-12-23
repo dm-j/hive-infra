@@ -147,8 +147,7 @@ Each check settles a question the design depends on. Tell Claude the result of e
 `ollama run gemma4:e2b --think=false ./test.wav "Transcribe the audio exactly as spoken."`.
 * Done when: you can tell Claude "it transcribed correctly in N seconds", or what error you got (and the `ollama --version`).
 
-**H3. Does the model behind `role/conversational-agent` (Gemma 4 31B on Ollama Cloud) accept an image?** (10 minutes). Run it with a photo and "describe this picture".
-* Done when: you know yes or no. If no, Lumen sees pictures only through the local describer (`look_closer`), not raw.
+**H3. DONE 2026-12-23: Lumen received and read a Telegram photo (a dog)** after release hive-v0.1.19. So PrefixRouter forwards images and Gemma 4 31B accepts them.
 
 **H4. Is there a smaller Clef 2?** Open https://ollama.com/library/clef-2 and note every tag and its size.
 * Done when: you can tell Claude the tags and sizes.
@@ -162,11 +161,7 @@ Each check settles a question the design depends on. Tell Claude the result of e
 
 **H8. DONE (provisional) 2026-12-23: you accepted the proposed limits; the robot step test settles them.** The step test now starts with a loud noise that arms it.
 
-**H9. Fork branch `reachy-images` (Pi provider image support), waiting for your word** (2026-12-23). In `hive-nanoclaw`, pushed, **not merged into `hive`, not released**. It lets a Pi agent receive image
-attachments and see images that a tool returns; it is off unless the deployment sets `NANOCLAW_PI_INPUT=text,image`, so a release changes nothing until you declare it. Tests: 14 new unit tests plus 2 end-to-end
-ones (on Windows; the fork's full suite is not run here: 49 tests already fail on Windows without this change, so its green run is the server's `hive-release` run).
-* To go live: say "merge and release reachy-images" (Claude then follows `hive-release`, and asks again before the apply), and do H3 first (a model that cannot read images makes this useless).
-* Done when: a photo sent to Lumen is described correctly in a live smoke test.
+**H9. DONE: fork image support released as hive-v0.1.19 and live-tested over Telegram.** Next: the 640 px guardrail is on fork branch `vision-guardrail` (not merged or released); design in `docs/lumen-vision.md`.
 
 **H10. Built without the robot (lumen-reachy `dev`, 127 tests):** governor, limits, noise stop, attention, trigger and wake engine, a simulator run (passed), and `docs/bridge-protocol.md` (a spec; nothing implements it).
 Nothing here touches the robot, the Pi or the server. The next robot-free step is the bridge itself, on the simulator; the first step that touches the robot needs your go-ahead (`docs/step-test.md`).
