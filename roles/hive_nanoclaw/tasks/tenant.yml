@@ -14,6 +14,8 @@
       {{ ((dep.egress_hosts | default([])) + (dep.channels | default([]) | map('extract', hive_channels, 'hosts') | flatten | list)) | unique | sort }}
     # Pictures Lumen is shown are saved here (a path inside the container), with detections; empty = not saved (docs/lumen-vision.md).
     nc_vision_dir: "{{ dep.vision_dir | default('') }}"
+    # "shim": object detection is asked of the host through the granted shim vision/detect (the container cannot reach the model machine).
+    nc_vision_detector: "{{ dep.vision_detector | default('') }}"
     nc_vision_detector_url: "{{ dep.vision_detector_url | default('') }}"
     nc_debug: "{{ dep.debug_inference | default(false) | bool }}"
     # Model input kinds beyond text that the Pi agents' model accepts: ["image"] lets Pi agents receive and see images. Default: text only.
@@ -266,6 +268,15 @@
     mode: "0700"
   loop: "{{ (dep.nanoclaw_shims.ceiling | default([])) | intersect(hive_system_shims) }}"
   when: nc_shims
+
+- name: "{{ dep.name }} | helper file for the vision shims (a leading underscore keeps it out of the tool list)"
+  ansible.builtin.copy:
+    src: system-shims/pool/vision/_lib.cjs
+    dest: "{{ nc_shims_dir }}/pool/vision/_lib.cjs"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+  when: nc_shims and ((dep.nanoclaw_shims.ceiling | default([])) | select('match', '^vision/') | list | length > 0)
 
 - name: "{{ dep.name }} | shims that need the owner's approval for each call are inside the ceiling"
   ansible.builtin.assert:

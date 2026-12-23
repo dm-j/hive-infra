@@ -65,6 +65,14 @@ Plan: pick by testing 3 candidates on `inference` against a few of the operator'
 * Vault layout, retention, and whether crops are kept or only their sidecars.
 * Crop margin and depth limits are guesses until we see Lumen use it.
 
+## 9. Vision as shims (built 2026-12-23, pinned as hive-v0.1.22, not applied)
+
+The picture tools are **granted shims** (`vision/look_at`, `vision/detect`; `roles/hive_nanoclaw/files/system-shims/pool/vision/`), so grants, the ceiling and owner approval apply, and any agent provider can use them.
+A shim may return pictures from the store (`docs/shims.md` in the fork). Both run on the host, which solves two things at once: the host can reach the detector on `inference` (no forwarder alias),
+and the store can sit anywhere the account can write (the default is the agent's own `groups/<folder>/images`; a grant may name another folder under `groups/` with `HIVE_VISION_DIR`).
+The container still saves each arriving picture and its sidecar, and asks `vision/detect` for the objects when `vision_detector: shim` is declared. `_lib.cjs` and the container's `vision/*` are two
+copies of the same logic and must be changed together (a note to merge them if it ever hurts). Crops on the host use Photon, now a pinned host dependency of the fork.
+
 ## 8. Status, 2026-12-23 (fork hive-v0.1.21, live on the spare for tenant lumen)
 
 * **Built and live:** 640 px guardrail (v0.1.20); image store with sidecars, arrival description in the prompt, `look_at` (v0.1.21). Declared per deployment by `vision_dir` (a path inside the container).

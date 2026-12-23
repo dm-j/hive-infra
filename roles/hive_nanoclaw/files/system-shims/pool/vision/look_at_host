@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+'use strict';
+// Managed by hive-infra (a system shim; deployed into a pool only when a deployment's ceiling names vision/look_at).
+// Shim `vision/look_at`: view a stored picture again, or zoom into a box of it. The crop is always cut from the ORIGINAL, saved as a new picture in the
+// same store (with its own detections), and returned to the agent as a picture. It only touches the agent's own image store, by id.
+const lib = require('./_lib.cjs');
+const { storeDir } = require('./detect_host');
+const path = require('node:path');
+
+if (process.argv[2] === '--help') {
+  process.stdout.write(JSON.stringify({
+    description: 'Use when you need a closer look at part of a picture you were shown, or to see one of those pictures again. Give the image id and, to zoom, a box: a detection id from that image (such as mug1) or four fractions x0,y0,x1,y1 of the image. You get the zoomed picture and what is in it, and can zoom again.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        image: { type: 'string', description: 'An image id such as img_7f3a2c, or a zoom of one such as img_7f3a2c.mug1.' },
+        box: { type: 'string', description: 'Optional. A detection id (mug1) or x0,y0,x1,y1 as fractions between 0 and 1. Leave out to see the whole image again.' },
+      },
+      required: ['image'],
+      additionalProperties: false,
+    },
+    timeoutMs: 180000,
+  }) + '\n');
+  process.exit(0);
+}
+
+async function run(args, env = process.env, fetchImpl = fetch, photon = null) {
+  if (!args || typeof args !== 'object') throw new Error('arguments must be an object');
+  const store = new lib.Store(storeDir(env));
+  const wantsCrop = args.box !== undefined && args.box !== null && args.box !== '';
+  if (wantsCrop && !photon) {
+    const home = path.dirname(path.dirname(path.dirname(env.NANOCLAW_SHIM_STATE_DIR)));
+    photon = lib.loadPhoton(path.join(home, 'nanoclaw'));
+  }
+  const r = await lib.lookAt(store, photon, env.HIVE_VISION_DETECTOR_URL, args.image, args.box, { fetch: fetchImpl });
+  if (!r.ok) throw new Error(r.reason);
+  return { hive_content: 1, text: lib.describeSidecar(r.sidecar), images: [{ image: r.id }] };
+}
+
+module.exports = { run };
+
+if (require.main === module) {
+  (async () => {
+    let args;
+    try { args = JSON.parse(process.argv[2] || '{}'); } catch { process.stderr.write('arguments are not JSON\n'); process.exit(2); }
+    try { process.stdout.write(JSON.stringify(await run(args)) + '\n'); } catch (e) { process.stderr.write(`${e.message}\n`); process.exit(1); }
+  })();
+}

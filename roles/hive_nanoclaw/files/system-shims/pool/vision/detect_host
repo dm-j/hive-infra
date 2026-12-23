@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+'use strict';
+// Managed by hive-infra (a system shim; deployed into a pool only when a deployment's ceiling names vision/detect).
+// Shim `vision/detect`: finds objects in a picture that is already in this agent's image store, by asking the detector service from the HOST (the agent's
+// container cannot reach the model machine). READ ONLY: it reads one picture by id and prints detections; it writes nothing.
+const lib = require('./_lib.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+
+if (process.argv[2] === '--help') {
+  process.stdout.write(JSON.stringify({
+    description: 'Use when you need the list of objects found in a picture by its image id and the arrival note did not give one. Not needed for pictures you were just shown.',
+    inputSchema: { type: 'object', properties: { image: { type: 'string', description: 'An image id such as img_7f3a2c.' } }, required: ['image'], additionalProperties: false },
+    timeoutMs: 120000,
+  }) + '\n');
+  process.exit(0);
+}
+
+/**
+ * The store directory, which must be a folder of this account's own NanoClaw groups. Default: `images` in the calling group's own folder
+ * (the container sees it as /workspace/agent/images); a grant may name another with HIVE_VISION_DIR.
+ */
+function storeDir(env = process.env) {
+  const state = env.NANOCLAW_SHIM_STATE_DIR;
+  if (!state) throw new Error('not run by NanoClaw (no state directory)');
+  const home = path.dirname(path.dirname(path.dirname(state)));
+  const dir = env.HIVE_VISION_DIR || path.join(home, 'nanoclaw', 'groups', path.basename(state), 'images');
+  const allowed = fs.realpathSync(path.join(home, 'nanoclaw', 'groups'));
+  const real = fs.realpathSync(dir);
+  const rel = path.relative(allowed, real);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('HIVE_VISION_DIR must be inside this account\'s NanoClaw groups');
+  return real;
+}
+
+async function run(args, env = process.env, fetchImpl = fetch) {
+  if (!args || typeof args.image !== 'string' || !lib.ID_PATTERN.test(args.image)) throw new Error('image must be an image id such as img_7f3a2c');
+  const store = new lib.Store(storeDir(env));
+  const raw = store.rawBytes(args.image);
+  if (!raw || !raw.mime) throw new Error(`no image ${args.image} here`);
+  const dim = lib.dimensions(raw.bytes);
+  if (!dim) throw new Error('that picture cannot be read');
+  const detections = await lib.detect(env.HIVE_VISION_DETECTOR_URL, raw.bytes, raw.mime, dim, fetchImpl);
+  return { detections };
+}
+
+module.exports = { run, storeDir };
+
+if (require.main === module) {
+  (async () => {
+    let args;
+    try { args = JSON.parse(process.argv[2] || '{}'); } catch { process.stderr.write('arguments are not JSON\n'); process.exit(2); }
+    try { process.stdout.write(JSON.stringify(await run(args)) + '\n'); } catch (e) { process.stderr.write(`${e.message}\n`); process.exit(1); }
+  })();
+}

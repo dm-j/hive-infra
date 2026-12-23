@@ -51,6 +51,9 @@ Environment=NANOCLAW_PI_INPUT={{ nc_pi_input | join(',') }}
 {% if nc_vision_dir | length > 0 %}
 # Pictures are saved with a sidecar and given to look_at (docs/lumen-vision.md); the detector is optional.
 Environment=NANOCLAW_VISION_DIR={{ nc_vision_dir }}
+{% if nc_vision_detector == 'shim' %}
+Environment=NANOCLAW_VISION_DETECTOR=shim
+{% endif %}
 {% if nc_vision_detector_url | length > 0 %}
 Environment=NANOCLAW_VISION_DETECTOR_URL={{ nc_vision_detector_url }}
 {% endif %}
