@@ -165,6 +165,17 @@ Each check settles a question the design depends on. Tell Claude the result of e
 Position limits come from Pollen's documentation and are padded. **The antenna range and every acceleration and jerk are chosen, not documented**, and body yaw is deliberately not driven yet.
 * Done when: you tell Claude "accept", or name the numbers you want changed. Nothing is applied to the robot either way.
 
+**H9. Fork branch `reachy-images` (Pi provider image support), waiting for your word** (2026-12-23). In `hive-nanoclaw`, pushed, **not merged into `hive`, not released**. It lets a Pi agent receive image
+attachments and see images that a tool returns; it is off unless the deployment sets `NANOCLAW_PI_INPUT=text,image`, so a release changes nothing until you declare it. Tests: 14 new unit tests plus 2 end-to-end
+ones (on Windows; the fork's full suite is not run here: 49 tests already fail on Windows without this change, so its green run is the server's `hive-release` run).
+* To go live: say "merge and release reachy-images" (Claude then follows `hive-release`, and asks again before the apply), and do H3 first (a model that cannot read images makes this useless).
+* Done when: a photo sent to Lumen is described correctly in a live smoke test.
+
+**H10. Branch `reachy-stop` in hive-infra** (syncs `docs/reachy.md` with rule S11) is pushed and **not merged**. Say "merge reachy-stop" if you want it on `main`.
+
+**H11. Built without the robot (lumen-reachy `dev`, 127 tests):** governor, limits, noise stop, attention, trigger and wake engine, a simulator run (passed), and `docs/bridge-protocol.md` (a spec; nothing implements it).
+Nothing here touches the robot, the Pi or the server. The next robot-free step is the bridge itself, on the simulator; the first step that touches the robot needs your go-ahead (`docs/step-test.md`).
+
 (The Syncthing copy, `/home/nanotest/Hive/my-todo.md`, has not been updated for this section: that is a change on the server, and I need your go-ahead and a route to it.)
 
 ---
