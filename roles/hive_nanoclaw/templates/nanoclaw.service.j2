@@ -48,6 +48,13 @@ Environment=HIVE_EGRESS_GATEWAY=127.0.0.1:{{ nc_stack.onecli_gateway_port }}
 # The Pi agents' model takes these kinds of input (images are passed to it only when this includes image).
 Environment=NANOCLAW_PI_INPUT={{ nc_pi_input | join(',') }}
 {% endif %}
+{% if nc_vision_dir | length > 0 %}
+# Pictures are saved with a sidecar and given to look_at (docs/lumen-vision.md); the detector is optional.
+Environment=NANOCLAW_VISION_DIR={{ nc_vision_dir }}
+{% if nc_vision_detector_url | length > 0 %}
+Environment=NANOCLAW_VISION_DETECTOR_URL={{ nc_vision_detector_url }}
+{% endif %}
+{% endif %}
 {% if nc_debug %}
 # DEBUG CAPTURE ON: full inference requests and replies (conversation content) are written to disk. Not for production.
 Environment=NANOCLAW_DEBUG_INFERENCE=1

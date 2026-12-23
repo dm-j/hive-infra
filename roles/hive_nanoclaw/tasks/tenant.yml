@@ -12,6 +12,9 @@
     nc_channels: "{{ dep.channels | default([]) }}"
     nc_egress_hosts: >-
       {{ ((dep.egress_hosts | default([])) + (dep.channels | default([]) | map('extract', hive_channels, 'hosts') | flatten | list)) | unique | sort }}
+    # Pictures Lumen is shown are saved here (a path inside the container), with detections; empty = not saved (docs/lumen-vision.md).
+    nc_vision_dir: "{{ dep.vision_dir | default('') }}"
+    nc_vision_detector_url: "{{ dep.vision_detector_url | default('') }}"
     nc_debug: "{{ dep.debug_inference | default(false) | bool }}"
     # Model input kinds beyond text that the Pi agents' model accepts: ["image"] lets Pi agents receive and see images. Default: text only.
     nc_pi_input: "{{ ['text'] + (dep.pi_input | default([]) | difference(['text'])) if (dep.pi_input | default([]) | length > 0) else [] }}"
