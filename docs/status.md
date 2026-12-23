@@ -56,7 +56,7 @@ Evidence labels used below: **Live** (applied and checked by `scripts/hive verif
 | Persona, includes from the instance directory, lease gate, file exchange | Designed | `docs/portable-agents.md`. Items 4 to 7 await discussion. |
 | The agent calling `ask` as a tool | Not started | `ask` exists on the seeker socket; the fork has no tool for it yet. |
 | Slimmer system prompt (about 29 KB now) | Not started | Wait for real request captures. |
-| Reachy Mini as Lumen's body (voice channel, camera, attention, wake judge, motion governor) | Designed (2026-12-23) | `docs/reachy.md`. Design only: no code, nothing applied. Hard requirement: the robot owns its physical limits. Needs image handling in the Pi provider (images are dropped today). |
+| Reachy Mini as Lumen's body (voice channel, camera, attention, wake judge, motion governor) | Designed; partly built, not on the robot (2026-12-23) | `docs/reachy.md`. Robot-free code is built and simulator-tested in `dm-j/lumen-reachy` (`dev`); nothing has touched the robot. Hard requirement: the robot owns its physical limits. Roadmap and what is left: `docs/reachy-roadmap.md`. Image handling in the Pi provider is **live** (hive-v0.1.19 to v0.1.21; `docs/lumen-vision.md`). |
 
 ## 4. Vault and memory
 
