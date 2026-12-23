@@ -171,9 +171,7 @@ ones (on Windows; the fork's full suite is not run here: 49 tests already fail o
 * To go live: say "merge and release reachy-images" (Claude then follows `hive-release`, and asks again before the apply), and do H3 first (a model that cannot read images makes this useless).
 * Done when: a photo sent to Lumen is described correctly in a live smoke test.
 
-**H10. Branch `reachy-stop` in hive-infra** (syncs `docs/reachy.md` with rule S11) is pushed and **not merged**. Say "merge reachy-stop" if you want it on `main`.
-
-**H11. Built without the robot (lumen-reachy `dev`, 127 tests):** governor, limits, noise stop, attention, trigger and wake engine, a simulator run (passed), and `docs/bridge-protocol.md` (a spec; nothing implements it).
+**H10. Built without the robot (lumen-reachy `dev`, 127 tests):** governor, limits, noise stop, attention, trigger and wake engine, a simulator run (passed), and `docs/bridge-protocol.md` (a spec; nothing implements it).
 Nothing here touches the robot, the Pi or the server. The next robot-free step is the bridge itself, on the simulator; the first step that touches the robot needs your go-ahead (`docs/step-test.md`).
 
 (The Syncthing copy, `/home/nanotest/Hive/my-todo.md`, has not been updated for this section: that is a change on the server, and I need your go-ahead and a route to it.)
