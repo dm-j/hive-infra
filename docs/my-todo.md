@@ -161,6 +161,10 @@ Each check settles a question the design depends on. Tell Claude the result of e
 
 **H7. Answers Claude is waiting for** (open questions, `docs/reachy.md` section 9): STT and TTS location and voice, acquisition timeout, a persistent Lumen anchor later or not, whether a person arriving should reach Lumen, hold-face-steady while someone speaks to it.
 
+**H8. Review the proposed limits** (10 minutes, no robot needed). Open `limits/reachy_mini_wireless.json` in the `lumen-reachy` repo (https://github.com/dm-j/lumen-reachy, branch `dev`) and read the `padded` profile and the `evidence` block.
+Position limits come from Pollen's documentation and are padded. **The antenna range and every acceleration and jerk are chosen, not documented**, and body yaw is deliberately not driven yet.
+* Done when: you tell Claude "accept", or name the numbers you want changed. Nothing is applied to the robot either way.
+
 (The Syncthing copy, `/home/nanotest/Hive/my-todo.md`, has not been updated for this section: that is a change on the server, and I need your go-ahead and a route to it.)
 
 ---
