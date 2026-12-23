@@ -153,17 +153,14 @@ Each check settles a question the design depends on. Tell Claude the result of e
 **H4. Is there a smaller Clef 2?** Open https://ollama.com/library/clef-2 and note every tag and its size.
 * Done when: you can tell Claude the tags and sizes.
 
-**H5. Which machine runs the vision and judge models?** The Mac Mini M4 (24 GB), or `angel`? `docs/model-machine.md` says `angel` serves Ollama; `docs/embeddings-via-router.md` says the Mac Mini.
-* Done when: you tell Claude which machine serves what today, and `angel`'s RAM and GPU.
+**H5. DECIDED 2026-12-23: the vision and judge models run on the Mac Mini M4 (24 GB), tailnet name `inference`, on Ollama.** Still to check: `ollama --version` there (it may be too old for Gemma 4), and update `docs/model-machine.md` / `docs/embeddings-via-router.md` so they agree.
 
 **H6. Before the camera is first switched on:** put up a notice where visitors will see it (a camera and microphone, the robot may look at you). Check what the rules where you live say about biometric data if you will enrol faces.
 * Done when: the notice is up.
 
 **H7. Answers Claude is waiting for** (open questions, `docs/reachy.md` section 9): STT and TTS location and voice, acquisition timeout, a persistent Lumen anchor later or not, whether a person arriving should reach Lumen, hold-face-steady while someone speaks to it.
 
-**H8. Review the proposed limits** (10 minutes, no robot needed). Open `limits/reachy_mini_wireless.json` in the `lumen-reachy` repo (https://github.com/dm-j/lumen-reachy, branch `dev`) and read the `padded` profile and the `evidence` block.
-Position limits come from Pollen's documentation and are padded. **The antenna range and every acceleration and jerk are chosen, not documented**, and body yaw is deliberately not driven yet.
-* Done when: you tell Claude "accept", or name the numbers you want changed. Nothing is applied to the robot either way.
+**H8. DONE (provisional) 2026-12-23: you accepted the proposed limits; the robot step test settles them.** The step test now starts with a loud noise that arms it.
 
 **H9. Fork branch `reachy-images` (Pi provider image support), waiting for your word** (2026-12-23). In `hive-nanoclaw`, pushed, **not merged into `hive`, not released**. It lets a Pi agent receive image
 attachments and see images that a tool returns; it is off unless the deployment sets `NANOCLAW_PI_INPUT=text,image`, so a release changes nothing until you declare it. Tests: 14 new unit tests plus 2 end-to-end
