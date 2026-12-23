@@ -3,7 +3,7 @@
 #   hive-add-tenant     create a tenant (asks its questions)
 #   hive-chat --concierge TENANT    talk to that tenant's concierge (you say whose)
 #   hive-verify         check the host (the last line should say VERIFY: PASS)
-#   hive-update         update Hive itself: newest code, a dry run, then (when you type apply) apply and verify
+#   hive-update [--apply]  update Hive itself: newest code, a dry run, then (when you type apply, or at once with --apply) apply and verify
 #   hive-install        run (or re-run) the installer; it carries on where it stopped
 #   hive-whereami       how far the install has got, and what to do next (changes nothing)
 #   hive-requests T     the concierge's waiting requests for tenant T (read-only)
@@ -46,15 +46,26 @@ case $name in
       *)  echo "Only the concierge can be talked to from here for now:   hive-chat --concierge TENANT" >&2; exit 1 ;;
     esac ;;
   update)
+    auto=0
+    for a in "$@"; do
+      case $a in
+        --apply) auto=1 ;;
+        *) echo "usage: hive-update [--apply]   (--apply: apply without asking when the dry run has no failures; the exit status is non-zero unless the apply and the verify both pass)" >&2; exit 2 ;;
+      esac
+    done
     cd "$REPO"
     git diff --quiet HEAD || { echo "STOPPED: $REPO has local changes; not updating over them." >&2; exit 1; }
     git pull --ff-only
     echo; echo "== Dry run: what the new code would change (nothing is changed yet)"
     "$REPO/scripts/hive" dryrun
-    read -r -p "Type 'apply' to make those changes now (anything else stops here): " a
-    [[ $a == apply ]] || { echo "Nothing was changed."; exit 0; }
+    # The dry run above exits non-zero on any failure (set -e), so --apply only gets here when it was clean.
+    if [[ $auto == 1 ]]; then echo "--apply given and the dry run had no failures: applying now."
+    else
+      read -r -p "Type 'apply' to make those changes now (anything else stops here): " a
+      [[ $a == apply ]] || { echo "Nothing was changed."; exit 0; }
+    fi
     HIVE_YES=1 "$REPO/scripts/hive" apply
-    "$REPO/scripts/hive" verify
+    "$REPO/scripts/hive" verify   # exits non-zero unless it says VERIFY: PASS
     bash "$self" links ;;   # a new release may bring a new command
   verify)     exec "$REPO/scripts/hive" verify "$@" ;;
   install)    exec bash "$REPO/scripts/install-hive.sh" "$@" ;;
