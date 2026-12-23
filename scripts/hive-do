@@ -18,6 +18,10 @@
 #   hive-manifest T     what is installed for the tenant (add --live to compare with what runs)
 #   hive-inference-check T   one tiny real model request through the tenant's router
 #   hive-vault-peer T add|remove DEVICE-ID   pair another Syncthing device with the vault
+#   hive-ncl T <ncl arguments>       the tenant's own ncl (hive-ncl lumen groups list; hive-ncl lumen tasks list)
+#   hive-restart-agent T FOLDER      restart one agent's group, e.g. hive-restart-agent lumen lumen (the next message starts a fresh container)
+#   hive-docker T <docker arguments> docker as the tenant, e.g. hive-docker lumen logs --since 3h seeker
+#   hive-logs T [journalctl options] the tenant's NanoClaw log, e.g. hive-logs lumen --since "30 min ago"
 #   hive-links          (re)create these commands in /usr/local/bin (the installer does it too; run it after hive-update if a new command is missing)
 #   hive-commands       this list
 # Also works without the links:  bash scripts/hive-do add-tenant
@@ -25,7 +29,7 @@ set -euo pipefail
 self=$(readlink -f "${BASH_SOURCE[0]}")
 REPO=$(cd "$(dirname "$self")/.." && pwd)
 name=$(basename "$0"); name=${name#hive-}
-ALL="links add-tenant chat verify update install whereami commands requests agent-add status tenants owner channel-secret backup-key backup-status web-password manifest inference-check vault-peer"
+ALL="links add-tenant chat verify update install whereami commands requests agent-add status tenants owner channel-secret backup-key backup-status web-password manifest inference-check vault-peer ncl restart-agent docker logs"
 [[ $name == hive-do || $name == do ]] && { name=${1:-commands}; shift || true; }
 [[ $name == --names ]] && { echo "$ALL"; exit 0; }
 case $name in
@@ -55,7 +59,7 @@ case $name in
   verify)     exec "$REPO/scripts/hive" verify "$@" ;;
   install)    exec bash "$REPO/scripts/install-hive.sh" "$@" ;;
   whereami)   exec bash "$REPO/scripts/install-hive.sh" whereami ;;
-  requests|owner|channel-secret|backup-key|backup-status|web-password|manifest|inference-check|vault-peer)
+  requests|owner|channel-secret|backup-key|backup-status|web-password|manifest|inference-check|vault-peer|ncl|restart-agent|docker|logs)
     exec "$REPO/scripts/hive" "$name" "$@" ;;
   agent-add)  exec "$REPO/scripts/hive" agent add "$@" ;;
   status)     exec "$REPO/scripts/hive" setup-status "$@" ;;

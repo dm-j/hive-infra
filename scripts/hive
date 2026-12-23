@@ -40,6 +40,10 @@
 #   scripts/hive agent add <tenant> (--request FILE | --latest) [--owner N] [--pronouns P] [--manner M] [--focus a,b] [--rules T] ...
 #                          turn the concierge's agent request into an owner's agent: shows the persona, asks, writes the owner's answers (in the tenant's
 #                          home) and the declaration; builds nothing (then: scripts/hive dryrun, scripts/hive apply). Choices the request lacks have defaults.
+#   scripts/hive ncl <tenant> <ncl arguments>      the tenant's own ncl as the operator (groups list, tasks list, groups config update ...)
+#   scripts/hive restart-agent <tenant> <folder>   restart one agent's group (stops its container; the next message starts a fresh one)
+#   scripts/hive docker <tenant> <docker arguments>   docker as the tenant (rootless), e.g. logs --since 3h seeker
+#   scripts/hive logs <tenant> [journalctl options]   the tenant's NanoClaw log, e.g. --since "30 min ago"
 #   scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due]
 #   scripts/hive digest-failures <tenant> [--hours N]      why digests failed (class, attempts, short reason; never transcript text)
 #                          run the nightly digest pass once, by hand, inside the tenant's manager container (needs the vault-tools build with `digest now`);
@@ -718,6 +722,33 @@ PY
     # umask 022: a docker exec process starts with umask 0, which made the digests (0666) and their day folders (0777) world-writable; the manager's own daemon runs with 022.
     # The command runs in the manager's own container (its environment already holds the vault map, writers, prefix, zone, model and router), as the tenant.
     as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker exec manager sh -c       'umask 022; DIGEST_WRITERS=$MANAGER_DIGEST_WRITERS DIGEST_PREFIX=$MANAGER_DIGEST_PREFIX DIGEST_ZONE=$MANAGER_DIGEST_ZONE DIGEST_MODEL=$MANAGER_DIGEST_MODEL DIGEST_STATE=/state/git/digest.json node /app/src/cli.mjs digest "$@"' _ "$sub" "${today[@]}"
+    ;;
+
+  ncl|restart-agent|docker|logs)
+    # The tenant's own tools as short commands (hive-ncl, hive-restart-agent, hive-docker, hive-logs): each runs as the tenant, with the rootless-Docker
+    # and node settings that were long ad-hoc snippets. They change nothing by themselves except restart-agent (one group's container) and whatever
+    # ncl command you give; read-only uses are `ncl <tenant> groups list`, `docker <tenant> ps`, `logs <tenant>`.
+    cmd=$CMD; t=${1:?usage: scripts/hive $cmd <tenant> ...}; shift
+    id -u "$t" >/dev/null 2>&1 || { echo "unknown tenant: $t" >&2; exit 1; }
+    need_sudo
+    uid=$(id -u "$t"); home=$(getent passwd "$t" | cut -d: -f6)
+    case $cmd in
+      ncl)
+        [[ $# -gt 0 ]] || { echo "usage: scripts/hive ncl <tenant> <ncl arguments>   for example: groups list" >&2; exit 64; }
+        as_root -u "$t" bash -c 'cd "$1" && shift && PATH=/opt/hive/node/current/bin:$PATH exec corepack pnpm exec tsx src/cli/client.ts "$@"' _ "$home/nanoclaw" "$@" ;;
+      restart-agent)
+        f=${1:?usage: scripts/hive restart-agent <tenant> <agent folder>   for example: lumen lumen   (hive-ncl <tenant> groups list shows the folders)}
+        out=$(bash "$0" ncl "$t" groups list --folder "$f" --json) || { echo "$out" >&2; exit 1; }
+        ids=$(printf '%s\n' "$out" | grep -o 'ag-[0-9a-f-]\{36\}' | sort -u)
+        [[ $(printf '%s\n' "$ids" | grep -c .) -eq 1 ]] || { echo "could not find exactly one agent with the folder '$f' for $t (hive-ncl $t groups list)" >&2; exit 1; }
+        echo "Restarting $t/$f ($ids): its running container stops; the next message starts a fresh one."
+        bash "$0" ncl "$t" groups restart --id "$ids" ;;
+      docker)
+        as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock docker "$@" ;;
+      logs)
+        [[ $# -gt 0 ]] || set -- -n 100
+        as_root -u "$t" env XDG_RUNTIME_DIR=/run/user/$uid journalctl --user -u nanoclaw --no-pager "$@" ;;
+    esac
     ;;
 
   digest-failures)
