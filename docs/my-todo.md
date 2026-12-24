@@ -14,7 +14,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 
 ## Now (written 2026-12-24, before a compaction)
 
-**Running by itself:** the weekly digest backfill on `hive` (started 2026-12-24, roughly 6 hours). Watch: `ssh -t hive 'sudo journalctl -u hive-weekly-backfill -f'`. It does not survive a reboot; start it again with `ssh -t hive 'sudo systemd-run --unit=hive-weekly-backfill --collect bash /home/david/hive-infra/scripts/hive-weekly-backfill.sh lumen'` (days already written are skipped).
+**Weekly backfill:** finished 2026-12-24 05:51 (30 weekly files; four first-pass failures all succeeded on retry).
 
 ### Things only you can do
 **N1. Send Lumen a photo on Telegram**, then ask for a closer look at one object. First live test of the vision shims and the detector.
@@ -36,11 +36,11 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
 * **B1a. Let the briefer read undigested transcripts** (your direction, 2026-12-24: agents share one memory, so **any agent's** digests and **any agent's** undigested transcripts). Claude's proposal:
   allow a transcript for any writer-day that has no daily digest yet (today, and yesterday until 03:00); tell the briefer today's date, give it a way to search those files, and let it cite them. Waiting for your word to build it.
-* **M1. Monthly digest, before it is built:** section ids (proposed `^week-2026-06-22`), file path (proposed `22-Monthly/2026/2026-06/<writer>.md`), how selective, and whether it is written each week or when the month ends.
+* **R1. Release the monthly, quarterly and yearly digests?** Built on branches `monthly` (hive-vault-tools) and `monthly-digest` (hive-infra), not merged. Say the word and Claude merges, releases, turns them on for Lumen and runs the backfills, one level at a time. Done when: `22-Monthly` has files.
+* **R2. Convert the 30 existing weekly files to cite the daily digests?** Comes after R1; no model needed. Done when: their links point into `20-Daily/Digests`.
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
 ### Claude's queue (nothing needed from you)
-* Monthly digest: design, then build (rules in `hive-vault-tools/docs/digest-pipeline.md`, "Monthly" and "Quarterly").
 * Vision shims: the `hive-add-shim` adherence test has not been run.
 * Check the backfill finished with every week written.
 
