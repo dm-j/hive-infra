@@ -203,6 +203,17 @@ test('declared shims are granted (additive), re-run is clean, undeclared grants 
   assert.equal(f.calls().filter((c) => c.startsWith('shims grant')).length, 1, 'no second grant');
 });
 
+test('declared shim settings are passed with the grant, and filled in on a grant that lacks them; secrets are refused', () => {
+  const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], shims: [{ agent_group_id: 'ag-1', shim_id: 'vision/detect', state: 'active', env_keys: [] }] });
+  const decl = [{ folder: 'concierge', name: 'Concierge', shims: ['vision/detect', 'vision/look_at'], shim_env: { 'vision/detect': { HIVE_URL: 'http://d' }, 'vision/look_at': { HIVE_URL: 'http://d' } } }];
+  mod.run({ mode: 'apply', decl, dir: '.' }, () => {});
+  const grants = f.calls().filter((c) => c.startsWith('shims grant'));
+  assert.equal(grants.length, 2);
+  assert.ok(grants.every((c) => c.includes('--env {"HIVE_URL":"http://d"}')));
+  assert.ok(mod.validateDecl([{ folder: 'a', name: 'A', shims: ['x/y'], shim_env: { 'x/y': { API_KEY: 'v' } } }]).some((e) => e.includes('secret')));
+  assert.ok(mod.validateDecl([{ folder: 'a', name: 'A', shim_env: { 'x/y': {} } }]).some((e) => e.includes('not in this agent')));
+});
+
 test('an inactive grant is reported as drift; a bad shim id is an invalid declaration', () => {
   const f = fake({ groups: [{ id: 'ag-1', name: 'Concierge', folder: 'concierge' }], messagingGroups: [], wirings: [], shims: [{ agent_group_id: 'ag-1', shim_id: 'backup/now', state: 'inactive: not in the pool', env_keys: [] }] });
   const lines = []; const rc = mod.run({ mode: 'check', decl: [{ folder: 'concierge', name: 'Concierge', shims: ['backup/now'] }], dir: '.' }, (l) => lines.push(l));

@@ -54,6 +54,18 @@ export function validateDecl(decl) {
     }
     if (a.projected !== undefined && (a.config || {}).provider !== undefined && a.config.provider !== 'pi') errors.push(`${at}: projected needs config.provider pi`);
     if (a.shims !== undefined && !(Array.isArray(a.shims) && a.shims.every((x) => typeof x === 'string' && SHIM_RE.test(x)))) errors.push(`${at}: shims must be a list of ids written server/name`);
+    // Settings for a granted shim, e.g. {"vision/detect": {"HIVE_VISION_DETECTOR_URL": "http://..."}}. Never secrets: the declaration is world-readable.
+    if (a.shim_env !== undefined) {
+      if (!a.shim_env || typeof a.shim_env !== 'object' || Array.isArray(a.shim_env)) errors.push(`${at}: shim_env must be an object keyed by shim id`);
+      else for (const [id, env] of Object.entries(a.shim_env)) {
+        if (!(Array.isArray(a.shims) && a.shims.includes(id))) errors.push(`${at}.shim_env: ${id} is not in this agent's shims`);
+        if (!env || typeof env !== 'object' || Array.isArray(env)) { errors.push(`${at}.shim_env.${id}: must be an object of settings`); continue; }
+        for (const [k, v] of Object.entries(env)) {
+          if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(k) || typeof v !== 'string' || v.length > 500) errors.push(`${at}.shim_env.${id}.${k}: an UPPER_CASE name with a text value`);
+          else if (/KEY|TOKEN|SECRET|PASSW/.test(k)) errors.push(`${at}.shim_env.${id}.${k}: looks like a secret; secrets are never declared`);
+        }
+      }
+    }
     // A template ref is a path relative to the templates directory (hive/concierge, sales/sdr): plain segments, no `.`/`..`, no absolute path.
     if (a.template !== undefined && !(typeof a.template === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(a.template))) errors.push(`${at}: template must be a relative reference such as hive/concierge`);
     for (const [j, w] of (a.wirings || []).entries()) {
@@ -120,6 +132,12 @@ export function diff(decl, state) {
         const row = rows.find((r) => r.shim_id === id);
         if (!row) findings.push({ kind: 'missing-grant', folder: a.folder, shim: id });
         else if (String(row.state).startsWith('inactive')) findings.push({ kind: 'drift', folder: a.folder, what: `shim ${id} is granted but ${row.state}` });
+        // ncl shows only the NAMES of a grant's settings, so a missing name is filled in by granting again; a changed value cannot be seen (revoke, then apply).
+        const want = Object.keys(a.shim_env?.[id] || {}), have = row?.env_keys || [];
+        if (row && want.some((k) => !have.includes(k))) {
+          if (have.every((k) => want.includes(k))) findings.push({ kind: 'grant-env', folder: a.folder, shim: id });
+          else findings.push({ kind: 'drift', folder: a.folder, what: `shim ${id} lacks declared settings and has others set by hand: not changed` });
+        }
       }
       for (const r of rows) if (!a.shims.includes(r.shim_id)) findings.push({ kind: 'drift', folder: a.folder, what: `shim ${r.shim_id} is granted but not declared` });
     }
@@ -202,8 +220,9 @@ function applyOne(ncl, decl, findings, log) {
     log(`restamped ${f.folder} from ${f.template} (takes effect when the group restarts)`);
   }
   // Grants are additive: declared and missing are granted; a grant that is not declared is only reported, never revoked.
-  for (const f of by('missing-grant')) {
-    ncl(['shims', 'grant', '--group', f.folder, '--shim', f.shim]);
+  for (const f of [...by('missing-grant'), ...by('grant-env')]) {
+    const env = decl.find((x) => x.folder === f.folder).shim_env?.[f.shim];
+    ncl(['shims', 'grant', '--group', f.folder, '--shim', f.shim, ...(env ? ['--env', JSON.stringify(env)] : [])]);
     log(`granted ${f.shim} to ${f.folder}`);
   }
   for (const f of by('missing-messaging-group')) {

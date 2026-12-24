@@ -141,3 +141,5 @@ Operator's plan: Lumen's picture tools are granted shims, not built-in code. (1)
 ## 2026-12-23/24: vault tools v0.6.17 (weekly digests, off) and fork hive-v0.1.22 (vision shims) applied to lumen
 
 Operator approved both. vault tools d959e53; fork d341087f (recipe revision 14). Declaration: `vision/detect` and `vision/look_at` added to lumen's shim ceiling and granted to the agent lumen, `vision_detector: shim`, no detector URL (no detector service yet); previous file in `/etc/hive/tenants.d/.archive/`. Dry run 12 changes, apply failures 0, **VERIFY: PASS**. `weekly_digest` not set; no weekly digest written. Not done: the `hive-add-shim` adherence test for the vision shims, and a live test of them over Telegram.
+
+2026-12-24: detector service live on `inference:8765` (`GET /` describes it). Set by hand on lumen's two vision grants: `--env '{"HIVE_VISION_DETECTOR_URL":"http://100.92.121.101:8765"}'` (the tailnet address: `hive` does not resolve `inference`). NOT declared: the declaration has no key for grant settings, so a rebuild loses it. Not yet tried with a picture.
