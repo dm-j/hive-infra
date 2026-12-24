@@ -39,6 +39,8 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
 ### Claude's queue (nothing needed from you)
+* **Detector service** (decided 2026-12-24, build next): `angel` first, `hive` CPU as fallback, source in a repo. Design: `docs/vision-service.md`. Installing it on either machine and switching Lumen over need your go-ahead.
+* Digest backfill: confirm `hive-digest-backfill` on `hive` ended with `ALL LEVELS DONE`, and check the monthly, quarterly and yearly files.
 * Vision shims: the `hive-add-shim` adherence test has not been run.
 * Check the backfill finished with every week written.
 

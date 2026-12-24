@@ -1,5 +1,9 @@
 # A detector on `angel`: design notes (not built)
 
+**Decided (operator, 2026-12-24): build it.** Primary on `angel`; `hive` runs the same service on its CPU as a local fallback. The source goes in a repo (the
+Mac's service has none). This replaces "one URL, no automatic fallback" below: the two vision shims need an ordered pair of addresses (`angel`, then `hive`
+itself), with a short connect timeout so a sleeping desktop costs little.
+
 Written 2026-12-24. The Mac Mini (`inference`), which runs the detector today, may be unavailable for some days. These notes say what a replacement on the
 operator's desktop (`angel`) has to do. Related: `docs/lumen-vision.md` (pictures and zooming), `docs/model-machine.md` (what else `angel` serves).
 
