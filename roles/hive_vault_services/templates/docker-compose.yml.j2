@@ -89,6 +89,10 @@ services:
       API_SOCKET: /api/seeker.sock
       ROUTER_URL: http://prefixrouter:8787
       BRIEFER_MODEL: {{ hive_vault_briefer_model }}
+{% if (dep.owner | default({})).display_name | default('') %}
+      # who "my" and "I" mean in a question to the vault that names no asker
+      ASK_AS_DEFAULT: {{ dep.owner.display_name | replace('$', '$$') | to_json }}
+{% endif %}
 {% if hs_debug %}
       HIVE_DEBUG_DIR: /debug
 {% endif %}
