@@ -26,6 +26,9 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **N3. Turn passwordless sudo off on `hive`** when Claude has no more releases to apply (the backfill does not need it; a reboot also turns it off): `ssh -t hive 'sudo ~/hive-infra/scripts/hive-testsudo off'`
 * Done when: the last lines say `STATE: passwordless sudo is OFF`.
 
+**N4. Finish the embedding server on `inference`** (model pulling and Ollama setup started 2026-12-24). Serve it on the tailnet: `docs/embeddings-via-router.md`, Part 1, steps 5 and 6.
+* Done when: `https://inference.tail1527b2.ts.net` answers `/v1/embeddings` (tell Claude; Claude tests it against the host's model before anything on `hive` is changed).
+
 ### Decisions waiting for you
 * **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
 * **B1a. Let the briefer read undigested transcripts** (your direction, 2026-12-24: agents share one memory, so **any agent's** digests and **any agent's** undigested transcripts). Claude's proposal:

@@ -143,3 +143,7 @@ Operator's plan: Lumen's picture tools are granted shims, not built-in code. (1)
 Operator approved both. vault tools d959e53; fork d341087f (recipe revision 14). Declaration: `vision/detect` and `vision/look_at` added to lumen's shim ceiling and granted to the agent lumen, `vision_detector: shim`, no detector URL (no detector service yet); previous file in `/etc/hive/tenants.d/.archive/`. Dry run 12 changes, apply failures 0, **VERIFY: PASS**. `weekly_digest` not set; no weekly digest written. Not done: the `hive-add-shim` adherence test for the vision shims, and a live test of them over Telegram.
 
 2026-12-24: detector service live on `inference:8765` (`GET /` describes it). Set by hand on lumen's two vision grants: `--env '{"HIVE_VISION_DETECTOR_URL":"http://100.92.121.101:8765"}'` (the tailnet address: `hive` does not resolve `inference`). NOT declared: the declaration has no key for grant settings, so a rebuild loses it. Not yet tried with a picture.
+
+## 2026-12-24: vault tools v0.6.19 (search excerpts) applied to lumen
+
+Operator approved. Excerpts skip front matter, pick up to three lines that answer the query, and never cut a link or a block id. Dry run 5 changes; apply 18, failures 0; **VERIFY: PASS**. Same five briefs before and after: 29.5 to 53.1 s (mean 41.5) before, 19.3 to 49.1 s (mean 30.6) after; tool calls 20 to 26 before, 9 to 16 after. One run of each, so read it as "not slower". The weekly backfill kept running through the restart.
