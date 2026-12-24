@@ -12,16 +12,13 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 
 ---
 
-## Now (written 2026-12-24, before a compaction)
+## Now (written 2026-12-24)
 
-**Weekly backfill:** finished 2026-12-24 05:51 (30 weekly files; four first-pass failures all succeeded on retry).
+**Digest backfill:** finished 2026-12-24 (30 weekly, 8 monthly, 3 quarterly, 1 yearly file; no unrecovered failures).
 
 ### Things only you can do
-**D1. Create a GitHub repository for `hive-detector`** (no README or licence, so the first push goes in cleanly). Then tell Claude its address. It is AGPL; public or private is your choice.
-* Done when: you have told Claude, and Claude has pushed it.
-
-**D2. Say whether to install the detector.** It means: a start-at-log-on task on `angel`, `tailscale serve` for port 8765, a container on `hive`, releasing branch `vision-fallback`, and pointing Lumen's two vision grants at both. Pictures are then kept in `vault/30-Images` (synced to your devices and backed up).
-* Done when: you have said yes (or which parts), and a photo sent to Lumen lists objects.
+**D1. Create a GitHub repository for `hive-detector`** (no README or licence, so the first push goes in cleanly). Then tell Claude its address. It is AGPL; public or private is your choice. Until then the copy on `hive` is installed by hand and would not survive a rebuild.
+* Done when: you have told Claude, Claude has pushed it, and the `hive` container is declared in Ansible.
 
 **N1. Send Lumen a photo on Telegram**, then ask for a closer look at one object. First live test of the vision shims and the detector.
 * Done when: Lumen names objects and describes the zoomed part, or you have told Claude what went wrong.
@@ -45,10 +42,8 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
 ### Claude's queue (nothing needed from you)
-* **Detector service**: built and tested 2026-12-24 (`C:\Users\Sming\hive-detector`). Waiting on D1 and D2 below.
-* Digest backfill: confirm `hive-digest-backfill` on `hive` ended with `ALL LEVELS DONE`, and check the monthly, quarterly and yearly files.
+* **Detector service**: installed on `angel` and `hive` 2026-12-24. Declare it in Ansible after D1.
 * Vision shims: the `hive-add-shim` adherence test has not been run.
-* Check the backfill finished with every week written.
 
 ## A. Your first test install on the spare computer (do these in order)
 

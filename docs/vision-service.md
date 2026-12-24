@@ -1,8 +1,9 @@
-# The detector service (`hive-detector`): built, not installed
+# The detector service (`hive-detector`)
 
-**State, 2026-12-24.** The service is written and tested, in its own repository (local `C:\Users\Sming\hive-detector`, not yet on GitHub). Nothing is installed
-and Lumen still points at the Mac (`inference`). Decided by the operator: primary on `angel`, `hive`'s CPU as fallback; every picture is kept, in the vault;
-people are to be recognised; retention and privacy rules are deferred until the robot proof of concept runs. Its API and settings are in its own README.
+**State, 2026-12-24.** Installed on `angel` (scheduled task, published on the tailnet) and on `hive` (container), and Lumen's vision grants point at both,
+`angel` first. Not yet tried with a picture through chat. The source is a local git repository (`C:\Users\Sming\hive-detector`, tag `v0.1.1`), not yet on GitHub.
+Decided by the operator: every picture is kept, in the vault; people are to be recognised; retention and privacy rules are deferred until the robot proof of
+concept runs. The API and settings are in the service's own README.
 
 ## What it does
 * Speaks the Mac service's wire format: `POST /detect` (what Hive calls) and `/frames` (keeps the original, serves a copy that fits 640x640, zooms from the
@@ -19,17 +20,17 @@ people are to be recognised; retention and privacy rules are deferred until the 
 
 The Mac's link adds up to 2 s (measured for embeddings), so either is far quicker. `hive` used about 520 MB of memory.
 
-## Hive's side (branch `vision-fallback`, not released)
+## Hive's side
 `HIVE_VISION_DETECTOR_URL` may list several addresses, best first. All but the last get a 1.5 s connection check and a 20 s wait, so a sleeping `angel`
 costs about 1.5 s. Tested from `hive` against a trial container.
 
-## Installing (each step needs the operator's go-ahead)
-1. `angel`: `powershell -ExecutionPolicy Bypass -File deploy\install-windows.ps1 -Data C:\Unpack\Lumen-Vault\vault\30-Images`, then
-   `tailscale serve --bg --tcp=8765 tcp://127.0.0.1:8765`. The vault folder is two-way in Syncthing, so frames reach `hive`; restic there will back them up.
-2. `hive`: a container in `lumen`'s rootless Docker, published on `127.0.0.1:8765`, data `/home/lumen/Hive/vault/30-Images`, `DETECTOR_MACHINE=hive`.
-   **Not yet declared in Ansible**: that wants the repository on GitHub first, so it can be pinned by tag and hash like the rest.
-3. Release the branch, and set both `shim_env` entries in `/etc/hive/tenants.d/lumen.json` to `http://<angel's tailnet address>:8765 http://127.0.0.1:8765`.
-   Apply, verify, restart Lumen's group, send a photo.
+## How it is installed
+* `angel`: `deploy\install-windows.ps1 -Data C:\Unpack\Lumen-Vault\vault\30-Images` and `tailscale serve --bg --tcp=8765 tcp://127.0.0.1:8765`. Stop with
+  `Stop-ScheduledTask hive-detector`; unpublish with `tailscale serve --tcp=8765 off`. Log: `detector.log` in the repository.
+* `hive`: by hand, **not declared in Ansible** (it needs the repository on GitHub to be pinned). Built with `docker build` in `lumen`'s Docker from the tag;
+  run with `--restart unless-stopped --memory 2g -e DETECTOR_MACHINE=hive -p 127.0.0.1:8765:8765 -v /home/lumen/Hive/vault/30-Images:/data`.
+* Lumen: `shim_env` in `/etc/hive/tenants.d/lumen.json`. A changed value there does **not** reach an existing grant by `apply`: grant again with
+  `ncl shims grant --group lumen --shim vision/detect --env '{...}'` (and `vision/look_at`).
 
 ## Not done
 * **Naming a person from chat.** It is an HTTP call today (`POST /frames/{image}/name`); Lumen needs a shim for "that is Alex". The frame ids Lumen sees are
