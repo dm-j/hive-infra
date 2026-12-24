@@ -261,7 +261,7 @@ hive_vault_manager_entities_hour: 5
 # digests every agent whose writer id starts with <host>-<tenant>- (agents made after the host was declared); `digest_when_paused: true` lets the
 # digest run while the manager is paused (the digest only appends and cites; the entity, name and judge jobs stay paused).
 hive_vault_manager_digest_variant: memory
-hive_vault_manager_digest_after_min: 180
+hive_vault_manager_digest_after_min: 184
 # Health: the heartbeat must be newer than this (a pass can include a model call).
 hive_vault_manager_health_stale_s: 1200
 

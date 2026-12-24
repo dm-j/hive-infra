@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Write every missing weekly (or monthly) digest of one tenant, one at a time, oldest first, until none is left. Safe to stop and start again.
-#   sudo systemd-run --unit=hive-weekly-backfill --collect bash /home/<you>/hive-infra/scripts/hive-weekly-backfill.sh <tenant> [monthly]
-# Monthly is made from the weeklies: run it after the weekly backfill has finished.
+# Write every missing weekly (or monthly, or quarterly) digest of one tenant, one at a time, oldest first, until none is left. Safe to stop and start again.
+#   sudo systemd-run --unit=hive-weekly-backfill --collect bash /home/<you>/hive-infra/scripts/hive-weekly-backfill.sh <tenant> [monthly|quarterly]
+# Each level is made from the one below: run them in order, each after the one before has finished.
 #   journalctl -u hive-weekly-backfill -f          watch it
 #   sudo systemctl stop hive-weekly-backfill       stop it
 # It runs as root, so it needs no passwordless sudo however long it takes. It does not survive a reboot: start it again.
 set -u
-t=${1:?usage: sudo bash hive-weekly-backfill.sh <tenant> [weekly|monthly]}
+t=${1:?usage: sudo bash hive-weekly-backfill.sh <tenant> [weekly|monthly|quarterly]}
 kind=${2:-weekly}
-[[ $kind == weekly || $kind == monthly ]] || { echo "the second argument is weekly or monthly" >&2; exit 64; }
+[[ $kind == weekly || $kind == monthly || $kind == quarterly ]] || { echo "the second argument is weekly, monthly or quarterly" >&2; exit 64; }
 [[ $EUID == 0 ]] || { echo "run it with sudo" >&2; exit 1; }
 uid=$(id -u "$t") || exit 1
 cd /

@@ -179,6 +179,9 @@ services:
 {% if dep.monthly_digest | default(false) %}
       MANAGER_MONTHLY_DIGEST: "1"
 {% endif %}
+{% if dep.quarterly_digest | default(false) %}
+      MANAGER_QUARTERLY_DIGEST: "1"
+{% endif %}
 {% endif %}
 {% if dep.agent_writers is defined %}
       AGENT_WRITERS: "{{ dep.agent_writers | join(',') }}"
