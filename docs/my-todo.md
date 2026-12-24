@@ -12,6 +12,31 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 
 ---
 
+## Now (written 2026-12-24, before a compaction)
+
+**Running by itself:** the weekly digest backfill on `hive` (started 2026-12-24, roughly 6 hours). Watch: `ssh -t hive 'sudo journalctl -u hive-weekly-backfill -f'`. It does not survive a reboot; start it again with `ssh -t hive 'sudo systemd-run --unit=hive-weekly-backfill --collect bash /home/david/hive-infra/scripts/hive-weekly-backfill.sh lumen'` (days already written are skipped).
+
+### Things only you can do
+**N1. Send Lumen a photo on Telegram**, then ask for a closer look at one object. First live test of the vision shims and the detector.
+* Done when: Lumen names objects and describes the zoomed part, or you have told Claude what went wrong.
+
+**N2. Read some weekly digests** (your mirror, `vault/21-Weekly`), and check two doubts from the trial: whether Wednesday 24 June reads right, and whether you taught or attended the Pound class on Saturday 27 June.
+* Done when: you have said "good", or what to change (changing the prompt means deleting weeks and regenerating them).
+
+**N3. Turn passwordless sudo off on `hive`** when Claude has no more releases to apply (the backfill does not need it; a reboot also turns it off): `ssh -t hive 'sudo ~/hive-infra/scripts/hive-testsudo off'`
+* Done when: the last lines say `STATE: passwordless sudo is OFF`.
+
+### Decisions waiting for you
+* **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
+* **B1a. Let the briefer read undigested transcripts?** It is told never to use transcripts, so it cannot see today. Claude's proposal: allow this agent's transcripts for any day that has no daily digest yet (today, and yesterday until 03:00). It also needs to be told today's date, given a way to search them, and allowed to cite them.
+* **M1. Monthly digest, before it is built:** section ids (proposed `^week-2026-06-22`), file path (proposed `22-Monthly/2026/2026-06/<writer>.md`), how selective, and whether it is written each week or when the month ends.
+* **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
+
+### Claude's queue (nothing needed from you)
+* Monthly digest: design, then build (rules in `hive-vault-tools/docs/digest-pipeline.md`, "Monthly" and "Quarterly").
+* Vision shims: the `hive-add-shim` adherence test has not been run.
+* Check the backfill finished with every week written.
+
 ## A. Your first test install on the spare computer (do these in order)
 
 The guide is `Hive/blank-to-agent.md` in your Syncthing folder (also `docs/blank-to-agent.md`). Open it on your phone or a second screen.
