@@ -157,3 +157,9 @@ Operator approved merge, push and release. Agents in projected sessions can ask 
 `role/cheap-worker` and `role/code-worker` moved from `deepseek-v4.1-flash:1017-cloud` to `:1214-cloud` (operator). hive-infra 3163471. Dry run and apply
 `--tags prefixrouter`: 1 change (shared host routing file), 0 failures; VERIFY: PASS; no restart needed. Router log shows `upstreamModel` 1214.
 Rollback: revert 3163471 and apply the same tag.
+
+## 2026-12-24: digest model chain for lumen (declaration change only)
+
+`deployment.digest_model` `strata-local` -> `strata-local=>role/cheap-worker` (operator): the vault service falls back if Strata fails. Previous declaration
+archived as 0010-20261224T101354Z.json. Apply 6 changed, 0 failures; VERIFY: PASS; manager recreated, the weekly backfill still running. The fallback
+itself has not been exercised. Rollback: `scripts/hive tenant rollback lumen`, then apply.
