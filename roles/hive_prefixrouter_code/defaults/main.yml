@@ -48,10 +48,10 @@ hive_prefixrouter_host_config_base:
     - { match: "ollama/*", endpoint: ollama, stripPrefix: true }
     - { match: "fireworks/*", endpoint: fireworks, stripPrefix: true }
     - { match: "zai/*", endpoint: zai, stripPrefix: true }
-    - { match: "role/cheap-worker", endpoint: ollama, rewriteModel: "deepseek-v4.1-flash:1017-cloud", simpleName: DeepSeek-4.1-Flash }
+    - { match: "role/cheap-worker", endpoint: ollama, rewriteModel: "deepseek-v4.1-flash:1214-cloud", simpleName: DeepSeek-4.1-Flash }
     - { match: "role/conversational-agent", endpoint: ollama, rewriteModel: "gemma4:31b-cloud", simpleName: Gemma4, cacheTtlMs: 180000 }
     - { match: "role/medium-worker", endpoint: ollama, rewriteModel: "glm-5.3-flash:cloud", simpleName: GLM-5.3-Flash }
-    - { match: "role/code-worker", endpoint: ollama, rewriteModel: "deepseek-v4.1-flash:1017-cloud" }
+    - { match: "role/code-worker", endpoint: ollama, rewriteModel: "deepseek-v4.1-flash:1214-cloud" }
     # Image understanding (OCR, describing photos and scans). Verified 2026-11-18: an image sent as an Anthropic-style
     # image block through the router reaches the model. Used explicitly by the vault manager's image extractor.
     - { match: "role/vision", endpoint: ollama, rewriteModel: "gemma4:31b-cloud", simpleName: Gemma4-Vision }
