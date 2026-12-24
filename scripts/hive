@@ -44,7 +44,7 @@
 #   scripts/hive restart-agent <tenant> <folder>   restart one agent's group (stops its container; the next message starts a fresh one)
 #   scripts/hive docker <tenant> <docker arguments>   docker as the tenant (rootless), e.g. logs --since 3h seeker
 #   scripts/hive logs <tenant> [journalctl options]   the tenant's NanoClaw log, e.g. --since "30 min ago"
-#   scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due] [--weekly|--monthly|--quarterly [--all]]   (--weekly, --monthly, --quarterly: those digests; --all: everything pending)
+#   scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due] [--weekly|--monthly|--quarterly|--yearly [--all]]   (--weekly ... --yearly: those digests; --all: everything pending)
 #   scripts/hive digest-failures <tenant> [--hours N]      why digests failed (class, attempts, short reason; never transcript text)
 #                          run the nightly digest pass once, by hand, inside the tenant's manager container (needs the vault-tools build with `digest now`);
 #                          --due only lists what is due and writes nothing. Uses the manager's own settings, ledger and writers, so the 03:00 job will not repeat it.
@@ -707,7 +707,7 @@ PY
     ;;
 
   digest-now)
-    t=${1:?usage: scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due] [--weekly|--monthly|--quarterly [--all]]}; shift
+    t=${1:?usage: scripts/hive digest-now <tenant> [--today YYYY-MM-DD] [--due] [--weekly|--monthly|--quarterly|--yearly [--all]]}; shift
     id -u "$t" >/dev/null 2>&1 || { echo "unknown user: $t" >&2; exit 1; }
     sub=now; today=(); kind=digest
     while (( $# )); do
@@ -716,6 +716,7 @@ PY
         --weekly) kind=weekly; shift ;;
         --monthly) kind=monthly; shift ;;
         --quarterly) kind=quarterly; shift ;;
+        --yearly) kind=yearly; shift ;;
         --all) today+=(--all); shift ;;
         --today) today+=(--today "${2:?--today needs a date}"); shift 2 ;;
         *) echo "unknown option $1" >&2; exit 64 ;;
