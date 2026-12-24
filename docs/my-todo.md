@@ -28,7 +28,8 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 
 ### Decisions waiting for you
 * **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
-* **B1a. Let the briefer read undigested transcripts?** It is told never to use transcripts, so it cannot see today. Claude's proposal: allow this agent's transcripts for any day that has no daily digest yet (today, and yesterday until 03:00). It also needs to be told today's date, given a way to search them, and allowed to cite them.
+* **B1a. Let the briefer read undigested transcripts** (your direction, 2026-12-24: agents share one memory, so **any agent's** digests and **any agent's** undigested transcripts). Claude's proposal:
+  allow a transcript for any writer-day that has no daily digest yet (today, and yesterday until 03:00); tell the briefer today's date, give it a way to search those files, and let it cite them. Waiting for your word to build it.
 * **M1. Monthly digest, before it is built:** section ids (proposed `^week-2026-06-22`), file path (proposed `22-Monthly/2026/2026-06/<writer>.md`), how selective, and whether it is written each week or when the month ends.
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
