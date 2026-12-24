@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { validateAnswers, slugOf, FOCUS } from './hive-assistant.mjs';
 
 const MODEL = 'role/conversational-agent';
+// A briefing over a full vault takes longer than NanoClaw's 25 s default, and a late one is thrown away: the turn waits for it (120 s is the fork's maximum).
+const BRIEF_DEADLINE_MS = 120_000;
 
 export function answersFrom({ request = null, tenant, opts = {} }) {
   const d = request?.details ?? {};
@@ -57,7 +59,7 @@ export function addAgent(tenant, answers) {
   for (const k of ["digest", "digest_by_prefix", "digest_when_paused"]) if (nd[k] === undefined) nd[k] = true;
   nd.agents = [...(nd.agents ?? []), {
     folder, name: answers.name, template: `owner/${folder}`, answers_file: answersFile,
-    config: { cli_scope: 'disabled', provider: 'pi', model: MODEL }, projected: true, timezone: answers.timezone,
+    config: { cli_scope: 'disabled', provider: 'pi', model: MODEL }, projected: { briefDeadlineMs: BRIEF_DEADLINE_MS }, timezone: answers.timezone,
   }];
   // Declared as well as found: a vault-tools build without writers-by-prefix needs the list; with it, the declared entry just agrees.
   nd.transcript_groups = [...(nd.transcript_groups ?? []), { folder, writer, agent_name: answers.name }];
