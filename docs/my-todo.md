@@ -30,6 +30,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * Done when: `https://inference.tail1527b2.ts.net` answers `/v1/embeddings` (tell Claude; Claude tests it against the host's model before anything on `hive` is changed).
 
 ### Decisions waiting for you
+* **R1. Release `ask_vault` to `hive`?** Built on the local branch `ask-vault` in `hive-infra`, `hive-vault-tools` and the fork; not pushed or applied. Restarts Lumen's vault services and agent.
 * **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
 * **B1a. Let the briefer read undigested transcripts** (your direction, 2026-12-24: agents share one memory, so **any agent's** digests and **any agent's** undigested transcripts). Claude's proposal:
   allow a transcript for any writer-day that has no daily digest yet (today, and yesterday until 03:00); tell the briefer today's date, give it a way to search those files, and let it cite them. Waiting for your word to build it.
