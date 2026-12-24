@@ -26,7 +26,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **N3. Turn passwordless sudo off on `hive`** when Claude has no more releases to apply (the backfill does not need it; a reboot also turns it off): `ssh -t hive 'sudo ~/hive-infra/scripts/hive-testsudo off'`
 * Done when: the last lines say `STATE: passwordless sudo is OFF`.
 
-**N4. Finish the embedding server on `inference`** (model pulling and Ollama setup started 2026-12-24). Serve it on the tailnet: `docs/embeddings-via-router.md`, Part 1, steps 5 and 6.
+**N4. Serve the embedding server on `inference` over HTTPS.** Ollama answers and its vectors match the host's (checked 2026-12-24, cosine 0.999). Still missing: `tailscale serve` (`docs/embeddings-via-router.md`, Part 1, steps 5 and 6).
 * Done when: `https://inference.tail1527b2.ts.net` answers `/v1/embeddings` (tell Claude; Claude tests it against the host's model before anything on `hive` is changed).
 
 ### Decisions waiting for you
