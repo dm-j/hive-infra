@@ -3,6 +3,7 @@
 // Mirrors the fork's container/agent-runner/src/vision/* (store, detections, look_at) so both sides read and write the same files. See docs/lumen-vision.md.
 const fs = require('node:fs');
 const path = require('node:path');
+const net = require('node:net');
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 
@@ -76,8 +77,24 @@ function validateDetections(raw, dim) {
   });
 }
 
-async function detect(url, bytes, mime, dim, fetchImpl = fetch, timeoutMs = 60_000) {
-  if (!url) return null;
+// HIVE_VISION_DETECTOR_URL may name several services, separated by spaces or commas, best first: each is tried in turn until one answers.
+// All but the last get a quick connection check and a shorter wait, so a machine that is asleep or off costs seconds, not a minute.
+const PROBE_MS = 1500;
+const EARLIER_TIMEOUT_MS = 20_000;
+
+function reachable(url, ms = PROBE_MS) {
+  return new Promise((resolve) => {
+    let u;
+    try { u = new URL(url); } catch { return resolve(false); }
+    const socket = net.connect({ host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) });
+    const done = (ok) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(ms, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+async function detectAt(url, bytes, mime, dim, fetchImpl, timeoutMs) {
   try {
     const res = await fetchImpl(`${url.replace(/\/+$/, '')}/detect`, { method: 'POST', headers: { 'content-type': mime }, body: bytes, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
@@ -85,6 +102,17 @@ async function detect(url, bytes, mime, dim, fetchImpl = fetch, timeoutMs = 60_0
     if (text.length > 256 * 1024) return null;
     return validateDetections(JSON.parse(text), dim);
   } catch { return null; }
+}
+
+async function detect(urls, bytes, mime, dim, fetchImpl = fetch, timeoutMs = 60_000, probe = reachable) {
+  const list = String(urls || '').split(/[\s,]+/).filter(Boolean);
+  for (let i = 0; i < list.length; i++) {
+    const last = i === list.length - 1;
+    if (!last && !(await probe(list[i]))) continue;
+    const found = await detectAt(list[i], bytes, mime, dim, fetchImpl, last ? timeoutMs : Math.min(timeoutMs, EARLIER_TIMEOUT_MS));
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 // ---- the store (a plain directory; ids are the only names a caller gives) -------------------------------------------------------------
@@ -241,4 +269,4 @@ function describeSidecar(sc) {
   return `${head}; objects (box = x0,y0,x1,y1 as fractions of the image):\n${lines.join('\n')}]`;
 }
 
-module.exports = { ID_PATTERN, EXT, LIMITS, sniff, dimensions, cleanLabel, validateDetections, detect, Store, loadPhoton, padBox, cropToJpeg, parseBox, lookAt, describeSidecar };
+module.exports = { ID_PATTERN, EXT, LIMITS, sniff, dimensions, cleanLabel, validateDetections, detect, reachable, Store, loadPhoton, padBox, cropToJpeg, parseBox, lookAt, describeSidecar };
