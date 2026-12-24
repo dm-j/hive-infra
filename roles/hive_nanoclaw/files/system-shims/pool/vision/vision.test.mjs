@@ -176,3 +176,34 @@ test('the helper mirrors the container: labels cannot smuggle text, ids are stri
   for (const bad of ['', '../x', 'img_zz', 'img_7F3A2C', 'img_7f3a2c.', 'img_7f3a2c.a.b.c.d.e']) assert.equal(lib.ID_PATTERN.test(bad), false);
   for (const ok of ['img_7f3a2c', 'img_7f3a2c.mug1', 'img_7f3a2c.r10_20_30_40.dog2']) assert.equal(lib.ID_PATTERN.test(ok), true);
 });
+
+test('detect: several services are tried in turn, best first', async () => {
+  const dim = { w: 100, h: 100 };
+  const found = { detections: [{ label: 'mug', conf: 0.9, box: [1, 1, 50, 50] }] };
+  const run = async (urls, { up = () => true, answers = () => new Response(JSON.stringify(found)) } = {}) => {
+    const asked = [];
+    const r = await lib.detect(urls, new Uint8Array(1), 'image/png', dim, async (u) => { asked.push(u); return answers(u); }, 1000, async (u) => up(u));
+    return { r, asked };
+  };
+  const two = 'http://a:1 http://b:2';
+  assert.deepEqual((await run(two)).asked, ['http://a:1/detect']);
+  assert.deepEqual((await run(two, { up: (u) => !u.includes('//a') })).asked, ['http://b:2/detect']);
+  const failing = await run('http://a:1,http://b:2', { answers: (u) => (u.includes('//a') ? new Response('no', { status: 500 }) : new Response(JSON.stringify(found))) });
+  assert.deepEqual(failing.asked, ['http://a:1/detect', 'http://b:2/detect']);
+  assert.equal(failing.r[0].id, 'mug1');
+  // an empty list of objects is an answer, not a failure
+  assert.deepEqual((await run(two, { answers: () => new Response('{"detections":[]}') })).asked, ['http://a:1/detect']);
+  // the last one is asked without a probe; nothing configured means no detections
+  assert.deepEqual((await run('http://only:1', { up: () => false })).asked, ['http://only:1/detect']);
+  assert.equal((await run('')).r, null);
+});
+
+test('detect: the connection check is quick and honest', async () => {
+  const server = (await import('node:net')).createServer((s) => s.destroy());
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  assert.equal(await lib.reachable(`http://127.0.0.1:${port}`), true);
+  await new Promise((r) => server.close(r));
+  assert.equal(await lib.reachable(`http://127.0.0.1:${port}`), false);
+  assert.equal(await lib.reachable('not a url'), false);
+});
