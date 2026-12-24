@@ -151,3 +151,9 @@ Operator approved. Excerpts skip front matter, pick up to three lines that answe
 ## 2026-12-24: `ask_vault` (fork hive-v0.1.23 ad7029cb, vault tools v0.6.20 37cbf63, recipe revision 15) applied to lumen
 
 Operator approved merge, push and release. Agents in projected sessions can ask the vault a question (free-text `ask_as`; left out, the tenant owner). Transcripts are not searched. Fork suite on `hive` (scripts/fork-test): 385 host test files passed, 1 skipped; container 905 pass, 3 skip, 0 fail; typecheck clean. Dry run 7 changes; apply 36, failures 0; **VERIFY: PASS**; lumen group restarted. Smoke: `/v1/ask` with no `ask_as` answered as the owner in 7.8 s; the new tool file is in the running agent container. **Not done:** a call of the tool by the live agent (Lumen is reached only over Telegram).
+
+## 2026-12-24: DeepSeek V4.1 Flash 1214 (router config only; no code release)
+
+`role/cheap-worker` and `role/code-worker` moved from `deepseek-v4.1-flash:1017-cloud` to `:1214-cloud` (operator). hive-infra 3163471. Dry run and apply
+`--tags prefixrouter`: 1 change (shared host routing file), 0 failures; VERIFY: PASS; no restart needed. Router log shows `upstreamModel` 1214.
+Rollback: revert 3163471 and apply the same tag.
