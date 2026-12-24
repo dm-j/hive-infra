@@ -163,3 +163,11 @@ Rollback: revert 3163471 and apply the same tag.
 `deployment.digest_model` `strata-local` -> `strata-local=>role/cheap-worker` (operator): the vault service falls back if Strata fails. Previous declaration
 archived as 0010-20261224T101354Z.json. Apply 6 changed, 0 failures; VERIFY: PASS; manager recreated, the weekly backfill still running. The fallback
 itself has not been exercised. Rollback: `scripts/hive tenant rollback lumen`, then apply.
+
+## 2026-12-24: monthly, quarterly and yearly digests (vault tools v0.6.21 2911910, recipe revision 16) applied to lumen
+
+Operator approved release and backfill. Every level now cites the level below; the weekly cites daily lines (files written before this still cite
+transcripts until `cli.mjs weekly-relink --write` is run). Declaration: weekly_digest, monthly_digest, quarterly_digest, yearly_digest true (weekly had not
+been on for the nightly pass before). Daily job now starts at 3:04. Tests on Linux, file by file: all pass except one older test in digest.test.mjs that
+hangs in the image (mkdir under /proc); the other 19 of that file pass one at a time. Dry run 5 changes; apply 18, failures 0; **VERIFY: PASS**.
+Backfill: unit `hive-digest-backfill` (weekly, monthly, quarterly, yearly in order). Rollback: recipe revision 15 and switch the three new flags off.

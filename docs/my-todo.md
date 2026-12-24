@@ -33,11 +33,9 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * Done when: you have told Claude, and Claude has re-timed it. `hive` itself is also on Wi-Fi; a cable would help there too.
 
 ### Decisions waiting for you
-* **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
 * **B1a. Let the briefer read undigested transcripts** (your direction, 2026-12-24: agents share one memory, so **any agent's** digests and **any agent's** undigested transcripts). Claude's proposal:
   allow a transcript for any writer-day that has no daily digest yet (today, and yesterday until 03:00); tell the briefer today's date, give it a way to search those files, and let it cite them. Waiting for your word to build it.
-* **R1. Release the monthly, quarterly and yearly digests?** Built on branches `monthly` (hive-vault-tools) and `monthly-digest` (hive-infra), not merged. Say the word and Claude merges, releases, turns them on for Lumen and runs the backfills, one level at a time. Done when: `22-Monthly` has files.
-* **R2. Convert the 30 existing weekly files to cite the daily digests?** Comes after R1; no model needed. Done when: their links point into `20-Daily/Digests`.
+* **R2. Convert the 30 existing weekly files to cite the daily digests?** No model needed. Done when: their links point into `20-Daily/Digests`.
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
 ### Claude's queue (nothing needed from you)
