@@ -20,17 +20,19 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **N1. Send Lumen a photo on Telegram**, then ask for a closer look at one object. First live test of the vision shims and the detector.
 * Done when: Lumen names objects and describes the zoomed part, or you have told Claude what went wrong.
 
+**N5. Try `ask_vault`:** ask Lumen on Telegram something from your past that you have not mentioned lately.
+* Done when: Lumen answers with what the vault holds, or you have told Claude what went wrong.
+
 **N2. Read some weekly digests** (your mirror, `vault/21-Weekly`), and check two doubts from the trial: whether Wednesday 24 June reads right, and whether you taught or attended the Pound class on Saturday 27 June.
 * Done when: you have said "good", or what to change (changing the prompt means deleting weeks and regenerating them).
 
 **N3. Turn passwordless sudo off on `hive`** when Claude has no more releases to apply (the backfill does not need it; a reboot also turns it off): `ssh -t hive 'sudo ~/hive-infra/scripts/hive-testsudo off'`
 * Done when: the last lines say `STATE: passwordless sudo is OFF`.
 
-**N4. Serve the embedding server on `inference` over HTTPS.** Ollama answers and its vectors match the host's (checked 2026-12-24, cosine 0.999). Still missing: `tailscale serve` (`docs/embeddings-via-router.md`, Part 1, steps 5 and 6).
-* Done when: `https://inference.tail1527b2.ts.net` answers `/v1/embeddings` (tell Claude; Claude tests it against the host's model before anything on `hive` is changed).
+**N4. Fix the Mac's network link (when you are home), then decide on remote embeddings.** The Mac computes a query in about 27 ms, but its connection adds up to 2 s (measured 2026-12-24, on the LAN too): use a cable or turn off Wi-Fi power saving. Then `tailscale serve` (`docs/embeddings-via-router.md`, Part 1, steps 5 and 6).
+* Done when: you have told Claude, and Claude has re-timed it. `hive` itself is also on Wi-Fi; a cable would help there too.
 
 ### Decisions waiting for you
-* **R1. Release `ask_vault` to `hive`?** Built on the local branch `ask-vault` in `hive-infra`, `hive-vault-tools` and the fork; not pushed or applied. Restarts Lumen's vault services and agent.
 * **W1. Switch the nightly weekly job on?** (Recommended: yes, once the backfill has finished and N2 is good.)
 * **B1a. Let the briefer read undigested transcripts** (your direction, 2026-12-24: agents share one memory, so **any agent's** digests and **any agent's** undigested transcripts). Claude's proposal:
   allow a transcript for any writer-day that has no daily digest yet (today, and yesterday until 03:00); tell the briefer today's date, give it a way to search those files, and let it cite them. Waiting for your word to build it.

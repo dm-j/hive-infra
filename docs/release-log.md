@@ -147,3 +147,7 @@ Operator approved both. vault tools d959e53; fork d341087f (recipe revision 14).
 ## 2026-12-24: vault tools v0.6.19 (search excerpts) applied to lumen
 
 Operator approved. Excerpts skip front matter, pick up to three lines that answer the query, and never cut a link or a block id. Dry run 5 changes; apply 18, failures 0; **VERIFY: PASS**. Same five briefs before and after: 29.5 to 53.1 s (mean 41.5) before, 19.3 to 49.1 s (mean 30.6) after; tool calls 20 to 26 before, 9 to 16 after. One run of each, so read it as "not slower". The weekly backfill kept running through the restart.
+
+## 2026-12-24: `ask_vault` (fork hive-v0.1.23 ad7029cb, vault tools v0.6.20 37cbf63, recipe revision 15) applied to lumen
+
+Operator approved merge, push and release. Agents in projected sessions can ask the vault a question (free-text `ask_as`; left out, the tenant owner). Transcripts are not searched. Fork suite on `hive` (scripts/fork-test): 385 host test files passed, 1 skipped; container 905 pass, 3 skip, 0 fail; typecheck clean. Dry run 7 changes; apply 36, failures 0; **VERIFY: PASS**; lumen group restarted. Smoke: `/v1/ask` with no `ask_as` answered as the owner in 7.8 s; the new tool file is in the running agent container. **Not done:** a call of the tool by the live agent (Lumen is reached only over Telegram).
