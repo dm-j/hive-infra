@@ -20,7 +20,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **D1. Create a GitHub repository for `hive-detector`** (no README or licence, so the first push goes in cleanly). Then tell Claude its address. It is AGPL; public or private is your choice. Until then the copy on `hive` is installed by hand and would not survive a rebuild.
 * Done when: you have told Claude, Claude has pushed it, and the `hive` container is declared in Ansible.
 
-**N1. Send Lumen a photo on Telegram**, then ask for a closer look at one object. First live test of the vision shims and the detector.
+**N1. Send Lumen a new photo on Telegram**, chat about something else for a message or two, then ask for a closer look at one object. First live test of the vision shims and the detector.
 * Done when: Lumen names objects and describes the zoomed part, or you have told Claude what went wrong.
 
 **N5. Try `ask_vault`:** ask Lumen on Telegram something from your past that you have not mentioned lately.
