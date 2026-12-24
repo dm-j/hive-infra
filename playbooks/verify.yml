@@ -674,7 +674,7 @@
         # Worker prompts and templates are part of the system (they ship in the pinned build), never of an agent instance or its vault.
         miss=""
         for f in prompts/briefer.md prompts/asker.md prompts/judge.md prompts/entity.md prompts/compiler-facts.md \
-                 prompts/digest/_common.md prompts/digest/memory.md templates/SCHEMA-facts.md; do
+                 prompts/digest/_common.md prompts/digest/memory.md prompts/weekly.md templates/SCHEMA-facts.md; do
           [ -s "$r/$f" ] || miss="$miss $f"
         done
         echo "prompts=${miss:-ok}"
