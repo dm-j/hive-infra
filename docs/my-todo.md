@@ -179,9 +179,8 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 **H15. DONE 2026-12-25: head pitch, roll and yaw step tests.** The two antenna tests are still unrun (`steptest antenna_left`, `antenna_right`), any time.
 
-**H16. Run the camera measurement**, beside the robot: face it at a still, detailed scene (a bookshelf) a metre or more away, nobody moving, then `ssh pollen@lumen-reachy` and
-`cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.camtest`. Type yes; it runs by itself; Enter at the end puts the head to sleep. Ctrl-C stops it.
-* Done when: you have told Claude it ran.
+**H16. DONE 2026-12-25: camera measurement run.** One thing left for you: tell Claude roughly how far the camera was from what it was looking at.
+* Done when: you have given the distance.
 
 **H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
 In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
