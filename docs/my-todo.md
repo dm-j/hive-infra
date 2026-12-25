@@ -42,6 +42,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
 ### Claude's queue (nothing needed from you)
+* **`find_picture` for Lumen** (operator: later): search the pictures sent to her by objects, person (also ones named since) and date; maybe keep the caption with each picture.
 * **Detector service**: installed on `angel` and `hive` 2026-12-24. Declare it in Ansible after D1.
 * Vision shims: the `hive-add-shim` adherence test has not been run.
 
