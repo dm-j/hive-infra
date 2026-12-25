@@ -173,6 +173,9 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
 
+**H0. Accept or change the body-turn limits** (added 2026-12-24; proposed by Claude, not yet accepted): body ±112°, 40°/s, 100°/s², so a noise stop can let the body coast up to about 14° before it rests.
+In `lumen-reachy`, `limits/reachy_mini_wireless.json`, axis `body_yaw`. *Done when:* you have said yes or given other numbers; nothing moves a robot before the step test either way.
+
 Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
 
 **H1. Look at the robot's daemon from the server (read-only, 5 minutes).** `ssh david@hive`, then (use the robot's tailnet name):
