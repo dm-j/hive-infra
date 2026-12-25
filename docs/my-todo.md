@@ -176,6 +176,10 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 **H11. Stop the Razer (blade) sleeping while the robot is in use.** The detector is installed there (2026-12-25) and it sleeps after 1 hour on mains: Settings, System, Power, sleep when plugged in: Never.
 * Done when: set. (To undo angel's login to it later: delete `C:\ProgramData\ssh\administrators_authorized_keys` and stop the `sshd` service.)
 
+**H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
+In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
+* Done when: the folder shows as up to date on the Razer.
+
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
