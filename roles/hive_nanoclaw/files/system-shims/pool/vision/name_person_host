@@ -14,7 +14,7 @@ if (require.main === module && process.argv[2] === '--help') {
     inputSchema: {
       type: 'object',
       properties: {
-        image: { type: 'string', description: 'The id of the picture they are in, such as img_7f3a2c (or a zoom of one).' },
+        image: { type: 'string', description: 'The id of the picture they are in, such as img_7f3a2c. A zoom of one works too: if there are several people, you can zoom to just one with vision_look_at and give the zoom\'s id.' },
         name: { type: 'string', description: 'The name to remember them by: letters, digits, spaces, _ or -, at most 24. For "that\'s me", use the speaker\'s own name. Use the same spelling each time.' },
         person: { type: 'string', description: 'Which person, as an object id listed for that image (such as person2). Leave out only if there is one face in the picture.' },
       },
