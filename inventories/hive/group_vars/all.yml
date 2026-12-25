@@ -406,7 +406,7 @@ hive_restic_snapshot_dirs: [nanoclaw/data, prefixrouter-data]
 hive_restic_exclude: ["*.db", "*.db-shm", "*.db-wal", "*.db-journal", "*.sock", "*.lock", ".stfolder", ".stversions"]
 # System shims shipped with hive-infra (roles/hive_nanoclaw/files/system-shims/pool/<server>/<name>_host). One is copied into a deployment's pool
 # only when its `nanoclaw_shims.ceiling` names it; granting it to an agent is `shims:` on that agent (reconciled additively).
-hive_system_shims: [agent/list, backup/now, operator/request, tenant/status, vision/detect, vision/look_at]
+hive_system_shims: [agent/list, backup/now, operator/request, tenant/status, vision/detect, vision/look_at, vision/name_person]
 hive_restic_request_root: /var/lib/hive-restic-request
 hive_restic_now_bin: /opt/hive/bin/hive-restic-now
 
