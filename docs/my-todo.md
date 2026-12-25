@@ -173,8 +173,21 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
 
-**H11. Is there a computer near the robot that could do the object detection?** (your Razer laptop, say; same Wi-Fi as the robot, on the tailnet). The robot is in another state from hive and angel: sending a frame to angel and back takes about 0.3 s, so about 3 frames a second.
-* Done when: you have told Claude the computer's tailnet name, or that there is none (Claude then tries the detector on the robot itself).
+**H11. Get the Razer ready for the object detector** (it is beside the robot; 5 minutes).
+1. Install Tailscale on it and sign in.
+2. In PowerShell **run as administrator**, paste:
+```
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Set-Service sshd -StartupType Automatic; Start-Service sshd
+Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any -RemoteAddress 100.64.0.0/10
+$k = "$env:ProgramData\ssh\administrators_authorized_keys"
+Add-Content $k "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3rHVjfccyqLK/Fe7sJe7r9WXOu4339GgZVbG2IcqKw sming@Angel"
+icacls $k /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
+whoami
+```
+3. Tell Claude its tailnet name and what `whoami` printed.
+* This lets angel log in to the Razer as an administrator, from your tailnet only. To undo: delete that file and stop the `sshd` service.
+* Done when: Claude has logged in.
 
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
