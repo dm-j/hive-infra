@@ -173,16 +173,20 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
 
+**H11. Put the robot on the same Wi-Fi as hive** (first; 5 minutes). It is on "Justice Restoration" (192.168.1.x); hive and angel are behind the house router (192.168.0.x), and hive to robot takes 56 ms to 1 s.
+Join the robot to the house router's Wi-Fi from its dashboard (http://lumen-reachy:8000, settings, Wi-Fi), then tell Claude to measure again.
+* Done when: the robot has a 192.168.0.x address and Claude has re-measured.
+
+**H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
+* Done when: the default password no longer works.
+
 **H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, on the fork branch `reachy-channel`; not merged, released or switched on). Claude then needs from you:
 (a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
 (d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
 
 Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
 
-**H1. Look at the robot's daemon from the server (read-only, 5 minutes).** `ssh david@hive`, then (use the robot's tailnet name):
-`curl -s http://<robot-name>:8000/api/state/full | head -c 300` and `curl -s http://<robot-name>:8000/api/camera/specs | head -c 300`.
-* Done when: you have seen JSON (or an error) for both. A JSON answer from the server proves anything on the tailnet can reach the robot's controls, which the design
-  fixes by making the daemon loopback-only (design rule S1; Claude will not change the robot without your go-ahead).
+**H1b. DONE 2026-12-25: the daemon was checked.** It answers anyone on the tailnet, with no login; stage 4 of the robot document closes it (needs your yes then).
 
 **H2. Does Gemma 4 E2B hear audio on the Mac Mini?** (15 minutes). Update Ollama, `ollama pull gemma4:e2b`, record a 5-second WAV of yourself, then
 `ollama run gemma4:e2b --think=false ./test.wav "Transcribe the audio exactly as spoken."`.
