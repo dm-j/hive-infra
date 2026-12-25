@@ -175,11 +175,7 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 **H11. DONE 2026-12-25: the Razer no longer sleeps on mains.** (To undo angel's login to it later: delete `C:\ProgramData\ssh\administrators_authorized_keys` and stop the `sshd` service.)
 
-**H14. Run the body test again with the faster build** (on the robot 2026-12-25). Beside the robot, hand near the power button:
-`ssh pollen@lumen-reachy`, then `cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.steptest body`.
-Run it three times, clapping to stop it once in each: as is (20 deg/s), then adding `--speed 40 --profile padded`, then `--speed 60 --profile padded`.
-It may now push up to 10 degrees past the goal at rest to make up what the motor falls short, and at 60 it coasts further when stopped.
-* Done when: you have told Claude how it moved and whether it arrived (the "asked / reports" lines).
+**H14. DONE 2026-12-25: body test at 20, 40 and 60 deg/s.** 60 was fine; an 80 deg/s try is optional (`steptest body --speed 80 --profile fast`).
 
 **H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
 In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
