@@ -7,7 +7,8 @@ const lib = require('./_lib.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
-if (process.argv[2] === '--help') {
+// Only when run itself: look_at_host loads this file, and must be able to describe itself.
+if (require.main === module && process.argv[2] === '--help') {
   process.stdout.write(JSON.stringify({
     description: 'Use when you need the list of objects found in a picture by its image id and the arrival note did not give one. Not needed for pictures you were just shown.',
     inputSchema: { type: 'object', properties: { image: { type: 'string', description: 'An image id such as img_7f3a2c.' } }, required: ['image'], additionalProperties: false },
