@@ -207,3 +207,15 @@ test('detect: the connection check is quick and honest', async () => {
   assert.equal(await lib.reachable(`http://127.0.0.1:${port}`), false);
   assert.equal(await lib.reachable('not a url'), false);
 });
+
+test('each shim describes ITSELF when run with --help', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const help = (f) => JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL(f, import.meta.url)), '--help'], { encoding: 'utf8' }));
+  const detect = help('./detect_host');
+  const look = help('./look_at_host');
+  assert.deepEqual(Object.keys(detect.inputSchema.properties), ['image']);
+  assert.deepEqual(Object.keys(look.inputSchema.properties), ['image', 'box']);
+  assert.match(look.description, /more closely/);
+  assert.notEqual(look.description, detect.description);
+});
