@@ -173,6 +173,10 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
 
+**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, on the fork branch `reachy-channel`; not merged, released or switched on). Claude then needs from you:
+(a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
+(d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
+
 Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
 
 **H1. Look at the robot's daemon from the server (read-only, 5 minutes).** `ssh david@hive`, then (use the robot's tailnet name):
