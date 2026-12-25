@@ -1,7 +1,7 @@
 # The detector service (`hive-detector`)
 
 **State, 2026-12-24.** Installed on `angel` (scheduled task, published on the tailnet) and on `hive` (container), and Lumen's vision grants point at both,
-`angel` first. Not yet tried with a picture through chat. The source is a local git repository (`C:\Users\Sming\hive-detector`, tag `v0.1.1`), not yet on GitHub.
+`hive` first (`angel` if `hive`'s is down). Not yet tried with a picture through chat. The source is a local git repository (`C:\Users\Sming\hive-detector`, tag `v0.1.1`), not yet on GitHub.
 Decided by the operator: every picture is kept, in the vault; people are to be recognised; retention and privacy rules are deferred until the robot proof of
 concept runs. The API and settings are in the service's own README.
 
@@ -17,6 +17,10 @@ concept runs. The API and settings are in the service's own README.
 |---|---|---|---|---|
 | `angel` (i9-13900F, while Strata was busy) | 207 ms | 135 ms | 166 ms | 38-100 ms |
 | `hive` (Ryzen 5 PRO 4650GE, container) | 275 ms | 160 ms | 175 ms | 30 ms |
+
+**Processing only, 2026-12-24** (median of 12, `/frames` in-process, temporary data folder), `angel` / `hive`: 382x512: 39 / 75 ms; 960x1280: 70 / 146 ms;
+960x1280 with 28 objects and 2 faces: 132 / 197 ms; 3000x4000: 71 / 154 ms. A 150 KB upload from `hive` to `angel` (Wi-Fi) took 80-220 ms over 20 tries,
+which cancels `angel`'s lead: hence `hive` first. Measure again once `angel` is wired (planned for early 2027).
 
 The Mac's link adds up to 2 s (measured for embeddings), so either is far quicker. `hive` used about 520 MB of memory.
 
