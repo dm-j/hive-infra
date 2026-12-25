@@ -5,12 +5,12 @@
 // same store (with its own detections), and returned to the agent as a picture. It only touches the agent's own image store, by id.
 if (process.argv[2] === '--help') {
   process.stdout.write(JSON.stringify({
-    description: 'Use when you need a closer look at part of a picture you were shown, or to see one of those pictures again. Give the image id and, to zoom, a box: a detection id from that image (such as mug1) or four fractions x0,y0,x1,y1 of the image. You get the zoomed picture and what is in it, and can zoom again.',
+    description: 'Use when you need to see a picture you were shown earlier, or to see part of one more closely than you could: small writing, a face, a detail of an object in it.',
     inputSchema: {
       type: 'object',
       properties: {
         image: { type: 'string', description: 'An image id such as img_7f3a2c, or a zoom of one such as img_7f3a2c.mug1.' },
-        box: { type: 'string', description: 'Optional. A detection id (mug1) or x0,y0,x1,y1 as fractions between 0 and 1. Leave out to see the whole image again.' },
+        box: { type: 'string', description: 'Optional: the part to zoom into, either an object id listed for that image (such as mug1) or x0,y0,x1,y1 as fractions between 0 and 1 of the image. Leave out to see the whole image again.' },
       },
       required: ['image'],
       additionalProperties: false,

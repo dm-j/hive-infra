@@ -216,6 +216,6 @@ test('each shim describes ITSELF when run with --help', async () => {
   const look = help('./look_at_host');
   assert.deepEqual(Object.keys(detect.inputSchema.properties), ['image']);
   assert.deepEqual(Object.keys(look.inputSchema.properties), ['image', 'box']);
-  assert.match(look.description, /zoom/);
+  assert.match(look.description, /more closely/);
   assert.notEqual(look.description, detect.description);
 });
