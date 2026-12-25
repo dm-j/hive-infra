@@ -173,9 +173,8 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
 
-**H11. Put the robot on the same Wi-Fi as hive** (first; 5 minutes). It is on "Justice Restoration" (192.168.1.x); hive and angel are behind the house router (192.168.0.x), and hive to robot takes 56 ms to 1 s.
-Join the robot to the house router's Wi-Fi from its dashboard (http://lumen-reachy:8000, settings, Wi-Fi), then tell Claude to measure again.
-* Done when: the robot has a 192.168.0.x address and Claude has re-measured.
+**H11. Is there a computer near the robot that could do the object detection?** (your Razer laptop, say; same Wi-Fi as the robot, on the tailnet). The robot is in another state from hive and angel: sending a frame to angel and back takes about 0.3 s, so about 3 frames a second.
+* Done when: you have told Claude the computer's tailnet name, or that there is none (Claude then tries the detector on the robot itself).
 
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
