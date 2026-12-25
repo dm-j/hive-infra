@@ -33,7 +33,6 @@ costs about 1.5 s. Tested from `hive` against a trial container.
   `ncl shims grant --group lumen --shim vision/detect --env '{...}'` (and `vision/look_at`).
 
 ## Not done
-* **Naming a person from chat.** It is an HTTP call today (`POST /frames/{image}/name`); Lumen needs a shim for "that is Alex". The frame ids Lumen sees are
-  Hive's (`img_` + 6 hex), not the service's (12 hex), so that shim has to send the picture again (cheap: the same bytes give the same frame).
+* **Undoing a wrong name from chat.** `vision/name_person` adds a sample; removing one is by hand (`DELETE /people/{name}` removes them all).
 * Hive keeps its own copy of each picture and does its own cropping; using the service's `/frames` instead would remove the duplicate.
 * GPU use on `angel` (Strata holds most of the memory), body re-identification (only visible faces are recognised), retention.
