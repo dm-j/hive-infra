@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+'use strict';
+// Managed by hive-infra (a system shim; deployed into a pool only when a deployment's ceiling names vision/name_person).
+// Shim `vision/name_person`: remember who a person in a stored picture is. It reads that one picture from this agent's image store and hands it to the
+// detector service (hive-detector) with the box of the person; the service keeps a sample of the face, and later pictures label that person by name.
+const lib = require('./_lib.cjs');
+const { storeDir } = require('./detect_host');
+
+const NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,23}$/; // what the service accepts
+
+if (require.main === module && process.argv[2] === '--help') {
+  process.stdout.write(JSON.stringify({
+    description: 'Use when you learn who a person in a picture is and want to recognise them in later pictures: someone tells you a name, says "that\'s me", or corrects who is who.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        image: { type: 'string', description: 'The id of the picture they are in, such as img_7f3a2c (or a zoom of one).' },
+        name: { type: 'string', description: 'The name to remember them by: letters, digits, spaces, _ or -, at most 24. For "that\'s me", use the speaker\'s own name. Use the same spelling each time.' },
+        person: { type: 'string', description: 'Which person, as an object id listed for that image (such as person2). Leave out only if there is one face in the picture.' },
+      },
+      required: ['image', 'name'],
+      additionalProperties: false,
+    },
+    timeoutMs: 120000,
+  }) + '\n');
+  process.exit(0);
+}
+
+async function run(args, env = process.env, fetchImpl = fetch, probe = lib.reachable) {
+  if (!args || typeof args.image !== 'string' || !lib.ID_PATTERN.test(args.image)) throw new Error('image must be an image id such as img_7f3a2c');
+  const name = typeof args.name === 'string' ? args.name.trim() : '';
+  if (!NAME.test(name) || /^(person|face)$/i.test(name)) throw new Error('name must be a person\'s name: letters, digits, spaces, _ or -, starting with a letter, at most 24');
+  const store = new lib.Store(storeDir(env));
+  const sidecar = store.sidecar(args.image);
+  const picture = store.rawBytes(args.image);
+  if (!sidecar || !picture) throw new Error(`no image ${args.image} here`);
+  let query = '';
+  if (args.person !== undefined && args.person !== null && args.person !== '') {
+    const found = (sidecar.detections || []).find((d) => d.id === args.person);
+    if (!found) throw new Error(`image ${args.image} has no object ${String(args.person).slice(0, 40)}; its objects: ${(sidecar.detections || []).map((d) => d.id).join(', ') || 'none listed'}`);
+    query = `?box=${found.box.join(',')}`;
+  }
+  const urls = String(env.HIVE_VISION_DETECTOR_URL || '').split(/[\s,]+/).filter(Boolean);
+  for (let i = 0; i < urls.length; i++) {
+    const last = i === urls.length - 1;
+    if (!last && !(await probe(urls[i]))) continue;
+    let res, body;
+    try {
+      res = await fetchImpl(`${urls[i].replace(/\/+$/, '')}/people/${encodeURIComponent(name)}${query}`, { method: 'POST', headers: { 'content-type': picture.mime }, body: picture.bytes, signal: AbortSignal.timeout(last ? 60_000 : 20_000) });
+      body = JSON.parse((await res.text()).slice(0, 4096));
+    } catch { continue; }
+    if (res.ok) return `Remembered this face as ${name} (${Number(body.samples) || 1} picture(s) of them so far). Later pictures label them ${lib.cleanLabel(name)}; naming them in more pictures makes this more reliable.`;
+    if (res.status < 500) throw new Error(`not remembered: ${String(body.error || res.status).slice(0, 300)}${query ? '' : ' (say which with "person")'}`);
+  }
+  throw new Error('not remembered: the recognition service did not answer; try again later');
+}
+
+module.exports = { run };
+
+if (require.main === module) {
+  (async () => {
+    let args;
+    try { args = JSON.parse(process.argv[2] || '{}'); } catch { process.stderr.write('arguments are not JSON\n'); process.exit(2); }
+    try { process.stdout.write((await run(args)) + '\n'); } catch (e) { process.stderr.write(`${e.message}\n`); process.exit(1); }
+  })();
+}

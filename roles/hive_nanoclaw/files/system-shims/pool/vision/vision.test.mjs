@@ -219,3 +219,39 @@ test('each shim describes ITSELF when run with --help', async () => {
   assert.match(look.description, /more closely/);
   assert.notEqual(look.description, detect.description);
 });
+
+test('name_person: sends the picture and the box of that person, and reports what the service says', async () => {
+  const naming = require('./name_person_host');
+  const acc = account();
+  const { id } = seed(acc, 800, 600, [{ id: 'person1', label: 'person', conf: 0.9, box: [10, 20, 300, 500] }]);
+  const env = { ...acc.env, HIVE_VISION_DETECTOR_URL: 'http://a:1 http://b:2' };
+  const asked = [];
+  const service = (reply, status = 200) => async (u, o) => { asked.push([u, o.body.length > 0]); return new Response(JSON.stringify(reply), { status }); };
+  const up = async () => true;
+
+  const said = await naming.run({ image: id, name: 'Mary Jane', person: 'person1' }, env, service({ samples: 2 }), up);
+  assert.match(said, /Mary Jane \(2 picture/);
+  assert.match(said, /mary_jane/);
+  assert.deepEqual(asked, [['http://a:1/people/Mary%20Jane?box=10,20,300,500', true]]);
+
+  asked.length = 0;
+  await assert.rejects(naming.run({ image: id, name: 'Alex' }, env, service({ error: 'this has 2' }, 400), up), /this has 2.*person/);
+  assert.equal(asked.length, 1); // a refusal is an answer: the other machine is not asked
+
+  asked.length = 0;
+  await naming.run({ image: id, name: 'Alex' }, env, service({ samples: 1 }), async (u) => !u.includes('//a'));
+  assert.equal(asked[0][0], 'http://b:2/people/Alex');
+
+  await assert.rejects(naming.run({ image: id, name: 'Alex' }, env, async () => { throw new Error('down'); }, up), /did not answer/);
+  await assert.rejects(naming.run({ image: id, name: 'Alex', person: 'person9' }, env, service({}), up), /person1/);
+  for (const name of ['', 'person', '../x', 'a/b', 'x'.repeat(30)]) await assert.rejects(naming.run({ image: id, name }, env, service({}), up), /name must be/);
+  await assert.rejects(naming.run({ image: 'img_ffffff', name: 'Alex' }, env, service({}), up), /no image/);
+});
+
+test('name_person describes itself', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const help = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('./name_person_host', import.meta.url)), '--help'], { encoding: 'utf8' }));
+  assert.deepEqual(help.inputSchema.required, ['image', 'name']);
+  assert.match(help.description, /^Use when/);
+});
