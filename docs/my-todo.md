@@ -198,9 +198,12 @@ In Syncthing, share the vault folder `30-Images/people` with the Razer, both way
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
-**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, merged into the fork's `hive` 2026-12-26; not released or switched on; the expression tool is on branch `reachy-express`, to merge with the release). Claude then needs from you:
-(a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
-(d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
+**H1. Connect Lumen to the robot** (the channel was released 2026-12-26, hive-v0.1.26; dormant until this is done). In order:
+(a) say yes to publishing the robot's port 8770 on the tailnet (Claude does it once the robot is online);
+(b) on `hive`: `printf '\nREACHY_BRIDGE_URL=ws://100.108.121.22:8770\n' | sudo tee -a /home/lumen/nanoclaw/.env >/dev/null`, then
+`sudo -u lumen env XDG_RUNTIME_DIR=/run/user/$(id -u lumen) systemctl --user restart nanoclaw.service`;
+(c) say yes to making Lumen's chats one shared conversation, so that asking on Telegram gets the robot's answer back there, and approve "someone in the room" when asked.
+*Done when:* Lumen has found something.
 
 Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
 
