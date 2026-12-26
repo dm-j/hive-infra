@@ -211,6 +211,9 @@ Each check settles a question the design depends on. Tell Claude the result of e
 **H19. Try the finding features with Lumen** (released 2026-12-26, hive-v0.1.27). On Telegram: "find everything with the robot", then "add 'bookshelf' to the robot's words and find it". The Razer must be on.
 * Done when: you have told Claude what she found.
 
+**H20. Say yes to releasing the robot picture tool** (built 2026-12-26 on the fork branch `robot-picture`, not released). It lets Lumen see what the robot sees. The release restarts NanoClaw on `hive`.
+* Done when: released, and Lumen has described a picture from the robot.
+
 **H2. Does Gemma 4 E2B hear audio on the Mac Mini?** (15 minutes). Update Ollama, `ollama pull gemma4:e2b`, record a 5-second WAV of yourself, then
 `ollama run gemma4:e2b --think=false ./test.wav "Transcribe the audio exactly as spoken."`.
 * Done when: you can tell Claude "it transcribed correctly in N seconds", or what error you got (and the `ollama --version`).
