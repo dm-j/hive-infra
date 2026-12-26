@@ -193,7 +193,7 @@ In Syncthing, share the vault folder `30-Images/people` with the Razer, both way
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
-**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, on the fork branch `reachy-channel`; not merged, released or switched on). Claude then needs from you:
+**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, merged into the fork's `hive` 2026-12-26; not released or switched on; it has no `expression` tool yet, which Claude adds before the release). Claude then needs from you:
 (a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
 (d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
 
