@@ -186,7 +186,7 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 Type yes, then `find cup` (or another thing in the room). `stop` holds, `quit` puts it to sleep. The Razer must be on.
 * Done when: you have told Claude what it did.
 
-**H18. Antenna step tests and first expressions** (after Claude has copied the 2026-12-26 build to the robot; it was offline). Beside the robot:
+**H18. Antenna step tests and first expressions** (after Claude has copied the 2026-12-26 build to the robot; it was offline). Beside the robot, first stop the running robot program (the `pkill` line in H1):
 `cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.steptest antenna_left --profile fast`, then `antenna_right`. The antennas now go to about 160 degrees either way.
 Then in the console (`reachy_robot.console`): `express yes`, `express curious`, `express surprised`.
 * Done when: you have told Claude how both went.
@@ -198,12 +198,11 @@ In Syncthing, share the vault folder `30-Images/people` with the Razer, both way
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
-**H1. Connect Lumen to the robot** (the channel was released 2026-12-26, hive-v0.1.26; dormant until this is done). In order:
-(a) say yes to publishing the robot's port 8770 on the tailnet (Claude does it once the robot is online);
-(b) on `hive`: `printf '\nREACHY_BRIDGE_URL=ws://100.108.121.22:8770\n' | sudo tee -a /home/lumen/nanoclaw/.env >/dev/null`, then
-`sudo -u lumen env XDG_RUNTIME_DIR=/run/user/$(id -u lumen) systemctl --user restart nanoclaw.service`;
-(c) say yes to making Lumen's chats one shared conversation, so that asking on Telegram gets the robot's answer back there, and approve "someone in the room" when asked.
-*Done when:* Lumen has found something.
+**H1. Let Lumen reach the robot** (2026-12-26: all wired on `hive`, her Telegram and the robot share one conversation, "someone in the room" is admitted, verify passes, and the robot program is running). One command is left, and it needs the robot's password:
+`ssh pollen@lumen-reachy`, then `sudo tailscale serve --bg --tcp=8770 tcp://127.0.0.1:8770`
+Then ask Lumen on Telegram: "Look around with the robot and tell me on Telegram what you see", or "find a cup with the robot". The Razer must be on.
+The head stays awake while the program runs. To put it to sleep: `pkill -TERM -f "python -u -m reachy_robot "` on the robot (it does not start again by itself, also not after a reboot; ask Claude).
+*Done when:* Lumen has found something and the answer reached Telegram.
 
 Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
 
