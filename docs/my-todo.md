@@ -181,6 +181,11 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 **H16. DONE 2026-12-25: camera measured** (delay 140 ms, focal length corrected).
 
+**H17. First run of the whole robot** (built 2026-12-25), beside the robot: `ssh pollen@lumen-reachy`, then
+`cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.console --detector http://100.72.140.11:8765`.
+Type yes, then `find cup` (or another thing in the room). `stop` holds, `quit` puts it to sleep. The Razer must be on.
+* Done when: you have told Claude what it did.
+
 **H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
 In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
 * Done when: the folder shows as up to date on the Razer.
