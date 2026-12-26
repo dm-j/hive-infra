@@ -186,6 +186,11 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 Type yes, then `find cup` (or another thing in the room). `stop` holds, `quit` puts it to sleep. The Razer must be on.
 * Done when: you have told Claude what it did.
 
+**H18. Antenna step tests and first expressions** (after Claude has copied the 2026-12-26 build to the robot; it was offline). Beside the robot, first stop the running robot program (the `pkill` line in H1):
+`cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.steptest antenna_left --profile fast`, then `antenna_right`. The antennas now go to about 160 degrees either way.
+Then in the console (`reachy_robot.console`): `express yes`, `express curious`, `express surprised`.
+* Done when: you have told Claude how both went.
+
 **H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
 In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
 * Done when: the folder shows as up to date on the Razer.
@@ -193,13 +198,21 @@ In Syncthing, share the vault folder `30-Images/people` with the Razer, both way
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
-**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, merged into the fork's `hive` 2026-12-26; not released or switched on; it has no `expression` tool yet, which Claude adds before the release). Claude then needs from you:
-(a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
-(d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
+**H1. Let Lumen reach the robot** (2026-12-26: all wired on `hive`, her Telegram and the robot share one conversation, "someone in the room" is admitted, verify passes, and the robot program is running). One command is left, and it needs the robot's password:
+`ssh pollen@lumen-reachy`, then `sudo tailscale serve --bg --tcp=8770 tcp://127.0.0.1:8770`
+Then ask Lumen on Telegram: "Look around with the robot and tell me on Telegram what you see", or "find a cup with the robot". The Razer must be on.
+The head stays awake while the program runs. To put it to sleep: `pkill -TERM -f "python -u -m reachy_robot "` on the robot (it does not start again by itself, also not after a reboot; ask Claude).
+*Done when:* Lumen has found something and the answer reached Telegram.
 
 Each check settles a question the design depends on. Tell Claude the result of each; none needs a secret.
 
 **H1b. DONE 2026-12-25: the daemon was checked.** It answers anyone on the tailnet, with no login; stage 4 of the robot document closes it (needs your yes then).
+
+**H19. Try the finding features with Lumen** (released 2026-12-26, hive-v0.1.27). On Telegram: "find everything with the robot", then "add 'bookshelf' to the robot's words and find it". The Razer must be on.
+* Done when: you have told Claude what she found.
+
+**H20. Try the robot's pictures** (released 2026-12-26, hive-v0.1.28). On Telegram: "find everything with the robot", "show me what the robot sees", then "take a closer look at the lamp with the robot". The Razer must be on.
+* Done when: you have told Claude what she described.
 
 **H2. Does Gemma 4 E2B hear audio on the Mac Mini?** (15 minutes). Update Ollama, `ollama pull gemma4:e2b`, record a 5-second WAV of yourself, then
 `ollama run gemma4:e2b --think=false ./test.wav "Transcribe the audio exactly as spoken."`.
