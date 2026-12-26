@@ -186,6 +186,11 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 Type yes, then `find cup` (or another thing in the room). `stop` holds, `quit` puts it to sleep. The Razer must be on.
 * Done when: you have told Claude what it did.
 
+**H18. Antenna step tests and first expressions** (after Claude has copied the 2026-12-26 build to the robot; it was offline). Beside the robot:
+`cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.steptest antenna_left --profile fast`, then `antenna_right`. The antennas now go to about 160 degrees either way.
+Then in the console (`reachy_robot.console`): `express yes`, `express curious`, `express surprised`.
+* Done when: you have told Claude how both went.
+
 **H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
 In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
 * Done when: the folder shows as up to date on the Razer.
@@ -193,7 +198,7 @@ In Syncthing, share the vault folder `30-Images/people` with the Razer, both way
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
-**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, merged into the fork's `hive` 2026-12-26; not released or switched on; it has no `expression` tool yet, which Claude adds before the release). Claude then needs from you:
+**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, merged into the fork's `hive` 2026-12-26; not released or switched on; the expression tool is on branch `reachy-express`, to merge with the release). Claude then needs from you:
 (a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
 (d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
 
