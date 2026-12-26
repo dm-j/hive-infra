@@ -214,7 +214,7 @@ Each check settles a question the design depends on. Tell Claude the result of e
 **H20. Try the robot's pictures** (released 2026-12-26, hive-v0.1.28). On Telegram: "find everything with the robot", "show me what the robot sees", then "take a closer look at the lamp with the robot". The Razer must be on.
 * Done when: you have told Claude what she described.
 
-**H21. Say yes to releasing the `robot_face` rename** (built 2026-12-26 on the fork branch `robot-face`, not released; the robot side is already live). The release restarts NanoClaw on `hive`.
+**H21. Say yes to restarting the robot program and releasing the one `robot_face` tool** (built 2026-12-26: fork branch `robot-face` and lumen-reachy `dev`). The release restarts NanoClaw on `hive`.
 * Done when: released.
 
 **H2. Does Gemma 4 E2B hear audio on the Mac Mini?** (15 minutes). Update Ollama, `ollama pull gemma4:e2b`, record a 5-second WAV of yourself, then
