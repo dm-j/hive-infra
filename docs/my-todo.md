@@ -179,8 +179,7 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 **H15. DONE 2026-12-25: head pitch, roll and yaw step tests.** The two antenna tests are still unrun (`steptest antenna_left`, `antenna_right`), any time.
 
-**H16. DONE 2026-12-25: camera measurement run.** One thing left for you: tell Claude roughly how far the camera was from what it was looking at.
-* Done when: you have given the distance.
+**H16. DONE 2026-12-25: camera measured** (delay 140 ms, focal length corrected).
 
 **H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
 In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
