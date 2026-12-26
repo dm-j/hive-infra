@@ -173,14 +173,27 @@ Start Claude in `~/hive-infra` and describe what you did and what you saw (error
 
 ## H. Reachy Mini as Lumen's body (design written 2026-12-23: `docs/reachy.md`; nothing is built; nothing here changes the server)
 
-**H11. Put the robot on the same Wi-Fi as hive** (first; 5 minutes). It is on "Justice Restoration" (192.168.1.x); hive and angel are behind the house router (192.168.0.x), and hive to robot takes 56 ms to 1 s.
-Join the robot to the house router's Wi-Fi from its dashboard (http://lumen-reachy:8000, settings, Wi-Fi), then tell Claude to measure again.
-* Done when: the robot has a 192.168.0.x address and Claude has re-measured.
+**H11. DONE 2026-12-25: the Razer no longer sleeps on mains.** (To undo angel's login to it later: delete `C:\ProgramData\ssh\administrators_authorized_keys` and stop the `sshd` service.)
+
+**H14. DONE 2026-12-25: body test at 20, 40 and 60 deg/s.** 60 was fine; an 80 deg/s try is optional (`steptest body --speed 80 --profile fast`).
+
+**H15. DONE 2026-12-25: head pitch, roll and yaw step tests.** The two antenna tests are still unrun (`steptest antenna_left`, `antenna_right`), any time.
+
+**H16. DONE 2026-12-25: camera measured** (delay 140 ms, focal length corrected).
+
+**H17. First run of the whole robot** (built 2026-12-25), beside the robot: `ssh pollen@lumen-reachy`, then
+`cd ~/lumen-reachy && PYTHONPATH=src /venvs/apps_venv/bin/python -m reachy_robot.console --detector http://100.72.140.11:8765`.
+Type yes, then `find cup` (or another thing in the room). `stop` holds, `quit` puts it to sleep. The Razer must be on.
+* Done when: you have told Claude what it did.
+
+**H13. Keep the Razer's saved faces in step with the vault** (the two people were copied over once on 2026-12-25). Without this, a face named on one side is unknown on the other.
+In Syncthing, share the vault folder `30-Images/people` with the Razer, both ways, to `C:\Users\sming\hive-detector\data\people`. Only that folder: the rest of `30-Images` is every picture Lumen has seen.
+* Done when: the folder shows as up to date on the Razer.
 
 **H12. Did you change the robot's default password?** It was not tested. If not: `ssh pollen@lumen-reachy`, then `passwd`.
 * Done when: the default password no longer works.
 
-**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, on the fork branch `reachy-channel`; not merged, released or switched on). Claude then needs from you:
+**H1. When the robot is here: say yes to releasing the robot channel** (built 2026-12-25, merged into the fork's `hive` 2026-12-26; not released or switched on; it has no `expression` tool yet, which Claude adds before the release). Claude then needs from you:
 (a) the go-ahead for the release; (b) the robot's address for `REACHY_BRIDGE_URL`; (c) to approve "someone in the room" the first time Lumen is asked about them (anyone the robot hears speaks through that one identity);
 (d) yes to making Lumen's chats one shared conversation, so that asking on Telegram "where is my cup?" gets the robot's answer back there. *Done when:* released and Lumen has found something.
 
