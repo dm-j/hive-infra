@@ -214,6 +214,9 @@ Each check settles a question the design depends on. Tell Claude the result of e
 **H21. Try looking through the robot** (released 2026-12-26, hive-v0.1.29). First pause Steam's download on the Razer (it slowed its Wi-Fi to a crawl on 2026-12-26). Then, on Telegram: "find everything with the robot", "what do you see through the robot?", then "look at the lamp through the robot and zoom in".
 * Done when: you have told Claude what she described.
 
+**H22. Get the robot back online** (offline on the tailnet on the evening of 2026-12-26). Check that it is switched on and on Wi-Fi. Claude is waiting to update it (rest, the wake-up move). Then, on Telegram: "put the robot to sleep", and "look through the robot" to wake it.
+* Done when: you have seen it bow its head and wake again.
+
 **H2. Does Gemma 4 E2B hear audio on the Mac Mini?** (15 minutes). Update Ollama, `ollama pull gemma4:e2b`, record a 5-second WAV of yourself, then
 `ollama run gemma4:e2b --think=false ./test.wav "Transcribe the audio exactly as spoken."`.
 * Done when: you can tell Claude "it transcribed correctly in N seconds", or what error you got (and the `ollama --version`).
