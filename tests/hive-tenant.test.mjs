@@ -242,6 +242,7 @@ test('CLI: vaults lists the joinable tenants; list marks a joiner', () => {
     const v = run('vaults');
     assert.match(v.stdout, /^lumen\tLumen Owner$/m);
     assert.doesNotMatch(v.stdout, /^stage\t/m);
+    assert.doesNotMatch(v.stdout, /^hermes\t/m);          // a joiner is not offered as a root
     assert.match(run('list').stdout, /^hermes\tLumen Owner\tuid 1003\tsync 23402\tjoins lumen$/m);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });

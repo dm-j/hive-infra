@@ -208,8 +208,8 @@ function main(argv) {
   } else if (cmd === 'list') {
     for (const t of readTenants(o.dir || TENANT_DIR)) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}\tuid ${t.deployment.uid}\t${t.deployment.syncthing_sync_port ? `sync ${t.deployment.syncthing_sync_port}` : 'no vault'}${t.deployment.vault_of ? `\tjoins ${t.deployment.vault_of}` : ''}`);
   } else if (cmd === 'vaults') {
-    // The tenants here whose vault a new tenant could join: name, then the owner's name.
-    for (const t of readTenants(o.dir || TENANT_DIR)) if (t.deployment.syncthing_root && t.deployment.vault_map) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}`);
+    // The tenants here whose vault a new tenant could join: name, then the owner's name. Not joiners: their copy is another tenant's root.
+    for (const t of readTenants(o.dir || TENANT_DIR)) if (t.deployment.syncthing_root && t.deployment.vault_map && !t.deployment.vault_of) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}`);
   } else { console.error('usage: hive-tenant.mjs plan --name N [--vault none|new|join] [--join-tenant T | --join-owner own-.. --join-folder ID] [--owner "Name"] [--embeddings user|host] [--timezone Z] | list | vaults'); process.exit(64); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
