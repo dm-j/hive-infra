@@ -35,10 +35,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **N3. Turn passwordless sudo off on `hive`** when Claude has no more releases to apply (the backfill does not need it; a reboot also turns it off): `ssh -t hive 'sudo ~/hive-infra/scripts/hive-testsudo off'`
 * Done when: the last lines say `STATE: passwordless sudo is OFF`.
 
-**J1. Review branch `hermes-tenant` and say whether to merge it** (written 2026-12-28; `docs/joined-vault.md`). It lets a second tenant join Lumen's vault with its own copy; that tenant writes only its own transcripts, digests and inbox notes, and Lumen's manager stays the only one that changes shared memory. Unit tests and lint pass; nothing has been applied. Merging `main` needs your go-ahead.
-* Done when: you have said "merge" (or what to change), and the branch is merged and pushed.
-
-**J2. After J1: create the `hermes` tenant and pair its Syncthing with Lumen's.** On `hive`: `cd ~/hive-infra && scripts/hive tenant add hermes`, answer 3 (join) and pick `lumen`, approve the dry run, apply. The build stops at the Hive folder until the two Syncthings are paired: pair `hermes`'s Syncthing with `lumen`'s for the folder `hive-lumen` (ask Claude for the exact `vault-peer` steps), wait for the sync, then tell Claude to apply again. Then add `hermes`'s model key to its OneCLI as for any tenant.
+**J2. Create the `hermes` tenant and pair its Syncthing with Lumen's.** On `hive`: `cd ~/hive-infra && git checkout main && git pull --ff-only && scripts/hive tenant add hermes`, answer 3 (join) and pick `lumen`, approve the dry run, apply. The build stops at the Hive folder until the two Syncthings are paired: pair `hermes`'s Syncthing with `lumen`'s for the folder `hive-lumen` (ask Claude for the exact `vault-peer` steps), wait for the sync, then tell Claude to apply again. Then add `hermes`'s model key to its OneCLI as for any tenant.
 * Done when: `scripts/hive verify` passes with `hermes` in it, and `vault/.hive/hosts/hive-hermes.json` exists in Lumen's copy too.
 
 **N4. Fix the Mac's network link (when you are home), then decide on remote embeddings.** The Mac computes a query in about 27 ms, but its connection adds up to 2 s (measured 2026-12-24, on the LAN too): use a cable or turn off Wi-Fi power saving. Then `tailscale serve` (`docs/embeddings-via-router.md`, Part 1, steps 5 and 6).

@@ -1,6 +1,6 @@
 # Joined vaults: a second tenant with a full copy of an existing Hive root
 
-Written 2026-12-28. **Built on branch `hermes-tenant`, unit-tested and linted; never applied.** First use: a `hermes` tenant that runs Hermes Agent
+Written 2026-12-28. **Built and merged to `main` 2026-12-28, unit-tested and linted; never applied.** First use: a `hermes` tenant that runs Hermes Agent
 next to Lumen and shares Lumen's memory. Nothing here is specific to Hermes; a second NanoClaw tenant joins the same way.
 
 ## The rules (operator, 2026-12-28)
@@ -43,7 +43,7 @@ machine use `--join-owner own-<32 hex> --join-folder <folder id> --owner "<name>
   also asserts that there are **no** writable sub-mounts.
 * Syncthing and the Hive root's registration need no change: the registration is per host and tenant (`.hive/hosts/hive-hermes.json`).
 
-## Steps for the `hermes` tenant (after the branch is merged, each with the operator's go-ahead)
+## Steps for the `hermes` tenant (each with the operator's go-ahead)
 
 1. `scripts/hive tenant add hermes`, choose 3 (join), then `lumen`. Dry run, then apply. The Hive root step **waits** until the two Syncthings are paired.
 2. Pair `hermes`'s Syncthing with `lumen`'s for the folder `hive-lumen` (`vault-peer`), let it sync, then apply again. The wrong-root guard checks the
