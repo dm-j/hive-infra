@@ -347,12 +347,25 @@ case "$CMD" in
         echo "(the Syncthing folder holding the agent's files, transcripts and memory)."
         while :; do
           [[ -n $name ]] || read -r -p "Tenant name (the Linux account: lower-case letters and digits, e.g. maple): " name
-          echo "Vault (the agent's long-term memory, a Syncthing folder):  1) none   2) a new one (not yet tried)    [joining an existing one is not built yet]"
+          echo "Vault (the agent's long-term memory, a Syncthing folder):  1) none   2) a new one (not yet tried)   3) join an existing one on this machine (not yet tried)"
           while :; do
             read -r -p "Vault [1]: " a
-            case ${a:-1} in 1|none) vault=none; break ;; 2|new) vault=new; break ;; *) echo "  answer 1 or 2" ;; esac
+            case ${a:-1} in 1|none) vault=none; break ;; 2|new) vault=new; break ;; 3|join) vault=join; break ;; *) echo "  answer 1, 2 or 3" ;; esac
           done
-          owner=""; embeddings=user; recipe=""; channels=""
+          owner=""; embeddings=user; recipe=""; channels=""; join_tenant=""
+          # Joining (docs/joined-vault.md): a full copy of another tenant's Hive root. This tenant writes only its own transcripts, digests and
+          # inbox submissions; the shared data stays that tenant's manager's. A root on another machine: hive-tenant.mjs --join-owner/--join-folder.
+          if [[ $vault == join ]]; then
+            mapfile -t vl < <("$NODE" scripts/hive-tenant.mjs vaults --dir "$TDIR")
+            if (( ${#vl[@]} == 0 )); then echo "  no tenant on this machine has a vault to join"; name=""; continue; fi
+            echo "Whose vault to join (this tenant keeps its own copy; only that tenant's manager changes shared memory):"
+            i=1; for l in "${vl[@]}"; do echo "  $i) ${l%%$'\t'*} (${l#*$'\t'})"; i=$((i+1)); done
+            while :; do
+              read -r -p "Vault to join [1]: " a; a=${a:-1}
+              if [[ $a =~ ^[0-9]+$ ]] && (( a >= 1 && a <= ${#vl[@]} )); then join_tenant=${vl[a-1]%%$'\t'*}; break; fi
+              echo "  answer a number from the list"
+            done
+          fi
           # Features: each recipe is a named build of NanoClaw (for example with Telegram). Only asked when the host offers more than one.
           mapfile -t rl < <(ansible-inventory --host hive 2>/dev/null | python3 -c '
 import json, sys
@@ -387,16 +400,16 @@ for n, c in sorted(json.load(sys.stdin).get("hive_channels", {}).items()):
               echo "  answer numbers from the list, or just press Enter"
             done
           fi
-          if [[ $vault == new ]]; then
-            def=${name^}
-            read -r -p "Who is this tenant for? The owner's name [$def]: " owner; owner=${owner:-$def}
+          if [[ $vault != none ]]; then
+            # A joiner's owner is the root's (its name is taken from that tenant unless given here).
+            if [[ $vault == new ]]; then def=${name^}; read -r -p "Who is this tenant for? The owner's name [$def]: " owner; owner=${owner:-$def}; fi
             echo "Embeddings for search:  1) inside the tenant   2) shared service on this host (note text leaves the tenant, not the server)"
             while :; do
               read -r -p "Embeddings [1]: " a
               case ${a:-1} in 1) embeddings=user; break ;; 2) embeddings=host; break ;; *) echo "  answer 1 or 2" ;; esac
             done
           fi
-          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" ${recipe:+--recipe "$recipe"} ${channels:+--channels "$channels"} >"$plan" && break
+          "$NODE" scripts/hive-tenant.mjs plan --name "$name" --vault "$vault" --embeddings "$embeddings" --owner "$owner" --timezone "$tz" --dir "$TDIR" ${recipe:+--recipe "$recipe"} ${channels:+--channels "$channels"} ${join_tenant:+--join-tenant "$join_tenant"} >"$plan" && break
           name=""
         done
         python3 - "$plan" <<'PY'
@@ -405,10 +418,14 @@ t = json.load(open(sys.argv[1])); d = t["deployment"]; s = t["stack"]
 print()
 print("  Account            %s (uid %s), home %s" % (d["name"], d["uid"], d["home"]))
 if "syncthing_root" in d:
-    print("  Hive folder        %s  (Syncthing folder id hive-%s)" % (d["syncthing_root"], d["name"]))
+    print("  Hive folder        %s  (Syncthing folder id %s)" % (d["syncthing_root"], d.get("syncthing_folder_id", "hive-" + d["name"])))
     print("                     holds vault/ (memory, transcripts, entities), agents/ (the agents' files) and .hive/")
     print("  Syncthing          admin page on 127.0.0.1:%s (SSH tunnel; password asked next), sync port %s" % (d["syncthing_gui"]["address"].split(":")[-1], d["syncthing_sync_port"]))
-    print("  Memory services    search, briefing and transcript recording on; the vault manager is created PAUSED (it writes nothing yet)")
+    if d.get("vault_of"):
+        print("  Joins              %s's vault: a full copy by Syncthing (pair the two Syncthings after the build; until then the build waits)" % d["vault_of"])
+        print("  Memory services    search, briefing and transcript recording on; its manager only writes its own digests (shared memory stays %s's)" % d["vault_of"])
+    else:
+        print("  Memory services    search, briefing and transcript recording on; the vault manager is created PAUSED (it writes nothing yet)")
     print("  Embeddings         %s" % ("shared service on this host" if d["embedding_mode"] == "host" else "inside the tenant"))
     print("  Owner              %s" % d["owner"]["display_name"])
 else:

@@ -16,7 +16,10 @@
     hs_tr_dir: "{{ (dep.vault_map | default({})).transcripts | default(dep.transcript_dir | default('Journal/Transcripts')) }}"
     # Debug capture of the briefer's inference traffic (conversation content on disk). Off unless the deployment says so.
     hs_debug: "{{ dep.name in hive_vault_seeker_tenants and (dep.debug_inference | default(false) | bool) }}"
-    hs_paused: "{{ dep.manager_paused | default(true) | bool }}"
+    # A joiner's manager (manager_scope: digests) writes only its own writers' digests: the vault is read-only to it except the digest folders,
+    # and it is paused for good (the digest runs while paused; nothing else does). docs/joined-vault.md.
+    hs_digests_only: "{{ (dep.manager_scope | default('all')) == 'digests' }}"
+    hs_paused: "{{ (dep.manager_scope | default('all')) == 'digests' or (dep.manager_paused | default(true) | bool) }}"
     hs_env:
       XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
       DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
@@ -105,6 +108,37 @@
     group: "{{ dep.name }}"
     mode: "0700"
   when: hs_search
+
+# --- a joiner's digests-only manager: the folders it may write ------------------------------------------------------------------
+# Its own writers' digest files live in these role folders (<role>/<period>/<writer>.md), so no file is shared with another copy of the root.
+# The registry's Questions folder is where the digest files a "transcript changed after it was digested" question (one file per writer and
+# day). Kept by the operator, 2026-12-28: rare, and fixed by hand (docs/joined-vault.md, open question 1).
+- name: "{{ dep.name }} | the digest folders a digests-only manager may write, and the folders on the way to them"
+  ansible.builtin.set_fact:
+    hs_dg_dirs: >-
+      {{ ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', hs_map) | list
+         + [hs_map.registry ~ '/Questions'] }}
+    hs_dg_paths: >-
+      {%- set out = [] -%}
+      {%- for d in ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', hs_map) | list + [hs_map.registry ~ '/Questions'] -%}
+      {%- set acc = namespace(p='') -%}
+      {%- for part in d.split('/') -%}
+      {%- set acc.p = (acc.p ~ '/' ~ part) if acc.p else part -%}
+      {%- if acc.p not in out -%}{%- set _ = out.append(acc.p) -%}{%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+  when: hs_manager and hs_digests_only
+
+- name: "{{ dep.name }} | those folders exist (each plain, tenant-owned; Docker must not create a bind source)"
+  ansible.builtin.file:
+    path: "{{ dep.vault_path }}/{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0775"
+  loop: "{{ hs_dg_paths | default([]) }}"
+  when: hs_manager and hs_digests_only
 
 # --- transcript sidecar: what it needs before its service can be rendered ------------------------------------------------------
 # The vault directory it may write (the only part of the vault it can write). It syncs with the rest of the vault.

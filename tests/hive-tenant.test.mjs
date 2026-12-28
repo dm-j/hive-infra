@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { nameProblem, ownerProblem, allocate, buildTenant, plan, parseSubids, parsePasswdUids, VAULT_MAP, VAULT_DIRS, newOwnerId } from '../scripts/hive-tenant.mjs';
+import { nameProblem, ownerProblem, allocate, buildTenant, plan, parseSubids, parsePasswdUids, VAULT_MAP, VAULT_DIRS, newOwnerId, joinFromTenant } from '../scripts/hive-tenant.mjs';
 
 const tool = new URL('../scripts/hive-tenant.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const sandbox = () => {
@@ -156,4 +156,93 @@ test('channels are recorded as a de-duplicated list when chosen, absent when not
   assert.deepEqual(buildTenant({ name: 'maple', owner: 'M', alloc, channels: 'telegram, discord,telegram' }).deployment.channels, ['telegram', 'discord']);
   assert.deepEqual(buildTenant({ name: 'maple', owner: 'M', alloc, channels: [] }).deployment.channels, undefined);
   assert.throws(() => buildTenant({ name: 'maple', owner: 'M', alloc, channels: 'Tele gram' }), /channels/);
+});
+
+// ---- vault join (docs/joined-vault.md): a second full copy of an existing Hive root ----------------------------------------------------
+const lumenLike = () => buildTenant({ name: 'lumen', owner: 'Lumen Owner', timezone: 'America/Chicago', alloc: { uid: 1001, subid_start: 165536, n: 0 } });
+
+test('join: the joiner takes the root\'s owner id, folder id and layout, never creates the owner file, and is not the manager', () => {
+  const root = lumenLike();
+  const t = buildTenant({ name: 'hermes', timezone: 'America/Chicago', alloc: { uid: 1002, subid_start: 296608, n: 1 }, vault: 'join', join: joinFromTenant(root) });
+  const d = t.deployment;
+  assert.equal(d.owner.id, root.deployment.owner.id);
+  assert.equal(d.owner.display_name, 'Lumen Owner');
+  assert.equal(d.owner.create, undefined);                       // hive_root.yml: a joiner waits for owner.json to arrive by sync
+  assert.equal(d.syncthing_folder_id, 'hive-lumen');              // one Syncthing folder across the peers
+  assert.equal(d.vault_of, 'lumen');
+  assert.deepEqual(d.vault_map, root.deployment.vault_map);
+  assert.deepEqual(d.syncthing_vault_dirs, root.deployment.syncthing_vault_dirs);
+  // its own copy, ports and account
+  assert.equal(d.syncthing_root, '/home/hermes/Hive');
+  assert.equal(d.vault_path, '/home/hermes/Hive/vault');
+  assert.equal(d.syncthing_sync_port, 23401);
+  assert.equal(t.stack.prefixrouter_port, 8788);
+  // only the root's creator modifies shared data: the joiner's manager writes its own digests only, and stays paused
+  assert.equal(d.vault_manager, false);
+  assert.equal(d.manager, true);
+  assert.equal(d.manager_scope, 'digests');
+  assert.equal(d.manager_paused, true);
+  assert.equal(d.digest, true); assert.equal(d.digest_by_prefix, true); assert.equal(d.digest_when_paused, true);
+  // its own writers, so its transcripts and digests never share a file with the root's
+  for (const g of d.transcript_groups) assert.match(g.writer, /^hive-hermes-/);
+  // the creator side is unchanged
+  assert.equal(root.deployment.vault_manager, true);
+  assert.equal(root.deployment.manager_scope, undefined);
+  assert.equal(root.deployment.syncthing_folder_id, undefined);
+});
+
+test('join: a root that set its own folder id is joined under that id', () => {
+  const root = lumenLike(); root.deployment.syncthing_folder_id = 'hive-family';
+  assert.equal(joinFromTenant(root).folderId, 'hive-family');
+});
+
+test('join: refused without a root, with a bad owner or folder id, from a tenant with no vault, or with join facts on another vault choice', () => {
+  const alloc = { uid: 1002, subid_start: 296608, n: 1 };
+  assert.throws(() => buildTenant({ name: 'hermes', owner: 'H', alloc, vault: 'join' }), /needs the root to join/);
+  assert.throws(() => buildTenant({ name: 'hermes', owner: 'H', alloc, vault: 'join', join: { ownerId: 'own-xyz', folderId: 'hive-lumen' } }), /owner id/);
+  assert.throws(() => buildTenant({ name: 'hermes', owner: 'H', alloc, vault: 'join', join: { ownerId: newOwnerId(), folderId: 'has space' } }), /folder id/);
+  assert.throws(() => buildTenant({ name: 'hermes', owner: 'H', alloc, vault: 'new', join: { ownerId: newOwnerId(), folderId: 'x' } }), /only with vault join/);
+  const novault = buildTenant({ name: 'stage', owner: 'S', alloc: { uid: 1003, subid_start: 362144, n: 2 }, vault: 'none' });
+  assert.throws(() => joinFromTenant(novault), /has no vault to join/);
+});
+
+test('plan: joins a tenant declared on this host by name; refuses an unknown one and --join-* without --vault join', () => {
+  const d = sandbox();
+  try {
+    const tdir = join(d, 'tenants.d'); mkdirSync(tdir);
+    const root = plan(args(d, { name: 'lumen', owner: 'Lumen Owner' }));
+    writeFileSync(join(tdir, 'lumen.json'), JSON.stringify(root));
+    const t = plan(args(d, { name: 'hermes', owner: undefined, vault: 'join', joinTenant: 'lumen' }));
+    assert.equal(t.deployment.owner.id, root.deployment.owner.id);
+    assert.equal(t.deployment.owner.display_name, 'Lumen Owner');   // taken from the root when not given
+    assert.equal(t.deployment.uid, 1002);
+    assert.notEqual(t.deployment.syncthing_sync_port, root.deployment.syncthing_sync_port);
+    assert.throws(() => plan(args(d, { name: 'hermes', vault: 'join', joinTenant: 'nobody' })), /no tenant called nobody/);
+    assert.throws(() => plan(args(d, { name: 'hermes', joinTenant: 'lumen' })), /need --vault join/);
+    // a root on another machine: owner id and folder id by hand, the owner's name required
+    const id = newOwnerId();
+    const r = plan(args(d, { name: 'hermes', vault: 'join', joinOwner: id, joinFolder: 'hive-lumen' }));
+    assert.equal(r.deployment.owner.id, id);
+    assert.equal(r.deployment.syncthing_folder_id, 'hive-lumen');
+    assert.throws(() => plan(args(d, { name: 'hermes', owner: undefined, vault: 'join', joinOwner: id, joinFolder: 'hive-lumen' })), /owner:/);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('CLI: vaults lists the joinable tenants; list marks a joiner', () => {
+  const d = sandbox();
+  try {
+    const tdir = join(d, 'tenants.d'); mkdirSync(tdir);
+    const run = (...a) => spawnSync(process.execPath, [tool, ...a, '--dir', tdir, '--passwd', join(d, 'passwd'), '--subuid', join(d, 'subuid')], { encoding: 'utf8' });
+    const a = run('plan', '--name', 'lumen', '--owner', 'Lumen Owner', '--timezone', 'UTC');
+    assert.equal(a.status, 0, a.stderr); writeFileSync(join(tdir, 'lumen.json'), a.stdout);
+    const s = run('plan', '--name', 'stage', '--owner', 'S', '--timezone', 'UTC', '--vault', 'none');
+    assert.equal(s.status, 0, s.stderr); writeFileSync(join(tdir, 'stage.json'), s.stdout);
+    const b = run('plan', '--name', 'hermes', '--timezone', 'UTC', '--vault', 'join', '--join-tenant', 'lumen');
+    assert.equal(b.status, 0, b.stderr); writeFileSync(join(tdir, 'hermes.json'), b.stdout);
+    const v = run('vaults');
+    assert.match(v.stdout, /^lumen\tLumen Owner$/m);
+    assert.doesNotMatch(v.stdout, /^stage\t/m);
+    assert.doesNotMatch(v.stdout, /^hermes\t/m);          // a joiner is not offered as a root
+    assert.match(run('list').stdout, /^hermes\tLumen Owner\tuid 1003\tsync 23402\tjoins lumen$/m);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });
