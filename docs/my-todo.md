@@ -49,7 +49,6 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
   allow a transcript for any writer-day that has no daily digest yet (today, and yesterday until 03:00); tell the briefer today's date, give it a way to search those files, and let it cite them. Waiting for your word to build it.
 * **R2. Convert the 30 existing weekly files to cite the daily digests?** No model needed. Done when: their links point into `20-Daily/Digests`.
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
-* **J3. A joiner's digest may write one shared file.** When a transcript changes after it was digested, the digest files a question in `90-System/Registry/Questions/` (one file per writer and day, so it cannot collide). Keep that for joiners (built this way), or change vault-tools so a joiner puts it in its inbox folder for Lumen's manager to file? `docs/joined-vault.md`, open question 1.
 
 ### Claude's queue (nothing needed from you)
 * **`find_picture` for Lumen** (operator: later): search the pictures sent to her by objects, person (also ones named since) and date; maybe keep the caption with each picture.

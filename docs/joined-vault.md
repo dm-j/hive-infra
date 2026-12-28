@@ -38,7 +38,7 @@ machine use `--join-owner own-<32 hex> --join-folder <folder id> --owner "<name>
   manager, must stay paused, and needs `digest` and `digest_when_paused`. A host-wide check refuses two `vault_manager: true` deployments with the same
   owner id.
 * The digests-only manager mounts **the vault read-only**, plus **only** the digest folders writable: `daily`, `weekly`, `monthly`, `quarterly`,
-  `yearly` and `registry/Questions` (see open question 1). The folders are created first, tenant-owned, so Docker never makes a bind source.
+  `yearly` and `registry/Questions` (open question 1, decided: kept). The folders are created first, tenant-owned, so Docker never makes a bind source.
 * `verify` asserts this for a joiner: vault read-only, exactly those writable sub-mounts, pause file present, no sentinel. For the full manager it now
   also asserts that there are **no** writable sub-mounts.
 * Syncthing and the Hive root's registration need no change: the registration is per host and tenant (`.hive/hosts/hive-hermes.json`).
@@ -68,9 +68,9 @@ persona is supplied, whether it honours `HTTPS_PROXY` and a custom CA, and what 
 
 ## Open questions
 
-1. **The digest's "transcript changed" question** goes to `<registry>/Questions/digest-<date>-<writer>.md`. It is one file per writer and day, so it
-   cannot collide, but it is a write into the shared registry. It is allowed for now; the alternative is a vault-tools change that sends it to the
-   writer's inbox folder for the manager to file.
+1. **Decided (operator, 2026-12-28): the digest's "transcript changed" question stays as built.** It goes to
+   `<registry>/Questions/digest-<date>-<writer>.md`, one file per writer and day, so it cannot collide. It is rare (a digest is made hours into the
+   next day, so a late transcript change is unlikely) and the operator fixes such a day by hand.
 2. **Untested:** whether the manager daemon writes anywhere else in the vault while paused (start-up, maintenance). The code says maintenance must not
    write while paused; a read-only vault would show any exception as a failing health check on the first apply. Watch it.
 3. `lumen`'s manager is itself paused today (digests only), so inbox submissions from any copy wait until it is unpaused (decision C2 in `my-todo.md`).

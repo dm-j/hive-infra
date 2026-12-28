@@ -112,7 +112,7 @@
 # --- a joiner's digests-only manager: the folders it may write ------------------------------------------------------------------
 # Its own writers' digest files live in these role folders (<role>/<period>/<writer>.md), so no file is shared with another copy of the root.
 # The registry's Questions folder is where the digest files a "transcript changed after it was digested" question (one file per writer and
-# day). Open: whether that should go to the inbox instead (docs/joined-vault.md, open question 1).
+# day). Kept by the operator, 2026-12-28: rare, and fixed by hand (docs/joined-vault.md, open question 1).
 - name: "{{ dep.name }} | the digest folders a digests-only manager may write, and the folders on the way to them"
   ansible.builtin.set_fact:
     hs_dg_dirs: >-
