@@ -3,8 +3,9 @@
 // there, and writes ONE declaration file (JSON, which YAML reads too) into the host's tenant directory (default /etc/hive/tenants.d).
 // The playbooks read every file there (vars_plugins/hive_tenants.py), so adding a tenant never touches the repository.
 //
-//   node scripts/hive-tenant.mjs plan --name NAME [--vault none|new] [--owner "Display Name"] [--embeddings user|host] [--recipe NAME] [--channels a,b] [--timezone Z] [--dir D] [--passwd F] [--subuid F]   (JSON to stdout)
+//   node scripts/hive-tenant.mjs plan --name NAME [--vault none|new|join [--join-tenant T | --join-owner own-.. --join-folder ID]] [--owner "Display Name"] [--embeddings user|host] [--recipe NAME] [--channels a,b] [--timezone Z] [--dir D] [--passwd F] [--subuid F]   (JSON to stdout)
 //   node scripts/hive-tenant.mjs list [--dir D]
+//   node scripts/hive-tenant.mjs vaults [--dir D]   (tenants here whose vault a new tenant could join)
 //
 // Read-only: it writes nothing itself. scripts/hive tenant add shows the plan, asks, then installs the file with sudo.
 import { randomBytes } from 'node:crypto';
@@ -55,8 +56,34 @@ export const newOwnerId = () => `own-${randomBytes(16).toString('hex')}`;
 
 // What a tenant is: its own account and rootless Docker, its own inference stack and NanoClaw with the concierge. With vault 'new' also the
 // Hive root (the ONE Syncthing folder holding vault/, agents/ and .hive/) with the vault services on top of it; with 'none', none of that.
+// With vault 'join' (docs/joined-vault.md): a full copy of an EXISTING Hive root, kept by Syncthing under that root's folder id and owner id.
+// The joiner writes only its own writers' files (transcripts, digests, inbox submissions); the shared data stays the designated manager's,
+// so a joiner never has `vault_manager` and its manager is limited to its own digests (`manager_scope: digests`, always paused).
 // embeddings: 'user' (inside the tenant) or 'host' (the shared worker: note text leaves the tenant). Only meaningful with a vault.
-export const VAULT_CHOICES = ['none', 'new'];
+export const VAULT_CHOICES = ['none', 'new', 'join'];
+export const FOLDER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const OWNER_ID_RE = /^own-[0-9a-f]{32}$/;
+
+// The facts a joiner takes from the root it joins: the owner (the wrong-root guard), the Syncthing folder id (so the peers pair one folder)
+// and the layout (one roles map per root). From a tenant declared on this host, or given by hand for a root that lives on another machine.
+export function joinFromTenant(t) {
+  const d = t?.deployment;
+  if (!d?.syncthing_root || !d.vault_map) throw new Error(`join: ${d?.name ?? 'that tenant'} has no vault to join`);
+  if (!OWNER_ID_RE.test(d.owner?.id ?? '')) throw new Error(`join: ${d.name} declares no owner id`);
+  return {
+    from: d.name, ownerId: d.owner.id, ownerName: d.owner.display_name, folderId: d.syncthing_folder_id ?? `hive-${d.name}`,
+    vaultMap: d.vault_map, vaultDirs: d.syncthing_vault_dirs ?? VAULT_DIRS,
+  };
+}
+
+export function joinProblem(j) {
+  if (!j) return 'vault join needs the root to join (--join-tenant NAME, or --join-owner and --join-folder)';
+  if (!OWNER_ID_RE.test(j.ownerId ?? '')) return 'the owner id must look like own-<32 hex>';
+  if (!FOLDER_ID_RE.test(j.folderId ?? '')) return 'the Syncthing folder id must be 1 to 64 letters, digits, dots, dashes or underscores';
+  const map = j.vaultMap ?? VAULT_MAP, dirs = j.vaultDirs ?? VAULT_DIRS;
+  for (const v of Object.values(map)) if (!dirs.includes(String(v).split('/')[0])) return `the roles map folder ${v} is outside the vault folders`;
+  return null;
+}
 export const EMBEDDING_CHOICES = ['user', 'host'];
 
 export function parseChannels(v) {
@@ -66,11 +93,14 @@ export function parseChannels(v) {
   return out;
 }
 
-export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = newOwnerId(), vault = 'new', embeddings = 'user', recipe, channels }) {
+export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = newOwnerId(), vault = 'new', embeddings = 'user', recipe, channels, join }) {
   const chs = parseChannels(channels);
   if (recipe !== undefined && !/^[a-z0-9][a-z0-9+-]{0,63}$/.test(recipe)) throw new Error('recipe: lower-case letters, digits, hyphens and +');
   if (!VAULT_CHOICES.includes(vault)) throw new Error(`vault: use one of ${VAULT_CHOICES.join(', ')}`);
   if (!EMBEDDING_CHOICES.includes(embeddings)) throw new Error(`embeddings: use one of ${EMBEDDING_CHOICES.join(', ')}`);
+  const joining = vault === 'join';
+  if (joining) { const p = joinProblem(join); if (p) throw new Error(`join: ${p}`); }
+  else if (join) throw new Error('join: only with vault join');
   const home = `/home/${name}`;
   const root = `${home}/Hive`;
   const { uid, subid_start, n } = alloc;
@@ -92,12 +122,16 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
         persistent_paths: [{ path: root, mode: '0775' }],
         syncthing_root: root,
         vault_path: `${root}/vault`,
-        vault_manager: true,
-        vault_map: VAULT_MAP,
-        syncthing_vault_dirs: VAULT_DIRS,
+        // A joiner shares the root's folder id, so its Syncthing and the root's other peers hold one folder.
+        ...(joining ? { syncthing_folder_id: join.folderId, vault_of: join.from ?? join.folderId } : {}),
+        // One designated writer of the shared data per root: the root's creator, never a joiner.
+        vault_manager: !joining,
+        vault_map: joining ? (join.vaultMap ?? VAULT_MAP) : VAULT_MAP,
+        syncthing_vault_dirs: joining ? (join.vaultDirs ?? VAULT_DIRS) : VAULT_DIRS,
         embedding_mode: embeddings,
         // Search, the briefing API and the manager. The manager is deployed PAUSED: nothing writes to the vault until the operator unpauses it.
-        search: true, seeker: true, manager: true, manager_paused: true,
+        // A joiner's manager only writes its own writers' digests (vault read-only except the digest folders) and stays paused for good.
+        search: true, seeker: true, manager: true, manager_paused: true, ...(joining ? { manager_scope: 'digests' } : {}),
         transcript: true, transcript_conversations: [],
         // Memory for projected-context agents (docs/agent-creation.md): every agent group is recorded, and its previous day is digested at 03:00 local time even
         // while the manager's other jobs stay paused. The last two keys need a vault-tools build that has them; older builds ignore them.
@@ -105,7 +139,9 @@ export function buildTenant({ name, owner, timezone = 'UTC', alloc, ownerId = ne
         transcript_groups: [{ folder: 'concierge', writer: `hive-${name}-concierge`, agent_name: 'Concierge' }],
       }),
       // Whom the tenant is for. Always recorded (the browser page shows it); `create` makes the vault's owner file, so only a vault tenant has it.
-      owner: { id: ownerId, display_name: owner, ...(vault === 'none' ? {} : { create: true }) },
+      // A joiner declares the root's owner id and no `create`: it waits for .hive/owner.json to arrive by sync, and the wrong-root guard checks it.
+      owner: joining ? { id: join.ownerId, display_name: owner ?? join.ownerName }
+        : { id: ownerId, display_name: owner, ...(vault === 'none' ? {} : { create: true }) },
       nanoclaw: true,
       // The browser page (docs/web-page.md): on by default, loopback only, published on the tailnet when Tailscale runs. No password until the operator runs `scripts/hive web-password`.
       web: { port: 8480 + n },
@@ -139,16 +175,27 @@ export const parseSubids = (text) => text.split('\n').map((l) => l.split(':')).f
 export const parsePasswdUids = (text) => text.split('\n').map((l) => l.split(':')).filter((p) => p.length >= 4).flatMap((p) => [+p[2], +p[3]]).filter(Number.isFinite);
 const parsePasswdNames = (text) => text.split('\n').map((l) => l.split(':')[0]).filter(Boolean);
 
-export function plan({ name, owner, timezone, dir = TENANT_DIR, passwd = '/etc/passwd', subuid = '/etc/subuid', vault = 'new', embeddings = 'user', recipe, channels }) {
+export function plan({ name, owner, timezone, dir = TENANT_DIR, passwd = '/etc/passwd', subuid = '/etc/subuid', vault = 'new', embeddings = 'user', recipe, channels, joinTenant, joinOwner, joinFolder }) {
   let p = nameProblem(name); if (p) throw new Error(`name: ${p}`);
+  const tenants = readTenants(dir);
+  // A joiner takes the root's facts from a tenant declared here, or (a root on another machine) from the owner id and folder id given by hand.
+  let join;
+  if (vault === 'join') {
+    if (joinTenant) {
+      const t = tenants.find((x) => x.deployment.name === joinTenant);
+      if (!t) throw new Error(`join: no tenant called ${joinTenant} is declared in ${dir}`);
+      join = joinFromTenant(t);
+    } else if (joinOwner || joinFolder) join = { ownerId: joinOwner, folderId: joinFolder, from: joinFolder };
+    p = joinProblem(join); if (p) throw new Error(`join: ${p}`);
+    owner = owner || join.ownerName;
+  } else if (joinTenant || joinOwner || joinFolder) throw new Error('join: the --join-* options need --vault join');
   // The owner's name is always recorded (the page shows it; a vault's owner file carries it).
   p = ownerProblem(owner || ''); if (p) throw new Error(`owner: ${p}`);
-  const tenants = readTenants(dir);
   const passwdText = existsSync(passwd) ? readFileSync(passwd, 'utf8') : '';
   if (tenants.some((t) => t.deployment.name === name)) throw new Error(`name: a tenant called ${name} is already declared in ${dir}`);
   if (parsePasswdNames(passwdText).includes(name)) throw new Error(`name: an account called ${name} already exists on this machine`);
   const alloc = allocate({ tenants, passwdUids: parsePasswdUids(passwdText), subidRanges: existsSync(subuid) ? parseSubids(readFileSync(subuid, 'utf8')) : [] });
-  return buildTenant({ name, owner, timezone, alloc, vault, embeddings, recipe, channels });
+  return buildTenant({ name, owner, timezone, alloc, vault, embeddings, recipe, channels, join });
 }
 
 function main(argv) {
@@ -156,10 +203,13 @@ function main(argv) {
   const o = {};
   for (let i = 0; i < rest.length; i += 2) o[rest[i].replace(/^--/, '')] = rest[i + 1];
   if (cmd === 'plan') {
-    try { process.stdout.write(JSON.stringify(plan({ name: o.name, owner: o.owner, timezone: o.timezone, dir: o.dir, passwd: o.passwd, subuid: o.subuid, vault: o.vault, embeddings: o.embeddings, recipe: o.recipe, channels: o.channels }), null, 2) + '\n'); }
+    try { process.stdout.write(JSON.stringify(plan({ name: o.name, owner: o.owner, timezone: o.timezone, dir: o.dir, passwd: o.passwd, subuid: o.subuid, vault: o.vault, embeddings: o.embeddings, recipe: o.recipe, channels: o.channels, joinTenant: o['join-tenant'], joinOwner: o['join-owner'], joinFolder: o['join-folder'] }), null, 2) + '\n'); }
     catch (e) { console.error(`error: ${e.message}`); process.exit(2); }
   } else if (cmd === 'list') {
-    for (const t of readTenants(o.dir || TENANT_DIR)) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}\tuid ${t.deployment.uid}\t${t.deployment.syncthing_sync_port ? `sync ${t.deployment.syncthing_sync_port}` : 'no vault'}`);
-  } else { console.error('usage: hive-tenant.mjs plan --name N [--vault none|new] [--owner "Name"] [--embeddings user|host] [--timezone Z] | list'); process.exit(64); }
+    for (const t of readTenants(o.dir || TENANT_DIR)) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}\tuid ${t.deployment.uid}\t${t.deployment.syncthing_sync_port ? `sync ${t.deployment.syncthing_sync_port}` : 'no vault'}${t.deployment.vault_of ? `\tjoins ${t.deployment.vault_of}` : ''}`);
+  } else if (cmd === 'vaults') {
+    // The tenants here whose vault a new tenant could join: name, then the owner's name.
+    for (const t of readTenants(o.dir || TENANT_DIR)) if (t.deployment.syncthing_root && t.deployment.vault_map) console.log(`${t.deployment.name}\t${t.deployment.owner?.display_name ?? '-'}`);
+  } else { console.error('usage: hive-tenant.mjs plan --name N [--vault none|new|join] [--join-tenant T | --join-owner own-.. --join-folder ID] [--owner "Name"] [--embeddings user|host] [--timezone Z] | list | vaults'); process.exit(64); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

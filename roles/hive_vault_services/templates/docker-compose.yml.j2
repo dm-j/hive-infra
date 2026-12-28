@@ -190,7 +190,16 @@ services:
       AGENT_WRITERS: "{{ dep.agent_writers | join(',') }}"
 {% endif %}
     volumes:
+{% if hs_digests_only | bool %}
+      # A joiner's copy of the root (docs/joined-vault.md): the shared data is the designated manager's, so this one reads the vault and
+      # writes only the digest folders, where every file is named for one of its own writers.
+      - {{ dep.vault_path }}:/vault:ro
+{% for d in hs_dg_dirs %}
+      - {{ dep.vault_path }}/{{ d }}:/vault/{{ d }}
+{% endfor %}
+{% else %}
       - {{ dep.vault_path }}:/vault
+{% endif %}
       - {{ hs_dir }}/map:/map:ro
       - {{ hs_dir }}/manager:/state
       - {{ hs_dir }}/control:/control:ro

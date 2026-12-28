@@ -3,13 +3,18 @@
     tr_writers: "{{ item.transcript_groups | default([]) | map(attribute='writer') | list }}"
     tr_pattern: "^{{ inventory_hostname }}-{{ item.name }}-[a-z0-9][a-z0-9-]*$"
     map_tops: "{{ (item.vault_map | default({})) | dict2items | map(attribute='value') | map('regex_replace', '/.*$', '') | list }}"
+    scope: "{{ item.manager_scope | default('all') }}"
   ansible.builtin.assert:
     that:
       - item.rootless_docker | default(false)
       - item.vault_path is defined
       - (item.embedding_mode | default('user')) in ['user', 'host']
       - (item.embedding_mode | default('user')) == 'user' or item.name not in hive_vault_search_tenants or item.name in hive_embed_tenants
-      - (not (item.manager | default(false))) or (item.vault_manager | default(false))
+      # The full manager belongs to the root's designated writer; a joiner's manager is limited to its own digests (docs/joined-vault.md).
+      - scope in ['all', 'digests']
+      - (not (item.manager | default(false))) or (item.vault_manager | default(false)) or scope == 'digests'
+      - scope == 'all' or not (item.vault_manager | default(false))
+      - scope == 'all' or ((item.manager_paused | default(true)) is sameas true and (item.digest | default(false)) and (item.digest_when_paused | default(false)))
       - (not (item.manager | default(false))) or (item.manager_paused | default(true)) in [true, false]
       - (not (item.manager | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
       - (not (item.seeker | default(false))) or (hive_inference_stacks | selectattr('account', 'equalto', item.name) | list | length > 0)
@@ -25,7 +30,9 @@
       - map_tops | difference(item.syncthing_vault_dirs | default(hive_syncthing_vault_dirs)) | length == 0
     fail_msg: >-
       {{ item.name }}: the vault services need rootless_docker, vault_path and a valid embedding_mode; `manager: true` also
-      needs `vault_manager: true` (one designated writer per vault); manager and seeker need the deployment's inference stack
+      needs `vault_manager: true` (one designated writer per vault), unless it is a joiner's `manager_scope: digests`, which must not
+      be the vault manager, stays paused (`manager_paused: true`) and needs `digest: true` with `digest_when_paused: true` (it does nothing
+      else); `manager_scope` is `all` (the default) or `digests`; manager and seeker need the deployment's inference stack
       (hive_inference_stacks) because they reach PrefixRouter; `embedding_remote: true` needs `search: true`, that stack and
       `hive_embed_remote` in group_vars; `transcript: true` needs `nanoclaw: true` and `transcript_groups` with one
       distinct writer id per group, named {server}-{deployment user}-{agent} (for example hive-nanotest-lumen); `vault_map` may name only
@@ -34,6 +41,17 @@
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_vault_services_tenants) | list }}"
   loop_control:
     label: "{{ item.name }}"
+
+- name: One designated vault manager per Hive root on this host (copies of a root share its owner id; docs/joined-vault.md)
+  vars:
+    designated: "{{ hive_deployments | selectattr('vault_manager', 'defined') | selectattr('vault_manager') | selectattr('owner', 'defined') | map(attribute='owner') | map(attribute='id') | list }}"
+  ansible.builtin.assert:
+    that:
+      - (designated | unique | length) == (designated | length)
+    fail_msg: >-
+      More than one deployment here declares vault_manager: true for the same Hive root (owner ids {{ designated }}). Only the root's
+      creator manages its shared data; a deployment that joins the root declares no vault_manager and `manager_scope: digests`.
+    quiet: true
 
 - name: Which accounts exist yet? (a dry run on a new tenant happens before its account is made)
   ansible.builtin.getent:

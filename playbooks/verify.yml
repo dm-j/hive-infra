@@ -799,6 +799,8 @@
         echo "transcript.tz=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['timezone'])" $tcfg 2>/dev/null || echo none)"
         echo "manager.controlrw=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/control"}}{{.RW}}{{end}}{{end}}' manager 2>/dev/null || echo none)"
         echo "manager.paused_file=$([ -e $SVC_DIR/control/paused ] && echo yes || echo no)"
+        # Writable mounts INSIDE the vault: a digests-only manager of a joiner has exactly its digest folders, the full manager has none.
+        echo "manager.rwsub=$(docker inspect -f '{{range .Mounts}}{{if .RW}}{{println .Destination}}{{end}}{{end}}' manager 2>/dev/null | grep '^/vault/' | LC_ALL=C sort | paste -sd, -)"
         hb=$SVC_DIR/manager/heartbeat.json
         fpy="import json,sys,time,datetime as D,collections as C
         c=C.Counter()
@@ -891,6 +893,12 @@
         s: "{{ dep_name in hive_vault_search_tenants }}"
         k: "{{ dep_name in hive_vault_seeker_tenants }}"
         m: "{{ dep_name in hive_vault_manager_tenants }}"
+        # A joiner's manager (manager_scope: digests, docs/joined-vault.md): vault read-only, only its digest folders writable, paused for good.
+        dg: "{{ (item.item.manager_scope | default('all')) == 'digests' }}"
+        dg_map: "{{ item.item.vault_map | default({}) }}"
+        dg_rw: >-
+          {{ (['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', dg_map) | list + [dg_map.registry | default('') ~ '/Questions'])
+             | map('regex_replace', '^', '/vault/') | sort | join(',') }}
         map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
         seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
         search_nets: "{{ ([hive_vault_search_network] + ([hive_inference_network_down] if (item.item.embedding_remote | default(false) | bool) else [])) | sort | join(',') }}"
@@ -905,7 +913,11 @@
           - not k or ('seeker.vaultsrc=' ~ item.item.vault_path) in o
           - not k or ('seeker.debug=' ~ ('1' if (item.item.debug_inference | default(false) | bool) else '0')) in o
           - not m or ('manager.networks=' ~ hive_inference_network_down) in o
-          - not m or 'manager.vaultrw=true' in o
+          - not m or dg or 'manager.vaultrw=true' in o
+          - not m or dg or 'manager.rwsub=' in o
+          - not (m and dg) or 'manager.vaultrw=false' in o
+          - not (m and dg) or ('manager.rwsub=' ~ dg_rw) in o
+          - not (m and dg) or 'manager.paused_file=yes' in o
           - not m or ('manager.vaultsrc=' ~ item.item.vault_path) in o
           - not m or 'manager.controlrw=false' in o
           - "('map.sha=' ~ map_sha) in o"
