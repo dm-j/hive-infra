@@ -35,6 +35,9 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **N3. Turn passwordless sudo off on `hive`** when Claude has no more releases to apply (the backfill does not need it; a reboot also turns it off): `ssh -t hive 'sudo ~/hive-infra/scripts/hive-testsudo off'`
 * Done when: the last lines say `STATE: passwordless sudo is OFF`.
 
+**V1. Try the entity lines and records before release** (written 2026-12-29; branch `digest-entities` in `hive-vault-tools`, built and tested with a stand-in model only). Start Strata, then tell Claude to run the trial: a few of Lumen's days, printed for you to read, nothing written to the vault.
+* Done when: you have said the entity lines look right (or what to change), and whether to merge and release.
+
 **J2. Create the `hermes` tenant and pair its Syncthing with Lumen's.** On `hive`: `cd ~/hive-infra && git checkout main && git pull --ff-only && scripts/hive tenant add hermes`, answer 3 (join) and pick `lumen`, approve the dry run, apply. The build stops at the Hive folder until the two Syncthings are paired: pair `hermes`'s Syncthing with `lumen`'s for the folder `hive-lumen` (ask Claude for the exact `vault-peer` steps), wait for the sync, then tell Claude to apply again. Then add `hermes`'s model key to its OneCLI as for any tenant.
 * Done when: `scripts/hive verify` passes with `hermes` in it, and `vault/.hive/hosts/hive-hermes.json` exists in Lumen's copy too.
 
