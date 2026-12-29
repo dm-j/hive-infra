@@ -43,7 +43,7 @@
 
 - name: "{{ deployment.name }} | a joining deployment waits for owner.json to arrive by sync (it never creates a second one)"
   ansible.builtin.assert:
-    that: hive_owner_stat.stat.exists or (deployment.owner.create | default(false) | bool)
+    that: hive_owner_stat.stat.exists or (deployment.owner.create | default(false) | bool) or ansible_check_mode
     fail_msg: >-
       {{ deployment.syncthing_root }}/.hive/owner.json is missing and this deployment does not declare owner.create: true. Pair the Hive folder
       and let Syncthing deliver it; creating it here would produce two owner files in one root.
