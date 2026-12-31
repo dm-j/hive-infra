@@ -1,0 +1,18 @@
+# Managed by hive-infra (hive_hermes).
+[Unit]
+Description=Hermes Agent ({{ dep.name }}; Docker Compose project hermes)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=180
+Environment=DOCKER_HOST=unix://%t/docker.sock
+WorkingDirectory=%h/hermes
+ExecStart=/usr/bin/docker compose -p hermes -f %h/hermes/docker-compose.yml up -d --remove-orphans
+ExecReload=/usr/bin/docker compose -p hermes -f %h/hermes/docker-compose.yml up -d --remove-orphans --force-recreate
+ExecStop=/usr/bin/docker compose -p hermes -f %h/hermes/docker-compose.yml stop
+
+[Install]
+WantedBy=default.target

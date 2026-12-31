@@ -1,0 +1,75 @@
+# Managed by hive-infra (hive_hermes). Do not edit by hand. No secrets: the proxy token is in proxy.env (0600), written by `scripts/hive hermes-proxy`.
+# Hermes sits ONLY on the internal agents network: it reaches the forwarder (the model router and the OneCLI gateway) and nothing else.
+name: hermes
+
+services:
+  agent-gateway:
+    image: {{ hive_hm_tag }}
+    container_name: agent-gateway
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    entrypoint: ["node", "/forward/tcp-forward.js"]
+    environment:
+      FORWARDS: "{{ hive_prefixrouter_onecli_internal_gateway_port }}={{ hive_prefixrouter_onecli_host }}:{{ hive_prefixrouter_onecli_internal_gateway_port }},{{ hm_stack.prefixrouter_port }}=prefixrouter:{{ hm_stack.prefixrouter_port }}"
+    volumes:
+      - ./forward:/forward:ro
+    networks:
+      {{ hive_inference_network_agents }}:
+        aliases:
+          - host.docker.internal
+          - {{ hive_nanoclaw_router_alias }}
+      {{ hive_inference_network_up }}: {}
+
+  hermes:
+    image: {{ hive_hm_tag }}
+    container_name: hermes
+    restart: unless-stopped
+    # Upstream's entrypoint drops to uid 10000, a subordinate id on the host. Container root IS the tenant's account in rootless Docker, so
+    # run as it: everything written belongs to the tenant (docs/joined-vault.md, the trial build).
+    entrypoint: ["/opt/hermes/.venv/bin/hermes"]
+    command: ["gateway", "run"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ dep.hermes_mem_limit | default('4g') }}
+    environment:
+      HOME: /opt/data
+      HERMES_HOME: /opt/data
+      HERMES_ALLOW_ROOT_GATEWAY: "1"
+      NO_PROXY: "{{ hive_nanoclaw_router_alias }},localhost,127.0.0.1"
+      SSL_CERT_FILE: /opt/hive-run/onecli-ca.pem
+      HERMES_CA_BUNDLE: /opt/hive-run/onecli-ca.pem
+      VAULT_MAP: /opt/hive-run/vault-map.json
+    env_file:
+      - ./proxy.env
+      - ./channels.env
+    volumes:
+      - ./data:/opt/data
+      - ./onecli-ca.pem:/opt/hive-run/onecli-ca.pem:ro
+      - ./vault-map.json:/opt/hive-run/vault-map.json:ro
+      - {{ dep.vault_path }}:/vault:ro
+      - {{ dep.vault_path }}/{{ hm_live_dir }}:/vault/{{ hm_live_dir }}
+      - {{ dep.vault_path }}/{{ hm_threads_dir }}:/vault/{{ hm_threads_dir }}
+      - {{ dep.home }}/{{ hive_vault_services_dir_name }}/api:/run/seeker
+    networks:
+      - {{ hive_inference_network_agents }}
+    depends_on:
+      - agent-gateway
+
+networks:
+  {{ hive_inference_network_agents }}:
+    name: {{ hive_inference_network_agents }}
+    driver: bridge
+    internal: true
+  {{ hive_inference_network_up }}:
+    name: {{ hive_inference_network_up }}
+    external: true

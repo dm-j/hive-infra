@@ -1,10 +1,21 @@
 # Hermes Agent per deployment: `runtime: hermes`, in place of `nanoclaw: true`. DORMANT otherwise (docs/joined-vault.md).
-# UNFINISHED (2026-12-30): this role fetches the pinned sources and builds the image. Running it for a tenant (compose project, settings,
-# gateway registration, memory services, verify) is not written yet, so a deployment that declares the runtime is refused below.
+# NOT YET RUN on a host: see docs/joined-vault.md. The source and image steps have been run (trial build, 2026-12-30).
 - name: A Hermes deployment does not also run NanoClaw
   ansible.builtin.assert:
     that: not (item.nanoclaw | default(false) | bool)
     fail_msg: "{{ item.name }}: runtime hermes replaces NanoClaw; set nanoclaw: false."
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: A Hermes deployment declares where live transcripts and conversation threads go, and records no NanoClaw transcripts
+  ansible.builtin.assert:
+    that:
+      - item.vault_map.live is defined
+      - item.vault_map.threads is defined
+      - not (item.transcript | default(false) | bool)
+    fail_msg: "{{ item.name }}: runtime hermes needs vault_map.live, vault_map.threads and transcript: false (the plugin writes its own transcripts)."
     quiet: true
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
   loop_control:
@@ -19,6 +30,14 @@
     - name: Image
       ansible.builtin.include_tasks: image.yml
 
-    - name: Running Hermes is not built yet
-      ansible.builtin.fail:
-        msg: "The Hermes runtime is unfinished (docs/joined-vault.md): remove `runtime: hermes` from {{ hive_hermes_tenants | join(', ') }} for now."
+    - name: Which accounts exist (read-only)
+      ansible.builtin.getent:
+        database: passwd
+
+    - name: Hermes for each deployment that declares it
+      ansible.builtin.include_tasks: tenant.yml
+      loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
+      when: not ansible_check_mode or (ansible_facts['getent_passwd'][dep.name] | default(none)) is not none
+      loop_control:
+        loop_var: dep
+        label: "{{ dep.name }}"

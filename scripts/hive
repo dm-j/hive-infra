@@ -56,6 +56,7 @@
 #   scripts/hive backup-status [deployment]            restic backups: newest snapshots and the timers' status
 #   scripts/hive manifest <tenant> [--live]   what is installed for a tenant (versions, commits, shims, services); --live also compares it with what is running
 #   scripts/hive owner <tenant> list|users|add <user-id>|remove <user-id>   who may approve things for the tenant (the owner role), e.g. add telegram:123456789
+#   scripts/hive hermes-proxy <tenant>   register a Hermes tenant with its OneCLI (asks for the personal API key, once)
 #   scripts/hive channel-secret <tenant> <channel>   store a chat channel's token in the tenant's OneCLI (typed at a terminal, never shown or written to a file)
 #   scripts/hive web-password <tenant> [--sessions-only|--urls]   new password for the tenant's web page (printed once, own terminal); signs everyone out at once; then prints where to open it (--urls: only that)
 #   scripts/hive backup-key <deployment> [--acknowledge]   show the restic password (own terminal), record that it is stored off this machine
@@ -539,6 +540,30 @@ print(s["onecli_dashboard_port"], s["onecli_gateway_port"], d["hive_prefixrouter
     sudo -n -u "$user" env XDG_RUNTIME_DIR=/run/user/$uid systemctl --user restart prefixrouter.service \
       && echo "PrefixRouter container recreated." \
       || echo "PrefixRouter did not start (is the code deployed and OneCLI up? run: scripts/hive apply --tags onecli,prefixrouter)."
+    ;;
+
+  hermes-proxy)
+    # Register Hermes as a client of the tenant's OneCLI and store its proxy credential (0600) and the gateway's CA beside its compose file.
+    # Without this Hermes can reach the model router and nothing else (no Telegram). Uses PrefixRouter's onecli-setup, as for the router.
+    user=${1:?usage: scripts/hive hermes-proxy <tenant>}
+    vars=$(ansible-inventory --host hive 2>/dev/null | python3 -c '
+import json, sys
+a = sys.argv[1]
+d = json.load(sys.stdin)
+t = next(x for x in d["hive_deployments"] if x["name"] == a and x.get("runtime") == "hermes")
+s = next(s for s in d["hive_inference_stacks"] if s["account"] == a)
+print(t["home"], s["onecli_dashboard_port"], d["hive_prefixrouter_commit"][:12])' "$user" 2>/dev/null) \
+      || { echo "$user is not a tenant with runtime: hermes" >&2; exit 1; }
+    read -r home dash code <<<"$vars"
+    cli=/opt/hive/prefixrouter/$code/cli.js
+    need_sudo
+    read -r -s -p "OneCLI personal API key (dashboard Overview page; used once, not stored): " key; echo
+    [[ ${#key} -ge 8 ]] || { echo "that does not look like an API key" >&2; exit 1; }
+    cd / && printf '%s\n' "$key" | sudo -n -u "$user" /opt/hive/node/current/bin/node "$cli" onecli-setup --url "http://127.0.0.1:$dash" \
+      --agent hermes-host --name "Hermes host" --proxy host.docker.internal:10255 \
+      --env-out "$home/hermes/proxy.env" --ca-out "$home/hermes/onecli-ca.pem" || { unset key; exit 1; }
+    unset key
+    echo "Registered. Next: scripts/hive apply"
     ;;
 
   vault-peer)
