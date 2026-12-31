@@ -12,7 +12,12 @@
     hs_seeker: "{{ dep.name in hive_vault_seeker_tenants }}"
     hs_manager: "{{ dep.name in hive_vault_manager_tenants }}"
     hs_transcript: "{{ dep.name in hive_vault_transcript_tenants }}"
-    hs_map: "{{ dep.vault_map | default({}) }}"
+    # A declared layout that names no `live` or `threads` folder gets them beside its transcript archive (vault tools newer than v0.6.21).
+    hs_map: >-
+      {{ ({'live': (dep.vault_map.transcripts | default('Journal/Transcripts') | dirname) ~ '/Live',
+           'threads': (dep.vault_map.transcripts | default('Journal/Transcripts') | dirname) ~ '/Threads'} | combine(dep.vault_map))
+         if dep.vault_map is defined else {} }}
+    hs_live_dir: "{{ (dep.vault_map | default({})).live | default(((dep.vault_map | default({})).transcripts | default(dep.transcript_dir | default('Journal/Transcripts')) | dirname) ~ '/Live') }}"
     hs_tr_dir: "{{ (dep.vault_map | default({})).transcripts | default(dep.transcript_dir | default('Journal/Transcripts')) }}"
     # Debug capture of the briefer's inference traffic (conversation content on disk). Off unless the deployment says so.
     hs_debug: "{{ dep.name in hive_vault_seeker_tenants and (dep.debug_inference | default(false) | bool) }}"
@@ -116,11 +121,11 @@
 - name: "{{ dep.name }} | the digest folders a digests-only manager may write, and the folders on the way to them"
   ansible.builtin.set_fact:
     hs_dg_dirs: >-
-      {{ ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', hs_map) | list
+      {{ ['live', 'transcripts', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', hs_map) | list
          + [hs_map.registry ~ '/Questions'] }}
     hs_dg_paths: >-
       {%- set out = [] -%}
-      {%- for d in ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', hs_map) | list + [hs_map.registry ~ '/Questions'] -%}
+      {%- for d in ['live', 'transcripts', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', hs_map) | list + [hs_map.registry ~ '/Questions'] -%}
       {%- set acc = namespace(p='') -%}
       {%- for part in d.split('/') -%}
       {%- set acc.p = (acc.p ~ '/' ~ part) if acc.p else part -%}
@@ -146,10 +151,12 @@
   ansible.builtin.set_fact:
     hs_tr_paths: >-
       {%- set out = [] -%}
+      {%- for dir in [hs_tr_dir, hs_live_dir] -%}
       {%- set acc = namespace(p='') -%}
-      {%- for part in hs_tr_dir.split('/') -%}
+      {%- for part in dir.split('/') -%}
       {%- set acc.p = (acc.p ~ '/' ~ part) if acc.p else part -%}
       {%- set _ = out.append(acc.p) -%}
+      {%- endfor -%}
       {%- endfor -%}
       {{ out }}
   when: hs_transcript
@@ -265,6 +272,7 @@
       vaultRoot: /vault
       stateDir: /state
       transcriptsDir: "{{ hs_tr_dir }}"
+      liveDir: "{{ hs_live_dir }}"
       idPrefix: "{{ inventory_hostname }}-{{ dep.name }}"
       timezone: "{{ dep.transcript_timezone | default(dep.home_timezone | default(hs_tr_tz.stdout)) }}"
       pollMs: "{{ hive_vault_transcript_poll_ms | int }}"
