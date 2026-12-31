@@ -21,12 +21,14 @@
     dest: "{{ hive_hermes_root }}/{{ hive_hermes_commit[:12] }}/{{ item.dir }}"
     version: "{{ item.version }}"
     force: false
+    # Hermes by its release tag alone: its history is over 1 GB, the release about 80 MB. The other two are pinned by commit, which needs history.
+    depth: "{{ item.depth | default(omit) }}"
   environment:
     GIT_CONFIG_COUNT: "1"
     GIT_CONFIG_KEY_0: safe.directory
     GIT_CONFIG_VALUE_0: "{{ item.repo }}/.git"
   loop:
-    - { dir: repo, repo: "{{ hive_hermes_repo }}", version: "{{ hive_hermes_version }}" }
+    - { dir: repo, repo: "{{ hive_hermes_repo }}", version: "{{ hive_hermes_version }}", depth: 1 }
     - { dir: memory, repo: "{{ hive_hermes_memory_repo }}", version: "{{ hive_hermes_memory_commit }}" }
     - { dir: vault-tools, repo: "{{ hive_vault_tools_repo }}", version: "{{ hive_hermes_vault_tools_commit }}" }
   loop_control:
