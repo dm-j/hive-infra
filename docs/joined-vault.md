@@ -66,6 +66,13 @@ machine use `--join-owner own-<32 hex> --join-folder <folder id> --owner "<name>
 Hermes facts to check before writing the role: an OpenAI-compatible base URL (PrefixRouter), where it keeps sessions and in what format, how a
 persona is supplied, whether it honours `HTTPS_PROXY` and a custom CA, and what its own sandbox does.
 
+### Trial build on `hive`, 2026-12-30 (`hermes-runtime` branch)
+
+* The pins build: `hive-hermes:f97608f178d1-071ff54b76b4`, 4.3 GB, tarball in `/opt/hive/images`. Fetch the release alone (`depth: 1`): the history is over 1 GB.
+* **File ownership: run the container without upstream's entrypoint**, as container root, with `HERMES_HOME=/opt/data` and `HERMES_ALLOW_ROOT_GATEWAY=1`.
+  In rootless Docker container root is the tenant's account, so everything written belongs to it. With the normal entrypoint Hermes drops to uid 10000,
+  which is a subordinate id on the host. The gateway started this way and stayed up (no channel, no network, no model).
+
 ## Open questions
 
 1. **Decided (operator, 2026-12-28): the digest's "transcript changed" question stays as built.** It goes to

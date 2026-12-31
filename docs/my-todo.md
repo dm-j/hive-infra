@@ -38,8 +38,16 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **V1. Try the entity lines and records before release** (written 2026-12-29; the code is merged into `main` of `hive-vault-tools`, built and tested with a stand-in model only, **not released**: Hive's pin has not moved). Start Strata, then tell Claude to run the trial: a few of Lumen's days, printed for you to read, nothing written to the vault.
 * Done when: you have said the entity lines look right (or what to change), and whether to release.
 
-**J2. Finish the `hermes` tenant.** Done already: declared, account built, its Syncthing paired with `lumen`'s and `hive-lumen` synced (2026-12-29). Left: on `hive`, `cd ~/hive-infra && git checkout main && git pull --ff-only && scripts/hive apply`; if it stops, send Claude the end of the output. Then add `hermes`'s model key to its OneCLI as for any tenant (`bash scripts/install-hive.sh onboard hermes`).
-* Done when: `scripts/hive verify` passes with `hermes` in it, and `vault/.hive/hosts/hive-hermes.json` exists in Lumen's copy too.
+**H. Get Hermes running** (one box at a time, in order)
+
+- [ ] **1. Model key** (you, at the PC, not the phone). In PowerShell: `ssh -t david@hive "bash ~/hive-infra/scripts/install-hive.sh onboard hermes"` and follow what it says. It ends in a chat: Ctrl+D leaves it.
+- [ ] **2. Backup password** (you). On `hive`: `cd ~/hive-infra && scripts/hive backup-key hermes`, save it in your password manager, then `scripts/hive backup-key hermes --acknowledge`.
+- [ ] **3. Telegram bot** (you). In Telegram: `@BotFather`, `/newbot`. Save the token in your password manager. Nothing else yet.
+- [ ] **4. Make Hermes run** (Claude writes it on a branch).
+- [ ] **5. Newer vault tools for `lumen` and `hermes`** (Claude, with your yes).
+- [ ] **6. Switch `hermes` from NanoClaw to Hermes** (Claude, with your yes).
+- [ ] **7. Give Hermes the bot token and say hello** (you, Claude tells you the command).
+* Done when: the new bot answers, and remembers something Lumen knows.
 
 **N4. Fix the Mac's network link (when you are home), then decide on remote embeddings.** The Mac computes a query in about 27 ms, but its connection adds up to 2 s (measured 2026-12-24, on the LAN too): use a cable or turn off Wi-Fi power saving. Then `tailscale serve` (`docs/embeddings-via-router.md`, Part 1, steps 5 and 6).
 * Done when: you have told Claude, and Claude has re-timed it. `hive` itself is also on Wi-Fi; a cable would help there too.

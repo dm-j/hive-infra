@@ -1,0 +1,43 @@
+# Three pinned checkouts, root-owned and world-readable: Hermes, the memory plugin, and the vault tools the plugin writes transcripts with.
+- name: Source directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ hive_hermes_root }}"
+    - "{{ hive_hermes_root }}/{{ hive_hermes_commit[:12] }}"
+
+- name: Do the sources exist yet? (they do not on a first dry run)
+  ansible.builtin.stat:
+    path: "{{ hive_hermes_root }}/{{ hive_hermes_commit[:12] }}"
+  register: hive_hm_src_dir
+
+- name: Pinned checkouts
+  ansible.builtin.git:
+    repo: "{{ item.repo }}"
+    dest: "{{ hive_hermes_root }}/{{ hive_hermes_commit[:12] }}/{{ item.dir }}"
+    version: "{{ item.version }}"
+    force: false
+    # Hermes by its release tag alone: its history is over 1 GB, the release about 80 MB. The other two are pinned by commit, which needs history.
+    depth: "{{ item.depth | default(omit) }}"
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "{{ item.repo }}/.git"
+  loop:
+    - { dir: repo, repo: "{{ hive_hermes_repo }}", version: "{{ hive_hermes_version }}", depth: 1 }
+    - { dir: memory, repo: "{{ hive_hermes_memory_repo }}", version: "{{ hive_hermes_memory_commit }}" }
+    - { dir: vault-tools, repo: "{{ hive_vault_tools_repo }}", version: "{{ hive_hermes_vault_tools_commit }}" }
+  loop_control:
+    label: "{{ item.dir }}"
+  when: not ansible_check_mode or hive_hm_src_dir.stat.exists
+
+- name: The Hermes release tag still points at the pinned commit (a moved tag would silently change what runs)
+  ansible.builtin.command: "git -C {{ hive_hermes_root }}/{{ hive_hermes_commit[:12] }}/repo rev-parse HEAD"
+  register: hive_hm_head
+  changed_when: false
+  failed_when: hive_hm_head.stdout != hive_hermes_commit
+  when: not ansible_check_mode

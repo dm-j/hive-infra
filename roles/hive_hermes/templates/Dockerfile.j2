@@ -1,0 +1,5 @@
+# Managed by hive-infra (hive_hermes): upstream's image plus the vault tools the memory plugin calls. No secrets.
+FROM hive-hermes-base:{{ hive_hm_c12 }}
+USER root
+COPY vault-tools /opt/hive/vault-tools
+RUN cd /opt/hive/vault-tools && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund && chmod -R a+rX,go-w /opt/hive

@@ -1,0 +1,97 @@
+# The image is built ONCE per pair of pins by hive-host in its own rootless Docker, saved as a root-owned tarball with its checksum, and
+# loaded by each deployment that uses it (the same shape as the NanoClaw image).
+- name: Image facts
+  ansible.builtin.set_fact:
+    hive_hm_c12: "{{ hive_hermes_commit[:12] }}"
+    hive_hm_vt12: "{{ hive_hermes_vault_tools_commit[:12] }}"
+    hive_hm_builder: "{{ hive_host_users | selectattr('name', 'equalto', hive_hermes_image_builder) | first }}"
+
+- name: Image names
+  ansible.builtin.set_fact:
+    hive_hm_tag: "hive-hermes:{{ hive_hm_c12 }}-{{ hive_hm_vt12 }}"
+    hive_hm_tar: "{{ hive_hermes_images_dir }}/hive-hermes-{{ hive_hm_c12 }}-{{ hive_hm_vt12 }}.tar"
+    hive_hm_ctx: "{{ hive_hermes_root }}/{{ hive_hm_c12 }}/context-{{ hive_hm_vt12 }}"
+
+- name: Directories for the tarball and the second build's context (root-owned)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ hive_hermes_images_dir }}", "{{ hive_hm_ctx }}", "{{ hive_hm_ctx }}/vault-tools"]
+
+- name: Is the tarball for these pins already built?
+  ansible.builtin.stat:
+    path: "{{ hive_hm_tar }}"
+  register: hive_hm_tar_stat
+
+- name: The second build's context (the vault tools' tracked files, and the Dockerfile)
+  when: not hive_hm_tar_stat.stat.exists and not ansible_check_mode
+  block:
+    - name: Export the tracked files
+      ansible.builtin.shell: |
+        set -eo pipefail
+        git -c safe.directory='*' -C {{ hive_hermes_root }}/{{ hive_hm_c12 }}/vault-tools archive HEAD | tar -x -C {{ hive_hm_ctx }}/vault-tools
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Dockerfile
+      ansible.builtin.template:
+        src: Dockerfile.j2
+        dest: "{{ hive_hm_ctx }}/Dockerfile"
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Build, smoke-test and save (only when the tarball is missing)
+  when: not hive_hm_tar_stat.stat.exists and not ansible_check_mode
+  become_user: "{{ hive_hermes_image_builder }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ hive_hm_builder.uid }}"
+    DOCKER_HOST: "unix:///run/user/{{ hive_hm_builder.uid }}/docker.sock"
+  block:
+    - name: Build upstream's image from the pinned source (slow the first time)
+      ansible.builtin.command: >-
+        docker build -t hive-hermes-base:{{ hive_hm_c12 }} --build-arg HERMES_GIT_SHA={{ hive_hermes_commit }}
+        {{ hive_hermes_root }}/{{ hive_hm_c12 }}/repo
+
+    - name: Add the vault tools
+      ansible.builtin.command: "docker build -t {{ hive_hm_tag }} {{ hive_hm_ctx }}"
+
+    - name: Smoke-test (Hermes starts, the vault tools run)
+      ansible.builtin.command: >-
+        docker run --rm --network none --entrypoint sh {{ hive_hm_tag }}
+        -c 'hermes --version && node --check /opt/hive/vault-tools/src/cli.mjs'
+      changed_when: false
+
+    - name: A private place for the tarball while it is written
+      ansible.builtin.file:
+        path: "{{ hive_hm_builder.home }}/build"
+        state: directory
+        mode: "0700"
+
+    - name: Save the image
+      ansible.builtin.command: "docker save -o {{ hive_hm_builder.home }}/build/{{ hive_hm_tar | basename }} {{ hive_hm_tag }}"
+
+- name: Install the tarball (root-owned, world-readable so each deployment can load it)
+  ansible.builtin.copy:
+    src: "{{ hive_hm_builder.home }}/build/{{ hive_hm_tar | basename }}"
+    remote_src: true
+    dest: "{{ hive_hm_tar }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not hive_hm_tar_stat.stat.exists and not ansible_check_mode
+
+- name: Record its SHA-256 next to it
+  ansible.builtin.shell: "sha256sum {{ hive_hm_tar }} > {{ hive_hm_tar }}.sha256 && chmod 0644 {{ hive_hm_tar }}.sha256"
+  when: not hive_hm_tar_stat.stat.exists and not ansible_check_mode
+  changed_when: true
+
+- name: Remove the builder's temporary copy
+  ansible.builtin.file:
+    path: "{{ hive_hm_builder.home }}/build/{{ hive_hm_tar | basename }}"
+    state: absent
+  when: not ansible_check_mode

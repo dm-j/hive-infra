@@ -73,3 +73,14 @@ test('stops with a plain message when OneCLI refuses, and when its inputs are mi
   const m = await run('http://127.0.0.1:1', { CHANNEL_SECRET_VALUE: '' });
   assert.equal(m.code, 2);
 });
+
+test('a Hermes tenant: the secret is granted to the Hermes host identity; an unknown identity is refused', async () => {
+  const f = await fakeOneCLI({ hostAgent: false });
+  const r = await run(f.url, { HOST_IDENTITY: 'hermes-host' });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(f.st.agents.map((a) => a.identifier), ['hermes-host']);
+  const bad = await run(f.url, { HOST_IDENTITY: 'someone-else' });
+  f.server.close();
+  assert.equal(bad.code, 2);
+  assert.equal(f.st.bodies.length, 1, 'nothing stored for the refused identity');
+});

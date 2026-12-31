@@ -281,6 +281,21 @@ hive_nanoclaw_pins: "{{ hive_nanoclaw_recipe_names | map('extract', hive_recipes
 hive_nanoclaw_tenants: >-
   {{ hive_deployments | selectattr('nanoclaw', 'defined') | selectattr('nanoclaw', 'equalto', true)
      | map(attribute='name') | list }}
+# Hermes Agent as a tenant's runtime (`runtime: hermes`, instead of `nanoclaw: true`; docs/joined-vault.md, "Hermes as the runtime").
+# DORMANT while no deployment declares it. Pins: Hermes by release tag AND commit; the memory plugin by commit (it has no tags yet); the vault
+# tools the plugin writes transcripts with (newer than the hive-base recipe's: the plugin needs live transcripts, see the plugin's README).
+hive_hermes_repo: https://github.com/NousResearch/hermes-agent.git
+hive_hermes_version: v2026.9.24
+hive_hermes_commit: f97608f178d1ffeca59860195ab7da295f7c8e5f
+hive_hermes_memory_repo: https://github.com/dm-j/hermes-memory.git
+hive_hermes_memory_commit: 89ca3a681fba86ccfb139424300e550aa587f12d
+hive_hermes_vault_tools_commit: 071ff54b76b40502b44ac8df747d9148deb493b0
+hive_hermes_root: /opt/hive/hermes
+hive_hermes_images_dir: /opt/hive/images
+hive_hermes_image_builder: hive-host
+hive_hermes_tenants: >-
+  {{ hive_deployments | selectattr('runtime', 'defined') | selectattr('runtime', 'equalto', 'hermes')
+     | map(attribute='name') | list }}
 # Time: servers for systemd-timesyncd (role hive_base). The clock must be synchronised: leases, transcripts and logs compare UTC between hosts.
 hive_ntp_servers: [time.cloudflare.com, time.google.com, 0.debian.pool.ntp.org]
 hive_ntp_fallback_servers: [1.debian.pool.ntp.org, 2.debian.pool.ntp.org]
