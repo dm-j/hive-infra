@@ -278,7 +278,7 @@
 - name: "{{ deployment.name }} | no leftover ignore or marker files inside vault/ from the old layout (they would sync as notes)"
   ansible.builtin.stat:
     path: "{{ deployment.vault_path }}/{{ item }}"
-  loop: [.stignore, .stignore-user, .stfolder]
+  loop: [.stignore-user, .stfolder]
   register: verify_vault_leftovers
   when: deployment.syncthing | default(false) and deployment.vault_path is defined
 
@@ -290,6 +290,20 @@
   loop: "{{ verify_vault_leftovers.results }}"
   loop_control:
     label: "{{ item.item }}"
+  when: deployment.syncthing | default(false) and deployment.vault_path is defined
+
+# vault/.stignore is the one exception (vault tools v0.7.0): the digester stops unless it names the digest marker. It may hold nothing else.
+- name: "{{ deployment.name }} | read the ignore file inside vault/"
+  ansible.builtin.slurp:
+    src: "{{ deployment.vault_path }}/.stignore"
+  register: verify_inner_ignore
+  when: deployment.syncthing | default(false) and deployment.vault_path is defined
+
+- name: "{{ deployment.name }} | the ignore file inside vault/ names the digest marker and nothing else"
+  ansible.builtin.assert:
+    that: (verify_inner_ignore.content | b64decode).splitlines() | map('trim') | reject('equalto', '') | list == ['(?d)DIGEST-ON-THIS-MACHINE.txt']
+    fail_msg: "{{ deployment.vault_path }}/.stignore must hold only (?d)DIGEST-ON-THIS-MACHINE.txt: other patterns belong in the root ignore files."
+    success_msg: "vault/.stignore names the digest marker."
   when: deployment.syncthing | default(false) and deployment.vault_path is defined
 
 - name: "{{ deployment.name }} | probe the Hive root's owner file, this host's registration, conflicts and sizes (read-only)"
