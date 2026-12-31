@@ -70,6 +70,8 @@
     # NanoClaw per deployment (pinned build, egress-locked agents): dormant unless the deployment sets `nanoclaw: true`.
     - role: hive_nanoclaw
       tags: [nanoclaw]
+    - role: hive_hermes
+      tags: [hermes]
     # Per-key SSH entry (files over sftp, or the concierge chat; keys in a root-owned file): dormant unless a deployment declares `ssh_keys:`.
     - role: hive_ssh_entry
       tags: [ssh-entry]

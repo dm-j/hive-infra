@@ -1,11 +1,14 @@
-// Store a channel's token in the tenant's OneCLI and grant it to the NanoClaw host identity ONLY (docs/channels.md).
+// Store a channel's token in the tenant's OneCLI and grant it to one host identity ONLY (docs/channels.md).
 // Run by `scripts/hive channel-secret` as the tenant (the OneCLI ports are guarded to that account). Nothing is printed that came from
 // the token; the token arrives in the environment (CHANNEL_SECRET_VALUE), never in an argument, a file or a log.
 //
 //   env: ONECLI_URL  CHANNEL (name)  SECRET_NAME  HOST  INJECT (JSON: {"pathTemplate":"/bot{value}/"} or {"headerName":...,"valueFormat":...})
 //        CHANNEL_SECRET_VALUE
-const HOST_IDENTITY = 'nanoclaw-host';
 const e = process.env;
+// The one process that calls the channel: NanoClaw's host, or Hermes (a tenant with `runtime: hermes`).
+const HOSTS = { 'nanoclaw-host': 'NanoClaw host', 'hermes-host': 'Hermes host' };
+const HOST_IDENTITY = e.HOST_IDENTITY || 'nanoclaw-host';
+if (!Object.hasOwn(HOSTS, HOST_IDENTITY)) { console.error(`unknown host identity ${HOST_IDENTITY}`); process.exit(2); }
 const need = (k) => { const v = e[k]; if (!v) { console.error(`missing ${k}`); process.exit(2); } return v; };
 const base = need('ONECLI_URL').replace(/\/+$/, '');
 const name = need('SECRET_NAME');
@@ -38,11 +41,11 @@ if (!created.ok || !created.json?.id) fail(`OneCLI refused the secret (status ${
 let agents = await api('GET', '/api/agents');
 let agent = list(agents.json).find((a) => a.identifier === HOST_IDENTITY);
 if (!agent) {
-  await api('POST', '/v1/agents', { name: 'NanoClaw host', identifier: HOST_IDENTITY });
+  await api('POST', '/v1/agents', { name: HOSTS[HOST_IDENTITY], identifier: HOST_IDENTITY });
   agents = await api('GET', '/api/agents');
   agent = list(agents.json).find((a) => a.identifier === HOST_IDENTITY);
 }
-if (!agent) fail('the NanoClaw host identity could not be created in OneCLI');
+if (!agent) fail('the host identity could not be created in OneCLI');
 const granted = await api('PUT', `/v1/agents/${encodeURIComponent(agent.id)}/grants/secrets/${encodeURIComponent(created.json.id)}`);
 if (!granted.ok) fail(`could not grant the secret to the host identity (status ${granted.status})`);
-console.log(`stored "${name}" for ${host} and granted it to the NanoClaw host identity only`);
+console.log(`stored "${name}" for ${host} and granted it to the ${HOSTS[HOST_IDENTITY]} identity only`);

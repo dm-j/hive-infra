@@ -1,0 +1,24 @@
+# Hermes Agent per deployment: `runtime: hermes`, in place of `nanoclaw: true`. DORMANT otherwise (docs/joined-vault.md).
+# UNFINISHED (2026-12-30): this role fetches the pinned sources and builds the image. Running it for a tenant (compose project, settings,
+# gateway registration, memory services, verify) is not written yet, so a deployment that declares the runtime is refused below.
+- name: A Hermes deployment does not also run NanoClaw
+  ansible.builtin.assert:
+    that: not (item.nanoclaw | default(false) | bool)
+    fail_msg: "{{ item.name }}: runtime hermes replaces NanoClaw; set nanoclaw: false."
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Pinned sources and the image (only when a deployment runs Hermes)
+  when: hive_hermes_tenants | length > 0
+  block:
+    - name: Sources (root-owned)
+      ansible.builtin.include_tasks: src.yml
+
+    - name: Image
+      ansible.builtin.include_tasks: image.yml
+
+    - name: Running Hermes is not built yet
+      ansible.builtin.fail:
+        msg: "The Hermes runtime is unfinished (docs/joined-vault.md): remove `runtime: hermes` from {{ hive_hermes_tenants | join(', ') }} for now."
