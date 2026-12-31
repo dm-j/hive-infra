@@ -40,9 +40,9 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 
 **H. Get Hermes running** (one box at a time, in order)
 
-- [ ] **1. Model key** (you, at the PC, not the phone). In PowerShell: `ssh -t david@hive "bash ~/hive-infra/scripts/install-hive.sh onboard hermes"` and follow what it says. It ends in a chat: Ctrl+D leaves it.
+- [x] **1. Model key** (you, at the PC, not the phone). In PowerShell: `ssh -t david@hive "bash ~/hive-infra/scripts/install-hive.sh onboard hermes"` and follow what it says. It ends in a chat: Ctrl+D leaves it.
 - [ ] **2. Backup password** (you). On `hive`: `cd ~/hive-infra && scripts/hive backup-key hermes`, save it in your password manager, then `scripts/hive backup-key hermes --acknowledge`.
-- [ ] **3. Telegram bot** (you). In Telegram: `@BotFather`, `/newbot`. Save the token in your password manager. Nothing else yet.
+- [x] **3. Telegram bot** (you). In Telegram: `@BotFather`, `/newbot`. Save the token in your password manager. Nothing else yet.
 - [ ] **4. Make Hermes run** (Claude writes it on a branch).
 - [ ] **5. Newer vault tools for `lumen` and `hermes`** (Claude, with your yes).
 - [ ] **6. Switch `hermes` from NanoClaw to Hermes** (Claude, with your yes).
