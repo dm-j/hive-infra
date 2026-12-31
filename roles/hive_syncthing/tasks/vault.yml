@@ -85,6 +85,17 @@
     mode: "0775"
   loop: "{{ deployment.syncthing_vault_dirs | default(hive_syncthing_vault_dirs) }}"
 
+# The digester checks the .stignore inside the vault (Syncthing itself reads the root's): digests stop unless this line is there.
+- name: "{{ deployment.name }} | the vault's ignore file names the digest marker"
+  ansible.builtin.lineinfile:
+    path: "{{ deployment.vault_path }}/.stignore"
+    line: "(?d)DIGEST-ON-THIS-MACHINE.txt"
+    insertbefore: BOF
+    create: true
+    owner: "{{ deployment.name }}"
+    group: "{{ deployment.name }}"
+    mode: "0644"
+
 - name: "{{ deployment.name }} | ignore patterns at the root (managed)"
   ansible.builtin.copy:
     src: hive.stignore

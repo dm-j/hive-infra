@@ -9,13 +9,12 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: A Hermes deployment declares where live transcripts and conversation threads go, and records no NanoClaw transcripts
+- name: A Hermes deployment declares a vault layout and records no NanoClaw transcripts
   ansible.builtin.assert:
     that:
-      - item.vault_map.live is defined
-      - item.vault_map.threads is defined
+      - item.vault_map.transcripts is defined
       - not (item.transcript | default(false) | bool)
-    fail_msg: "{{ item.name }}: runtime hermes needs vault_map.live, vault_map.threads and transcript: false (the plugin writes its own transcripts)."
+    fail_msg: "{{ item.name }}: runtime hermes needs a vault_map and transcript: false (the plugin writes its own transcripts)."
     quiet: true
   loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
   loop_control:

@@ -4,8 +4,8 @@
     hm_dir: "{{ dep.home }}/hermes"
     hm_stack: "{{ hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first }}"
     hm_writer: "{{ inventory_hostname }}-{{ dep.name }}-hermes"
-    hm_live_dir: "{{ dep.vault_map.live }}"
-    hm_threads_dir: "{{ dep.vault_map.threads }}"
+    hm_live_dir: "{{ dep.vault_map.live | default((dep.vault_map.transcripts | dirname) ~ '/Live') }}"
+    hm_threads_dir: "{{ dep.vault_map.threads | default((dep.vault_map.transcripts | dirname) ~ '/Threads') }}"
     hm_env:
       XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
       DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
@@ -64,7 +64,7 @@
     mode: "0644"
   loop:
     - { dest: forward/tcp-forward.js, content: "{{ lookup('ansible.builtin.file', role_path ~ '/../hive_nanoclaw/files/tcp-forward.js') ~ '\n' }}" }
-    - { dest: vault-map.json, content: "{{ {'roles': dep.vault_map} | to_nice_json ~ '\n' }}" }
+    - { dest: vault-map.json, content: "{{ {'roles': ({'live': hm_live_dir, 'threads': hm_threads_dir} | combine(dep.vault_map))} | to_nice_json ~ '\n' }}" }
     - { dest: data/projected-context.yaml, content: "{{ lookup('ansible.builtin.template', 'projected-context.yaml.j2') }}" }
   loop_control:
     label: "{{ item.dest }}"

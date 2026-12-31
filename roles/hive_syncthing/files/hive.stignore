@@ -1,6 +1,8 @@
 // Managed by hive-infra (hive_syncthing); overwritten on every apply.
 // Your own patterns go in .stignore-user (created once, never overwritten, not synced).
 // Syncthing uses the first matching pattern, so yours take precedence.
+// The mark that says which machine digests a transcript folder never travels (hive-vault-tools, docs/upgrading-live-transcripts.md).
+(?d)DIGEST-ON-THIS-MACHINE.txt
 #include .stignore-user
 
 // Device-local files: the include target and device scratch are never synced.

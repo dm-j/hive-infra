@@ -895,11 +895,14 @@
         m: "{{ dep_name in hive_vault_manager_tenants }}"
         # A joiner's manager (manager_scope: digests, docs/joined-vault.md): vault read-only, only its digest folders writable, paused for good.
         dg: "{{ (item.item.manager_scope | default('all')) == 'digests' }}"
-        dg_map: "{{ item.item.vault_map | default({}) }}"
+        dg_map: >-
+          {{ {'live': ((item.item.vault_map | default({})).transcripts | default('Journal/Transcripts') | dirname) ~ '/Live',
+              'threads': ((item.item.vault_map | default({})).transcripts | default('Journal/Transcripts') | dirname) ~ '/Threads'}
+             | combine(item.item.vault_map | default({})) }}
         dg_rw: >-
-          {{ (['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', dg_map) | list + [dg_map.registry | default('') ~ '/Questions'])
+          {{ (['live', 'transcripts', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly'] | map('extract', dg_map) | list + [dg_map.registry | default('') ~ '/Questions'])
              | map('regex_replace', '^', '/vault/') | sort | join(',') }}
-        map_sha: "{{ ({'roles': item.item.vault_map | default({})} | to_nice_json ~ '\n') | hash('sha256') }}"
+        map_sha: "{{ ({'roles': (dg_map if item.item.vault_map is defined else {})} | to_nice_json ~ '\n') | hash('sha256') }}"
         seeker_nets: "{{ ([hive_inference_network_down] + ([hive_vault_search_network] if s else [])) | sort | join(',') }}"
         search_nets: "{{ ([hive_vault_search_network] + ([hive_inference_network_down] if (item.item.embedding_remote | default(false) | bool) else [])) | sort | join(',') }}"
       ansible.builtin.assert:
@@ -993,17 +996,18 @@
         o: "{{ item.stdout_lines }}"
         writers: "{{ item.item.transcript_groups | map(attribute='writer') | sort | join(',') }}"
         tdir: "{{ (item.item.vault_map | default({})).transcripts | default(item.item.transcript_dir | default('Journal/Transcripts')) }}"
+        ldir: "{{ (item.item.vault_map | default({})).live | default((tdir | dirname) ~ '/Live') }}"
         age: "{{ o | select('match', '^transcript.hb_age_s=') | first | default('transcript.hb_age_s=999999') | regex_replace('^transcript.hb_age_s=', '') }}"
       ansible.builtin.assert:
         that:
           - "'transcript.netmode=none' in o"
-          - "('transcript.mounts=/sessions:false,/state:true,/vault/' ~ tdir ~ ':true') in o"
+          - "('transcript.mounts=/sessions:false,/state:true,' ~ (['/vault/' ~ ldir ~ ':true', '/vault/' ~ tdir ~ ':false'] | sort | join(','))) in o"
           - "'transcript.hb_errors=0' in o"
           - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
           - age | int < (hive_vault_transcript_health_stale_s | int)
           - ((('transcript.writers=' ~ writers) in o) if not (item.item.transcript_all_groups | default(false)) else (writers.split(',') | difference((o | select('match', '^transcript.writers=') | first | default('transcript.writers=') | regex_replace('^transcript.writers=', '')).split(',')) | length == 0))
         fail_msg: "Transcript for {{ item.item.name }} deviates from the declared state: {{ o }}"
-        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ tdir }} writable, writers {{ writers }}."
+        success_msg: "{{ item.item.name }}: transcript sidecar offline, sessions read-only, only {{ ldir }} writable, writers {{ writers }}."
         quiet: true
       loop: "{{ verify_svc.results | selectattr('item.name', 'in', hive_vault_transcript_tenants) | list }}"
       loop_control:
