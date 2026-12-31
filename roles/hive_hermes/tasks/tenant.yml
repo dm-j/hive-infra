@@ -1,0 +1,173 @@
+# One Hermes deployment (loop variable: dep). NOT YET RUN on a host.
+- name: "{{ dep.name }} | facts"
+  ansible.builtin.set_fact:
+    hm_dir: "{{ dep.home }}/hermes"
+    hm_stack: "{{ hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first }}"
+    hm_writer: "{{ inventory_hostname }}-{{ dep.name }}-hermes"
+    hm_live_dir: "{{ dep.vault_map.live }}"
+    hm_threads_dir: "{{ dep.vault_map.threads }}"
+    hm_env:
+      XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
+      DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
+
+# The account ran NanoClaw first (or never did): its units stop and stay stopped. Its data is left where it is, so switching back is a
+# declaration change. Its forwarder uses the same container and network names as ours, so it must be down.
+- name: "{{ dep.name }} | NanoClaw's units are stopped and disabled (its data is kept)"
+  ansible.builtin.shell: |
+    set -e
+    for u in {{ hive_nanoclaw_unit }} {{ hive_nanoclaw_gateway_unit }} hive-web.service; do
+      if systemctl --user is-enabled -q "$u" 2>/dev/null || systemctl --user is-active -q "$u"; then
+        systemctl --user disable --now "$u"
+        echo stopped
+      fi
+    done
+    if docker inspect agent-gateway --format '{% raw %}{{ index .Config.Labels "com.docker.compose.project" }}{% endraw %}' 2>/dev/null | grep -vqx hermes; then
+      docker rm -f agent-gateway && echo stopped
+    fi
+  args:
+    executable: /bin/bash
+  become_user: "{{ dep.name }}"
+  environment: "{{ hm_env }}"
+  register: hm_nc
+  changed_when: "'stopped' in hm_nc.stdout"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | directories (private to the account)"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0700"
+  loop:
+    - "{{ hm_dir }}"
+    - "{{ hm_dir }}/data"
+    - "{{ hm_dir }}/data/plugins"
+    - "{{ hm_dir }}/forward"
+    - "{{ dep.home }}/.config/systemd/user"
+
+- name: "{{ dep.name }} | the vault folders Hermes may write (each a plain folder of the account's)"
+  ansible.builtin.file:
+    path: "{{ dep.vault_path }}/{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0775"
+  loop: ["{{ hm_live_dir }}", "{{ hm_threads_dir }}"]
+
+- name: "{{ dep.name }} | the forwarder, the vault map and the plugin's settings"
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ hm_dir }}/{{ item.dest }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  loop:
+    - { dest: forward/tcp-forward.js, content: "{{ lookup('ansible.builtin.file', role_path ~ '/../hive_nanoclaw/files/tcp-forward.js') ~ '\n' }}" }
+    - { dest: vault-map.json, content: "{{ {'roles': dep.vault_map} | to_nice_json ~ '\n' }}" }
+    - { dest: data/projected-context.yaml, content: "{{ lookup('ansible.builtin.template', 'projected-context.yaml.j2') }}" }
+  loop_control:
+    label: "{{ item.dest }}"
+  register: hm_files
+
+- name: "{{ dep.name }} | the memory plugin, from the pinned checkout"
+  ansible.builtin.copy:
+    src: "{{ hive_hermes_root }}/{{ hive_hm_c12 }}/memory/projected_context/"
+    dest: "{{ hm_dir }}/data/plugins/projected_context/"
+    remote_src: true
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+  register: hm_plugin
+  when: not ansible_check_mode
+
+# The channel token never comes here: `scripts/hive channel-secret` puts it in OneCLI and writes a placeholder into this file.
+- name: "{{ dep.name }} | channels.env exists and is private"
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ hm_dir }}/channels.env"
+    force: false
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+
+- name: "{{ dep.name }} | the compose file and the unit"
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  loop:
+    - { src: docker-compose.yml.j2, dest: "{{ hm_dir }}/docker-compose.yml" }
+    - { src: hermes.service.j2, dest: "{{ dep.home }}/.config/systemd/user/hermes.service" }
+  loop_control:
+    label: "{{ item.dest | basename }}"
+  register: hm_compose
+
+- name: "{{ dep.name }} | is the image already in this account's Docker?"
+  ansible.builtin.command: "docker image inspect {{ hive_hm_tag }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hm_env }}"
+  register: hm_image
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "{{ dep.name }} | load the image from the root-owned tarball"
+  ansible.builtin.command: "docker load -i {{ hive_hm_tar }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hm_env }}"
+  when: hm_image.rc != 0 and not ansible_check_mode
+  changed_when: true
+
+- name: "{{ dep.name }} | Hermes settings (through its own config command; Hermes owns the file)"
+  ansible.builtin.shell: |
+    set -eo pipefail
+    before=$(sha256sum {{ hm_dir }}/data/config.yaml 2>/dev/null || true)
+    docker run --rm --network none -e HOME=/opt/data -e HERMES_HOME=/opt/data -v {{ hm_dir }}/data:/opt/data \
+      --entrypoint sh {{ hive_hm_tag }} -ec '
+        h=/opt/hermes/.venv/bin/hermes
+        for kv in \
+          model.provider=custom \
+          model.base_url={{ hm_router }} \
+          model.api_key=hive-router \
+          model.default={{ dep.hermes_model | default("role/conversational-agent") }} \
+          auxiliary.compression.provider=custom \
+          auxiliary.compression.base_url={{ hm_router }} \
+          auxiliary.compression.api_key=hive-router \
+          auxiliary.compression.model={{ dep.hermes_compression_model | default("role/cheap-worker") }} \
+          context.engine=projected_context
+        do $h config set "${kv%%=*}" "${kv#*=}" >/dev/null; done
+        $h plugins enable projected_context >/dev/null'
+    [[ "$before" == "$(sha256sum {{ hm_dir }}/data/config.yaml)" ]] || echo changed-config
+  args:
+    executable: /bin/bash
+  vars:
+    hm_router: "http://{{ hive_nanoclaw_router_alias }}:{{ hm_stack.prefixrouter_port }}/v1"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hm_env }}"
+  register: hm_config
+  changed_when: "'changed-config' in hm_config.stdout"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | is Hermes registered with its OneCLI yet?"
+  ansible.builtin.stat:
+    path: "{{ hm_dir }}/{{ item }}"
+  loop: [proxy.env, onecli-ca.pem]
+  register: hm_proxy
+
+- name: "PENDING: {{ dep.name }}: register Hermes with OneCLI (scripts/hive hermes-proxy {{ dep.name }})"
+  ansible.builtin.debug:
+    msg: "PENDING: {{ dep.name }}: run scripts/hive hermes-proxy {{ dep.name }}, then scripts/hive apply."
+  when: hm_proxy.results | rejectattr('stat.exists') | list | length > 0
+
+- name: "{{ dep.name }} | Hermes is running"
+  ansible.builtin.systemd_service:
+    name: hermes.service
+    scope: user
+    daemon_reload: "{{ hm_compose is changed }}"
+    enabled: true
+    state: "{{ 'reloaded' if (hm_compose is changed or hm_files is changed or hm_config is changed or hm_plugin is changed) else 'started' }}"
+  become_user: "{{ dep.name }}"
+  environment: "{{ hm_env }}"
+  when: not ansible_check_mode and (hm_proxy.results | rejectattr('stat.exists') | list | length == 0)

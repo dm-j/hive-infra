@@ -1,0 +1,17 @@
+# Managed by hive-infra (hive_hermes): the memory plugin's settings for this tenant.
+agents:
+  - platform: telegram
+  - platform: cli
+identity:
+  agent_name: {{ dep.hermes_agent_name | default('Hermes') | to_json }}
+  user_name: {{ dep.owner.display_name | to_json }}
+  writer: {{ hm_writer }}
+  timezone: {{ dep.home_timezone | default('UTC') }}
+vault:
+  root: /vault
+  hive_vault_tools: /opt/hive/vault-tools
+  node: node
+  threads_dir: {{ hm_threads_dir }}
+seeker:
+  socket: /run/seeker/seeker.sock
+  timeout_s: {{ dep.hermes_seeker_timeout_s | default(120) }}
