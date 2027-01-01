@@ -58,6 +58,8 @@ services:
       - ./data:/opt/data
       - ./onecli-ca.pem:/opt/hive-run/onecli-ca.pem:ro
       - ./vault-map.json:/opt/hive-run/vault-map.json:ro
+      - ./shims:/opt/hive-run/shims:ro
+      - ./shim-mcp:/opt/hive-run/shim-mcp:ro
       - {{ dep.vault_path }}:/vault:ro
       - {{ dep.vault_path }}/{{ hm_live_dir }}:/vault/{{ hm_live_dir }}
       - {{ dep.vault_path }}/{{ hm_threads_dir }}:/vault/{{ hm_threads_dir }}

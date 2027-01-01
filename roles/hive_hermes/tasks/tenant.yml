@@ -80,6 +80,48 @@
   register: hm_plugin
   when: not ansible_check_mode
 
+# Shims inside the container (docs/joined-vault.md): the folder holds exactly what is granted and is mounted read-only, so Hermes cannot add one.
+- name: "{{ dep.name }} | shim folders (one per MCP server)"
+  ansible.builtin.file:
+    path: "{{ hm_dir }}/shims{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0755"
+  loop: "{{ [''] + (dep.hermes_shims | default([]) | map('regex_replace', '^([^/]+)/.*$', '/\\1') | unique | list) }}"
+
+- name: "{{ dep.name }} | the granted shims"
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../hive_nanoclaw/files/system-shims/pool/{{ item }}_host"
+    dest: "{{ hm_dir }}/shims/{{ item }}_host"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0755"
+  loop: "{{ dep.hermes_shims | default([]) }}"
+  register: hm_shims
+
+- name: "{{ dep.name }} | a shim no longer granted is removed"
+  ansible.builtin.shell: |
+    cd {{ hm_dir }}/shims
+    for f in */*_host; do
+      [ -e "$f" ] || continue
+      case " {{ dep.hermes_shims | default([]) | join(' ') }} " in *" ${f%_host} "*) ;; *) rm -f -- "$f"; echo removed ;; esac
+    done
+  args:
+    executable: /bin/bash
+  register: hm_shims_gone
+  changed_when: "'removed' in hm_shims_gone.stdout"
+  when: not ansible_check_mode
+
+- name: "{{ dep.name }} | the MCP adapter that offers them"
+  ansible.builtin.copy:
+    src: shim-mcp
+    dest: "{{ hm_dir }}/shim-mcp"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0755"
+  register: hm_adapter
+
 # The channel token never comes here: `scripts/hive channel-secret` puts it in OneCLI and writes a placeholder into this file.
 - name: "{{ dep.name }} | channels.env exists and is private"
   ansible.builtin.copy:
@@ -136,8 +178,16 @@
           auxiliary.compression.base_url={{ hm_router }} \
           auxiliary.compression.api_key=hive-router \
           auxiliary.compression.model={{ dep.hermes_compression_model | default("role/cheap-worker") }} \
-          context.engine=projected_context
-        do $h config set "${kv%%=*}" "${kv#*=}" >/dev/null; done
+          context.engine=projected_context \
+          tools.tool_search.enabled=off \
+          {% for server in dep.hermes_shims | default([]) | map('regex_replace', '/.*$', '') | unique %}
+          mcp_servers.{{ server }}.command=/opt/hive-run/shim-mcp \
+          mcp_servers.{{ server }}.env.SHIM_DIR=/opt/hive-run/shims/{{ server }} \
+          mcp_servers.{{ server }}.env.VAULT_ROOT=/vault \
+          mcp_servers.{{ server }}.env.VAULT_MAP=/opt/hive-run/vault-map.json \
+          mcp_servers.{{ server }}.env.HIVE_VAULT_TOOLS=/opt/hive/vault-tools \
+          {% endfor %}
+          ; do $h config set "${kv%%=*}" "${kv#*=}" >/dev/null; done
         $h plugins enable projected_context >/dev/null'
     [[ "$before" == "$(sha256sum {{ hm_dir }}/data/config.yaml)" ]] || echo changed-config
   args:
@@ -167,7 +217,7 @@
     scope: user
     daemon_reload: "{{ hm_compose is changed }}"
     enabled: true
-    state: "{{ 'reloaded' if (hm_compose is changed or hm_files is changed or hm_config is changed or hm_plugin is changed) else 'started' }}"
+    state: "{{ 'reloaded' if (hm_compose is changed or hm_files is changed or hm_config is changed or hm_plugin is changed or hm_shims is changed or hm_shims_gone is changed or hm_adapter is changed) else 'started' }}"
   become_user: "{{ dep.name }}"
   environment: "{{ hm_env }}"
   when: not ansible_check_mode and (hm_proxy.results | rejectattr('stat.exists') | list | length == 0)

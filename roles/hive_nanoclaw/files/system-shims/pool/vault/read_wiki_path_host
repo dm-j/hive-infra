@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim). Shim `vault/read_wiki_path`: the exact words behind a vault path or wikilink (a note, a heading
+// section, one block, one list item, a quote, a line range). It resolves with vault-tools' own reader, the one the Briefer cites with.
+// Read-only. Where the vault and the vault tools are: the environment (VAULT_ROOT, HIVE_VAULT_TOOLS, VAULT_MAP), else `_config.json` beside it.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const HELP = {
+  description: "Use when a briefing, message or note cites a vault path or wikilink and you need the exact words there before you rely on them, quote them or answer a follow-up.",
+  inputSchema: {
+    type: "object",
+    properties: { link: { type: "string", description: "The citation as written: [[Folder/Note#^block]], Folder/Note#Heading, Folder/Note#Heading^block, Folder/Note#L10-L20, or a bare note name." } },
+    required: ["link"],
+    additionalProperties: false,
+  },
+};
+
+const fail = (message) => { process.stderr.write(message + "\n"); process.exit(1); };
+
+async function main() {
+  if (process.argv[2] === "--help") return void process.stdout.write(JSON.stringify(HELP) + "\n");
+  let args;
+  try { args = JSON.parse(process.argv[2] ?? ""); } catch { fail("expected one JSON argument"); }
+  if (!args || typeof args.link !== "string" || !args.link.trim() || args.link.length > 1000) fail("link is required (text, at most 1000 characters)");
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "_config.json"), "utf8")); } catch { /* the environment then */ }
+  const root = process.env.VAULT_ROOT || cfg.root, tools = process.env.HIVE_VAULT_TOOLS || cfg.tools;
+  if (!root || !tools) fail("the vault reader is not set up for this account");
+  if (!process.env.VAULT_MAP && cfg.map) process.env.VAULT_MAP = cfg.map;
+  const { Vault } = await import(pathToFileURL(path.join(tools, "src", "vault.mjs")).href);
+  const r = new Vault(root).readLink(args.link);
+  if (!r.ok) fail(r.error);
+  process.stdout.write(`${r.path} (${r.kind}, status ${r.status})${r.notes.length ? " - " + r.notes.join("; ") : ""}\n\n${r.text}\n`);
+}
+main().catch((e) => fail(`could not read: ${e.code || e.name}`));

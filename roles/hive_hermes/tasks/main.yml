@@ -20,6 +20,15 @@
   loop_control:
     label: "{{ item.name }}"
 
+- name: A Hermes deployment is granted only shims that work inside its container
+  ansible.builtin.assert:
+    that: (item.hermes_shims | default([])) | difference(hive_hermes_container_shims) | length == 0
+    fail_msg: "{{ item.name }}: hermes_shims may name only {{ hive_hermes_container_shims }}."
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
 - name: Pinned sources and the image (only when a deployment runs Hermes)
   when: hive_hermes_tenants | length > 0
   block:
