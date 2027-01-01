@@ -180,12 +180,15 @@
           auxiliary.compression.model={{ dep.hermes_compression_model | default("role/cheap-worker") }} \
           context.engine=projected_context \
           tools.tool_search.enabled=off \
+          memory.user_char_limit={{ dep.hermes_user_char_limit | default(1375) }} \
           {% for server in dep.hermes_shims | default([]) | map('regex_replace', '/.*$', '') | unique %}
           mcp_servers.{{ server }}.command=/opt/hive-run/shim-mcp \
           mcp_servers.{{ server }}.env.SHIM_DIR=/opt/hive-run/shims/{{ server }} \
           mcp_servers.{{ server }}.env.VAULT_ROOT=/vault \
           mcp_servers.{{ server }}.env.VAULT_MAP=/opt/hive-run/vault-map.json \
           mcp_servers.{{ server }}.env.HIVE_VAULT_TOOLS=/opt/hive/vault-tools \
+          mcp_servers.{{ server }}.env.SEEKER_SOCKET=/run/seeker/seeker.sock \
+          mcp_servers.{{ server }}.timeout=300 \
           {% endfor %}
           ; do $h config set "${kv%%=*}" "${kv#*=}" >/dev/null; done
         $h plugins enable projected_context >/dev/null'

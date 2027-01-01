@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim). Shim `vault/ask`: one question to the Seeker, answered from the shared vault with citations.
+// Read-only. The Seeker's socket: the environment (SEEKER_SOCKET), else `_config.json` beside it. Whose question it is stays the Seeker's default.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+
+const HELP = {
+  description: "Use when you need something from shared memory that the conversation and briefing do not give you: what happened, who someone is, what was decided. Not for a note you already have the path to.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      question: { type: "string", description: "One full question with the names and dates you know; it is all the searcher sees." },
+      detail: { type: "string", enum: ["bullets", "medium", "high"], description: "bullets: cited facts only. medium (default): a short answer. high: history and conflicts too." },
+    },
+    required: ["question"],
+    additionalProperties: false,
+  },
+  timeoutMs: 240000,
+};
+
+const fail = (message) => { process.stderr.write(message + "\n"); process.exit(1); };
+
+function post(socketPath, body) {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request({ socketPath, path: "/v1/ask", method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(data) }, timeout: 230000 }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => { text += d; if (text.length > 1024 * 1024) req.destroy(new Error("too large")); });
+      res.on("end", () => { let json = {}; try { json = JSON.parse(text); } catch { /* not JSON */ } resolve({ status: res.statusCode, json }); });
+    });
+    req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+async function main() {
+  if (process.argv[2] === "--help") return void process.stdout.write(JSON.stringify(HELP) + "\n");
+  let args;
+  try { args = JSON.parse(process.argv[2] ?? ""); } catch { fail("expected one JSON argument"); }
+  if (!args || typeof args.question !== "string" || !args.question.trim() || args.question.length > 4000) fail("question is required (text, at most 4000 characters)");
+  if (args.detail !== undefined && !HELP.inputSchema.properties.detail.enum.includes(args.detail)) fail("detail must be bullets, medium or high");
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "_config.json"), "utf8")); } catch { /* the environment then */ }
+  const socket = process.env.SEEKER_SOCKET || cfg.seeker;
+  if (!socket) fail("asking the vault is not set up for this account");
+  let r;
+  try { r = await post(socket, { question: args.question.trim(), detail: args.detail ?? "medium" }); }
+  catch (e) { fail(e.code === "ETIMEDOUT" ? "the search took too long; ask a narrower question" : "the vault's search service is not answering"); }
+  if (r.status === 429) fail("the search service is busy; try again in a moment");
+  if (r.status !== 200 || typeof r.json.markdown !== "string") fail("no answer could be put together from the vault; ask it another way");
+  process.stdout.write(r.json.markdown.trimEnd() + "\n");
+}
+main().catch((e) => fail(`could not ask: ${e.code || e.name}`));
