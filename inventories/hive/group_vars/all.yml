@@ -127,10 +127,10 @@ hive_recipe_default: hive-base
 # `scripts/hive tenant add` prints, and which the web page can show. `tenant add` offers the recipes as a "Features" menu when there is more than one.
 hive_recipes:
   hive-base:
-    revision: 25
+    revision: 26
     purpose: "NanoClaw with the Hive features and no chat channels, the vault services, the Concierge and owner agents."
     nanoclaw: {version: hive-v0.1.30, commit: b1efbc59095bec7c468ba5040271580b14e0cf61}
-    vault_tools: {version: v0.7.1, commit: 16933c61b5de323d2ca124f417269de36b98198d}
+    vault_tools: {version: v0.8.0, commit: 7acb0630f9ca7b4c946243f73e49918443fca10d}
 # ---- Chat channels (docs/channels.md). A channel ships in the fork once reviewed and is DORMANT until a deployment declares it
 # (`channels: [telegram]`) and the owner stores its token with `scripts/hive channel-secret`. The real token lives in OneCLI: the NanoClaw host
 # calls the channel's API hosts through the gateway as its own identity, and OneCLI swaps the `.env` placeholder for the token in the request.
