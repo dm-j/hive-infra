@@ -10,7 +10,7 @@ This repo declares and verifies the Hive host. The operator is the only one who 
 | Add a chat channel (Telegram, Discord, ...) | `docs/channels.md` | `hive-add-channel` |
 | Merge upstream NanoClaw into the fork | `hive-nanoclaw-dev/docs/hive-footprint.md` | `hive-sync-upstream` |
 | Setup status, a tenant's concierge requests, "what's next" for a deployment | `docs/decisions.md` (concierge entries) | `hive-concierge` |
-| A shim for an agent (host capability, wrapped CLI or MCP tool, vault writer); a `capability` request | `hive-nanoclaw-dev/docs/shims.md`, `tests/shim-adherence/README.md` | `hive-add-shim` |
+| A shim for an agent (host capability, wrapped CLI or MCP tool, vault writer); a `capability` request | `.claude/skills/hive-add-shim/` (`nanoclaw.md` or `hermes.md`), `tests/shim-adherence/README.md` | `hive-add-shim` |
 | Install Hive on a blank or test machine; the installer stopped | `docs/blank-to-agent.md`, `docs/test-server.md` | `hive-install` |
 
 Do not reinvent these procedures, and do not use upstream's `add-<channel>` / `update-nanoclaw` skills inside a tenant.
