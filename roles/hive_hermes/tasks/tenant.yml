@@ -43,6 +43,10 @@
     - "{{ hm_dir }}"
     - "{{ hm_dir }}/data"
     - "{{ hm_dir }}/data/plugins"
+    - "{{ hm_dir }}/data/outbox"
+    - "{{ hm_dir }}/data/cache"
+    - "{{ hm_dir }}/data/cache/images"
+    - "{{ hm_dir }}/data/cache/documents"
     - "{{ hm_dir }}/forward"
     - "{{ dep.home }}/.config/systemd/user"
 
@@ -188,6 +192,9 @@
           mcp_servers.{{ server }}.env.VAULT_MAP=/opt/hive-run/vault-map.json \
           mcp_servers.{{ server }}.env.HIVE_VAULT_TOOLS=/opt/hive/vault-tools \
           mcp_servers.{{ server }}.env.SEEKER_SOCKET=/run/seeker/seeker.sock \
+          mcp_servers.{{ server }}.env.HIVE_OUTBOX=/opt/data/outbox \
+          mcp_servers.{{ server }}.env.HIVE_FILES_DIR=/opt/data/cache \
+          mcp_servers.{{ server }}.env.HIVE_VISION_DETECTOR_URL={{ 'http://host.docker.internal:8765' if dep.hermes_detector is defined else '' }} \
           mcp_servers.{{ server }}.timeout=300 \
           {% endfor %}
           ; do $h config set "${kv%%=*}" "${kv#*=}" >/dev/null; done

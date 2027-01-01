@@ -235,3 +235,21 @@ Full design and evidence: `docs/reachy.md`. Decided with the operator in discuss
 * **Not decided:** where the models run (Mac Mini M4 24 GB or `angel`), STT and TTS, how `ws/raw/write` is made unreachable, the wake budget. See `docs/reachy.md` section 9.
 
 2026-12-23 (addendum, Reachy Mini limits): derived from Pollen's docs and code and kept in a data file with a source for every number (`limits/reachy_mini_wireless.json` in the `lumen-reachy` repo; `docs/reachy.md` S10). **Proposed, not measured on the robot; not applied to anything.** Findings: the antennas and the body motor have no motor-level limits (the six Stewart motors do); the vendor gives no antenna range, acceleration, jerk or current figures, so those are chosen; a fast short-range axis loses most of its range to the stopping margin, so pitch, roll and yaw are slow; **body yaw is not driven yet** (held at 0) because axes with different dynamics were measured passing through relative-yaw poses beyond the documented 65 degrees on the way to a legal pose, which needs time-synchronised axes first. Head yaw is therefore limited to +-50 degrees for now.
+
+## Instance inboxes (operator, 2027-01-01; built on branch `inbox-shims`, not applied)
+
+Chat attachments are captured automatically. Declared per deployment, absent means off:
+
+```yaml
+wiki_inbox:
+  instance: hive-hermes-<agent>          # the writer id; its inbox folder
+  capture_dirs: [hermes/data/cache/images, hermes/data/cache/documents]   # relative to the home; copied
+  outbox_dirs: [hermes/data/outbox]      # notes and files from vault/note and vault/drop_file; moved
+  detector_url: ""                       # from the wiki container; detector_keep: true only for the owner of the detector's data
+  egress: false                          # true joins the inference "up" network, if the detector needs it
+hermes_shims: [vault/note, vault/drop_file, vision/detect_file]
+hermes_detector: "<host>:<port>"         # forwarded to Hermes as port 8765
+```
+
+The detector is asked with `keep=0` (nothing saved, no face matching) unless `detector_keep` is set: its data is in Lumen's vault. Not checked yet: that the wiki container and Hermes can reach a detector, and that every channel saves attachments under `data/cache`.
+

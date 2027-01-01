@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim). Shim `vault/note`: an ad-hoc note, with where it came from and how sure it is, into the caller's own inbox.
+// Write-only: creates one new Markdown file, overwrites and reads nothing. Under NanoClaw the caller's inbox; under Hermes an outbox.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const CONFIDENCE = ["certain", "speculative", "doubtful", "uncertain"];
+const MAX_TEXT = 20000, MAX_SOURCE = 300, MAX_TITLE = 80;
+const SECRETISH = [/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\b\d{8,10}:[A-Za-z0-9_-]{30,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abprs]-[A-Za-z0-9-]{10,}/];
+
+const HELP = {
+  description: "Use when you learn or work out something worth keeping in shared long-term memory that the conversation record would not hold: something you read, looked up or noticed. Not for reminders or ordinary chat.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      text: { type: "string", description: "The note, in full sentences that name every person and thing, so it makes sense on its own. Never a password or key." },
+      source: { type: "string", description: "Where it came from: who said it, the page or document, or 'own inference'." },
+      confidence: { type: "string", enum: CONFIDENCE, description: "certain: stated by someone who knows, or checked. speculative: a guess or a plan. doubtful: likely wrong. uncertain: you cannot tell." },
+      title: { type: "string", description: "A few words to name the note (optional)." },
+    },
+    required: ["text", "source", "confidence"],
+    additionalProperties: false,
+  },
+};
+
+// ---- where a drop goes (the same in note_host and drop_file_host: each is one self-contained file) ------------------------------------
+const fail = (message) => { process.stderr.write(message + '\n'); process.exit(1); };
+
+/** Where this account's vault is, and who is calling: from `_config.json` and the directory NanoClaw gives the calling group. */
+function context(env = process.env) {
+  // Hermes: the vault is read-only inside the container, so a drop goes to an outbox the host's wiki watcher empties
+  if (env.HIVE_OUTBOX) return { outbox: env.HIVE_OUTBOX, writer: 'hermes', files: env.HIVE_FILES_DIR };
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '_config.json'), 'utf8')); } catch { /* the environment then */ }
+  const root = env.VAULT_ROOT || cfg.root, prefix = env.HIVE_WRITER_PREFIX || cfg.writer_prefix, state = env.NANOCLAW_SHIM_STATE_DIR;
+  if (!root || !prefix || !state) fail('the inbox is not set up for this account');
+  const folder = path.basename(state), writer = `${prefix}-${folder}`;
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(writer)) fail('this agent has no usable inbox name');
+  let inbox = '00-Inbox';
+  const map = env.VAULT_MAP || cfg.map;
+  if (map) {
+    let m;
+    try { m = JSON.parse(fs.readFileSync(map, 'utf8')); } catch { fail('the vault map cannot be read'); }
+    inbox = (m.roles || m).inbox || inbox;
+  }
+  if (path.isAbsolute(inbox) || inbox.split(/[\\/]/).includes('..')) fail('the vault map is not usable');
+  // the group's own folder: <home>/nanoclaw/groups/<folder>, which the container sees as /workspace/agent
+  const home = path.dirname(path.dirname(path.dirname(state)));
+  return { root: fs.realpathSync(root), inbox, writer, files: path.join(home, 'nanoclaw', 'groups', folder) };
+}
+
+/** Write `bytes` as a new file in the caller's inbox. Returns the vault-relative path. */
+function drop({ root, inbox, writer, outbox }, name, bytes) {
+  const dir = outbox || path.join(root, inbox, writer);
+  fs.mkdirSync(dir, { recursive: true });
+  if (!outbox) {
+    const real = path.relative(root, fs.realpathSync(dir));
+    if (!real || real.startsWith('..') || path.isAbsolute(real)) fail('the inbox is not inside the vault');
+    const marker = path.join(dir, '.instance');
+    if (!fs.existsSync(marker)) fs.writeFileSync(marker, writer + '\n');
+  }
+  const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+  const tmp = path.join(dir, `.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  fs.writeFileSync(tmp, bytes, { flag: 'wx' });
+  try {
+    for (let n = 1; n < 100; n++) {
+      const file = n === 1 ? name : `${stem}-${n}${ext}`;
+      try { fs.linkSync(tmp, path.join(dir, file)); return outbox ? `the outbox as ${file}` : `${inbox}/${writer}/${file}`; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
+    return fail('too many files of that name are waiting');
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+/** A readable, portable file name stem. */
+const slug = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+const stamp = (d = new Date()) => d.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+
+function main() {
+  if (process.argv[2] === "--help") return void process.stdout.write(JSON.stringify(HELP) + "\n");
+  let a;
+  try { a = JSON.parse(process.argv[2] ?? ""); } catch { fail("expected one JSON argument"); }
+  const str = (v, max) => typeof v === "string" && v.trim() && v.length <= max;
+  if (!a || !str(a.text, MAX_TEXT)) fail(`text is required (at most ${MAX_TEXT} characters)`);
+  if (!str(a.source, MAX_SOURCE)) fail(`source is required (at most ${MAX_SOURCE} characters)`);
+  if (!CONFIDENCE.includes(a.confidence)) fail(`confidence must be one of ${CONFIDENCE.join(", ")}`);
+  if (a.title !== undefined && !str(a.title, MAX_TITLE)) fail(`title is at most ${MAX_TITLE} characters`);
+  if (SECRETISH.some((re) => re.test(a.text) || re.test(a.source) || re.test(a.title ?? ""))) fail("that looks like a password or key; it was not saved");
+  const ctx = context(), now = new Date();
+  // one line, so a value can never add a frontmatter field of its own
+  const line = (s) => JSON.stringify(s.replace(/[\u0000-\u001f\u2028\u2029]+/g, " ").trim());
+  const note = `---\nkind: note\nconfidence: ${a.confidence}\nsource: ${line(a.source)}\nrecorded: ${now.toISOString().slice(0, 19)}Z\nby: ${ctx.writer}\n---\n\n${a.text.replace(/\r\n/g, "\n").trim()}\n`;
+  const name = `${stamp(now)}-${slug(a.title ?? a.text) || "note"}.md`;
+  process.stdout.write(`saved to ${drop(ctx, name, Buffer.from(note))}; it reaches the wiki after a short quiet period\n`);
+}
+try { main(); } catch (e) { fail(`could not save: ${e.code || e.name}`); }

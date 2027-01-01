@@ -18,7 +18,7 @@ services:
     mem_limit: 128m
     entrypoint: ["node", "/forward/tcp-forward.js"]
     environment:
-      FORWARDS: "{{ hive_prefixrouter_onecli_internal_gateway_port }}={{ hive_prefixrouter_onecli_host }}:{{ hive_prefixrouter_onecli_internal_gateway_port }},{{ hm_stack.prefixrouter_port }}=prefixrouter:{{ hm_stack.prefixrouter_port }}"
+      FORWARDS: "{{ hive_prefixrouter_onecli_internal_gateway_port }}={{ hive_prefixrouter_onecli_host }}:{{ hive_prefixrouter_onecli_internal_gateway_port }},{{ hm_stack.prefixrouter_port }}=prefixrouter:{{ hm_stack.prefixrouter_port }}{% if dep.hermes_detector is defined %},8765={{ dep.hermes_detector }}{% endif %}"
     volumes:
       - ./forward:/forward:ro
     networks:
