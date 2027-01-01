@@ -27,6 +27,10 @@ services:
           - host.docker.internal
           - {{ hive_nanoclaw_router_alias }}
       {{ hive_inference_network_up }}: {}
+{% if dep.hermes_detector is defined %}
+      # the inference networks have no route out; the detector is reached over this one, and only by the forwarder
+      detector-out: {}
+{% endif %}
 
   hermes:
     image: {{ hive_hm_tag }}
@@ -77,3 +81,7 @@ networks:
   {{ hive_inference_network_up }}:
     name: {{ hive_inference_network_up }}
     external: true
+{% if dep.hermes_detector is defined %}
+  detector-out:
+    driver: bridge
+{% endif %}

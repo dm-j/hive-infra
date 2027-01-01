@@ -94,7 +94,16 @@
             + (['%s/debug' % hs_dir] if hs_debug else [])
             + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])
             + (['%s/transcript' % hs_dir] if hs_transcript else [])
-            + (['%s/wiki' % hs_dir] if dep.wiki_inbox is defined else [])) }}"
+            + (['%s/wiki' % hs_dir, '%s/forward' % hs_dir] if dep.wiki_inbox is defined else [])) }}"
+
+- name: "{{ dep.name }} | the forwarder to the declared detector"
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../hive_nanoclaw/files/tcp-forward.js"
+    dest: "{{ hs_dir }}/forward/tcp-forward.js"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0644"
+  when: dep.wiki_inbox is defined and dep.wiki_inbox.detector is defined
 
 # The wiki inbox (docs/decisions.md): the watched folders must exist and be the account's before docker mounts them.
 - name: "{{ dep.name }} | the wiki inbox's declaration is complete and its watched folders exist"

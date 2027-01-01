@@ -279,7 +279,7 @@ services:
       ROUTER_URL: http://prefixrouter:{{ (hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first).prefixrouter_port }}
       WIKI_CAPTURE_DIRS: "{% for d in dep.wiki_inbox.capture_dirs | default([]) %}{{ ',' if not loop.first }}/capture/{{ loop.index0 }}{% endfor %}"
       WIKI_OUTBOX_DIRS: "{% for d in dep.wiki_inbox.outbox_dirs | default([]) %}{{ ',' if not loop.first }}/outbox/{{ loop.index0 }}{% endfor %}"
-      HIVE_VISION_DETECTOR_URL: "{{ dep.wiki_inbox.detector_url | default('') }}"
+      HIVE_VISION_DETECTOR_URL: "{{ 'http://wiki-detector.ts.net:8765' if dep.wiki_inbox.detector is defined else '' }}"
       HIVE_VISION_DETECTOR_KEEP: "{{ '1' if dep.wiki_inbox.detector_keep | default(false) else '0' }}"
     volumes:
       - {{ dep.vault_path }}:/vault
@@ -293,8 +293,31 @@ services:
 {% endfor %}
     networks:
       - {{ hive_inference_network_down }}
-{% if dep.wiki_inbox.egress | default(false) %}
-      - {{ hive_inference_network_up }}
+{% if dep.wiki_inbox.detector is defined %}
+
+  # The only way out for the wiki container: a dumb forwarder to one address, the declared detector. The wiki itself stays on the internal network.
+  # The alias ends .ts.net because the detector accepts only such names, IP addresses and localhost.
+  wiki-detector:
+    image: {{ hs_tag }}
+    container_name: wiki-detector
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    entrypoint: ["node", "/forward/tcp-forward.js"]
+    environment:
+      FORWARDS: "8765={{ dep.wiki_inbox.detector }}"
+    volumes:
+      - {{ hs_dir }}/forward:/forward:ro
+    networks:
+      {{ hive_inference_network_down }}:
+        aliases:
+          - wiki-detector.ts.net
+      wiki-out: {}
 {% endif %}
 {% endif %}
 
@@ -310,8 +333,7 @@ networks:
     name: {{ hive_inference_network_down }}
     external: true
 {% endif %}
-{% if dep.wiki_inbox is defined and dep.wiki_inbox.egress | default(false) %}
-  {{ hive_inference_network_up }}:
-    name: {{ hive_inference_network_up }}
-    external: true
+{% if dep.wiki_inbox is defined and dep.wiki_inbox.detector is defined %}
+  wiki-out:
+    driver: bridge
 {% endif %}

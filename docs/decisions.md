@@ -245,11 +245,10 @@ wiki_inbox:
   instance: hive-hermes-<agent>          # the writer id; its inbox folder
   capture_dirs: [hermes/data/cache/images, hermes/data/cache/documents]   # relative to the home; copied
   outbox_dirs: [hermes/data/outbox]      # notes and files from vault/note and vault/drop_file; moved
-  detector_url: ""                       # from the wiki container; detector_keep: true only for the owner of the detector's data
-  egress: false                          # true joins the inference "up" network, if the detector needs it
+  detector: "<host>:<port>"              # reached through the wiki-detector forwarder; detector_keep: true only for the owner of the detector's data
 hermes_shims: [vault/note, vault/drop_file, vision/detect_file]
 hermes_detector: "<host>:<port>"         # forwarded to Hermes as port 8765
 ```
 
-The detector is asked with `keep=0` (nothing saved, no face matching) unless `detector_keep` is set: its data is in Lumen's vault. Not checked yet: that the wiki container and Hermes can reach a detector, and that every channel saves attachments under `data/cache`.
+The detector is asked with `keep=0` (nothing saved, no face matching) unless `detector_keep` is set: its data is in Lumen's vault. The inference networks have no route out, so both reach the detector through a forwarder that has one (to that address only); a detector on this host's loopback cannot be reached this way. Not checked yet: that every channel saves attachments under `data/cache`.
 
