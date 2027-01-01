@@ -50,7 +50,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
     Browser: http://127.0.0.1:10264 (log in, or create the account if it asks), Overview page, copy the API key.
     PowerShell window 2: `ssh -t david@hive "cd ~/hive-infra && scripts/hive hermes-proxy hermes"`, paste the key (nothing shows), Enter.
     Done when: it says `Registered.` Then tell Claude (do not run the apply yourself).
-- [ ] **7. Give Hermes the bot token and say hello** (you, Claude tells you the command).
+- [x] **7. Give Hermes the bot token and say hello** (you, Claude tells you the command).
   * At the PC: `ssh -t david@hive "cd ~/hive-infra && scripts/hive channel-secret hermes telegram"`, paste the bot token from your password manager. Then tell Claude.
 * Done when: the new bot answers, and remembers something Lumen knows.
 
