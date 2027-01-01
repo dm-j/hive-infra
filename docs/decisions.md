@@ -236,7 +236,7 @@ Full design and evidence: `docs/reachy.md`. Decided with the operator in discuss
 
 2026-12-23 (addendum, Reachy Mini limits): derived from Pollen's docs and code and kept in a data file with a source for every number (`limits/reachy_mini_wireless.json` in the `lumen-reachy` repo; `docs/reachy.md` S10). **Proposed, not measured on the robot; not applied to anything.** Findings: the antennas and the body motor have no motor-level limits (the six Stewart motors do); the vendor gives no antenna range, acceleration, jerk or current figures, so those are chosen; a fast short-range axis loses most of its range to the stopping margin, so pitch, roll and yaw are slow; **body yaw is not driven yet** (held at 0) because axes with different dynamics were measured passing through relative-yaw poses beyond the documented 65 degrees on the way to a legal pose, which needs time-synchronised axes first. Head yaw is therefore limited to +-50 degrees for now.
 
-## Instance inboxes (operator, 2027-01-01; built on branch `inbox-shims`, not applied)
+## Instance inboxes (operator, 2027-01-01; applied 2027-01-01)
 
 Chat attachments are captured automatically. Declared per deployment, absent means off:
 

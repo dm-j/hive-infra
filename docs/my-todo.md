@@ -17,16 +17,11 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **Digest backfill:** finished 2026-12-24 (30 weekly, 8 monthly, 3 quarterly, 1 yearly file; no unrecovered failures).
 
 ### Things only you can do
-**E2. Deploy the instance inboxes** (written 2027-01-01; you chose automatic capture for Hermes). Code is pushed, not merged, released or applied: `hive-vault-tools` branch `inbox-wiki` (on top of `entity-folders`), `hive-infra` branch `inbox-shims`. Nothing is captured until this is done.
-1. Do E1 first: the inbox writes to the same entity pages.
-2. Know before you say yes: **every picture and document you send Hermes is kept in the vault**, and pictures go to the `role/vision` provider.
-3. Tell Claude "deploy the inboxes". Claude merges and releases the vault tools, declares `wiki_inbox`, `hermes_shims` and `hermes_detector` for `hermes`, checks that Hermes really saves attachments in `data/cache`, that the detector can be reached (it may need a loopback-guard exception), and that agents use the new tools at the right moments. It asks before each apply.
-* Done when: a photo sent to Hermes shows up in the vault with its `objects.md`, or you have said to drop it.
+**E2. Try the inboxes from a chat** (deployed 2027-01-01). Send Hermes a photo of something with a few objects in it, and a short document. Wait 15 minutes. **Everything you send Hermes is now kept in the vault.**
+* Done when: you find them under `90-System/Originals/2027/01/` with an `objects.md` beside the photo, or you have told Claude they are not there.
 
-**E1. Decide on the entity-page trial** (written 2027-01-01). The code is on branch `entity-folders` of `hive-vault-tools`: pushed, not merged, not released, not yet run with a real model.
-1. If you know of a second person with your first name (or any shared name that matters), tell Claude the name first, so their page exists before the run.
-2. Tell Claude "run the entity trial". Claude runs the first week on a copy of the vault, where nothing live changes, and shows you the pages.
-* Done when: you have read the trial pages and said to release, to change something, or to drop it.
+**E1. Decide on entity lines in the daily digests** (the entity-page code is released; the digests do not list entities yet). If you know of a second person who shares a name with someone, tell Claude first. Then tell Claude "run the entity trial": the first week, on a copy.
+* Done when: you have read the trial pages and said to switch it on, to change something, or to drop it.
 
 **D1. Create a GitHub repository for `hive-detector`** (no README or licence, so the first push goes in cleanly). Then tell Claude its address. It is AGPL; public or private is your choice. Until then the copy on `hive` is installed by hand and would not survive a rebuild.
 * Done when: you have told Claude, Claude has pushed it, and the `hive` container is declared in Ansible.
