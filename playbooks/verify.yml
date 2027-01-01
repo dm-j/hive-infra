@@ -1203,7 +1203,10 @@
 
     - name: A deployment that did not opt in has no NanoClaw unit
       ansible.builtin.assert:
-        that: "'unit_file=absent' in item.stdout_lines"
+        # A tenant switched to Hermes keeps NanoClaw's files (switching back is a declaration change); the unit must be off.
+        that: >-
+          'unit_file=absent' in item.stdout_lines or (item.item.name in hive_hermes_tenants
+          and 'unit_enabled=disabled' in item.stdout_lines and 'unit_active=inactive' in item.stdout_lines)
         fail_msg: "{{ item.item.name }} is not opted in to NanoClaw but has a unit: {{ item.stdout_lines }}"
         success_msg: "{{ item.item.name }}: no NanoClaw (not opted in)."
         quiet: true
@@ -1256,6 +1259,99 @@
         quiet: true
       when: item.item.name in hive_nanoclaw_tenants
       loop: "{{ verify_nc.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # The seeker and the manager call the tenant's own router, on the tenant's own port. A wrong port stays silent: briefings just come back empty.
+    - name: Can the memory services reach their router? (read-only, as the tenant)
+      ansible.builtin.shell: |
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        for c in seeker manager; do
+          [ -n "$(docker ps -q --filter name=^$c$)" ] || continue
+          echo "router.$c=$(docker exec $c node -e 'fetch(process.env.ROUTER_URL).then(()=>console.log("ok"),()=>console.log("fail"))' 2>/dev/null)"
+        done
+      args:
+        executable: /bin/bash
+      become_user: "{{ item.name }}"
+      register: verify_svc_router
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('rootless_docker', 'defined') | selectattr('rootless_docker') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: The memory services reach their router
+      ansible.builtin.assert:
+        that: item.stdout_lines | default([]) | select('search', '=fail$') | list | length == 0
+        fail_msg: "{{ item.item.name }}: a memory service cannot reach its model router: {{ item.stdout_lines }}"
+        quiet: true
+      loop: "{{ verify_svc_router.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    # Hermes as a tenant's runtime (docs/joined-vault.md). Names, states and mounts only; never a token.
+    - name: Probe each Hermes deployment (read-only, as the tenant)
+      ansible.builtin.shell: |
+        export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        echo "unit=$(systemctl --user is-enabled hermes.service 2>/dev/null) $(systemctl --user is-active hermes.service 2>/dev/null)"
+        echo "nanoclaw=$(systemctl --user is-active {{ hive_nanoclaw_unit }} 2>/dev/null || true)"
+        echo "proxymode=$(stat -c '%a' "$HOME/hermes/proxy.env" 2>/dev/null || echo none)"
+        echo "plugin=$(grep -c 'engine: projected_context' "$HOME/hermes/data/config.yaml" 2>/dev/null || true)"
+        echo "netinternal=$(docker network inspect -f '{% raw %}{{.Internal}}{% endraw %}' {{ hive_inference_network_agents }} 2>/dev/null)"
+        {% raw %}
+        echo "state=$(docker inspect -f '{{.State.Running}}' hermes 2>/dev/null || echo none)"
+        echo "image=$(docker inspect -f '{{.Config.Image}}' hermes 2>/dev/null || echo none)"
+        echo "nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' hermes 2>/dev/null)"
+        echo "vaultrw=$(docker inspect -f '{{range .Mounts}}{{if .RW}}{{println .Destination}}{{end}}{{end}}' hermes 2>/dev/null | grep '^/vault' | sort | tr '\n' ' ')"
+        {% endraw %}
+        docker exec -i hermes /opt/hermes/.venv/bin/python - <<'PY' 2>/dev/null
+        import socket, urllib.request, urllib.error
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://{{ hive_nanoclaw_router_alias }}:{{ (hive_inference_stacks | selectattr('account', 'equalto', item.name) | first).prefixrouter_port }}/", timeout=10); print("router=ok")
+        except urllib.error.HTTPError:
+            print("router=ok")
+        except Exception:
+            print("router=fail")
+        try:
+            socket.create_connection(("1.1.1.1", 443), timeout=5); print("internet=open")
+        except Exception:
+            print("internet=closed")
+        PY
+      args:
+        executable: /bin/bash
+      become_user: "{{ item.name }}"
+      register: verify_hermes
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Hermes runs as declared (pinned image, internal network only, vault read-only but for live and threads, NanoClaw stopped)
+      vars:
+        o: "{{ item.stdout_lines }}"
+        tr: "{{ item.item.vault_map.transcripts }}"
+        live: "{{ item.item.vault_map.live | default((tr | dirname) ~ '/Live') }}"
+        threads: "{{ item.item.vault_map.threads | default((tr | dirname) ~ '/Threads') }}"
+      ansible.builtin.assert:
+        that:
+          - "'unit=enabled active' in o"
+          - "'nanoclaw=active' not in o"
+          - "'state=true' in o"
+          - "('image=hive-hermes:' ~ hive_hermes_commit[:12] ~ '-' ~ hive_hermes_vault_tools_commit[:12]) in o"
+          - "(o | select('match', '^nets=') | first | regex_replace('^nets=', '') | trim) == hive_inference_network_agents"
+          - "'netinternal=true' in o"
+          - "(o | select('match', '^vaultrw=') | first | regex_replace('^vaultrw=', '')).split() == (['/vault/' ~ live, '/vault/' ~ threads] | sort)"
+          - "'proxymode=600' in o"
+          - "'plugin=1' in o"
+          - "'router=ok' in o"
+          - "'internet=closed' in o"
+        fail_msg: "Hermes for {{ item.item.name }} deviates from the declared state: {{ o }}"
+        success_msg: "{{ item.item.name }}: Hermes running as declared."
+        quiet: true
+      loop: "{{ verify_hermes.results }}"
       loop_control:
         label: "{{ item.item.name }}"
 
