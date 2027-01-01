@@ -281,7 +281,8 @@
 - name: "{{ dep.name }} | where the vault shims find the vault and its reader (not a tool: a leading underscore)"
   ansible.builtin.copy:
     content: "{{ {'root': dep.vault_path, 'tools': hive_vault_tools_root ~ '/' ~ hive_vault_tools_commit[:12] ~ '/repo',
-                  'map': (dep.home ~ '/' ~ hive_vault_services_dir_name ~ '/map/vault-map.json') if dep.vault_map is defined else ''} | to_nice_json }}\n"
+                  'map': (dep.home ~ '/' ~ hive_vault_services_dir_name ~ '/map/vault-map.json') if dep.vault_map is defined else '',
+                  'seeker': (dep.home ~ '/' ~ hive_vault_services_dir_name ~ '/api/seeker.sock') if dep.seeker | default(false) else ''} | to_nice_json }}\n"
     dest: "{{ nc_shims_dir }}/pool/vault/_config.json"
     owner: "{{ dep.name }}"
     group: "{{ dep.name }}"
