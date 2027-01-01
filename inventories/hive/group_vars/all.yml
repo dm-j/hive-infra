@@ -127,10 +127,10 @@ hive_recipe_default: hive-base
 # `scripts/hive tenant add` prints, and which the web page can show. `tenant add` offers the recipes as a "Features" menu when there is more than one.
 hive_recipes:
   hive-base:
-    revision: 24
+    revision: 25
     purpose: "NanoClaw with the Hive features and no chat channels, the vault services, the Concierge and owner agents."
     nanoclaw: {version: hive-v0.1.30, commit: b1efbc59095bec7c468ba5040271580b14e0cf61}
-    vault_tools: {version: v0.7.0, commit: 071ff54b76b40502b44ac8df747d9148deb493b0}
+    vault_tools: {version: v0.7.1, commit: 16933c61b5de323d2ca124f417269de36b98198d}
 # ---- Chat channels (docs/channels.md). A channel ships in the fork once reviewed and is DORMANT until a deployment declares it
 # (`channels: [telegram]`) and the owner stores its token with `scripts/hive channel-secret`. The real token lives in OneCLI: the NanoClaw host
 # calls the channel's API hosts through the gateway as its own identity, and OneCLI swaps the `.env` placeholder for the token in the request.
@@ -289,7 +289,7 @@ hive_hermes_version: v2026.9.24
 hive_hermes_commit: f97608f178d1ffeca59860195ab7da295f7c8e5f
 hive_hermes_memory_repo: https://github.com/dm-j/hermes-memory.git
 hive_hermes_memory_commit: 89ca3a681fba86ccfb139424300e550aa587f12d
-hive_hermes_vault_tools_commit: 071ff54b76b40502b44ac8df747d9148deb493b0
+hive_hermes_vault_tools_commit: 16933c61b5de323d2ca124f417269de36b98198d
 hive_hermes_root: /opt/hive/hermes
 hive_hermes_images_dir: /opt/hive/images
 hive_hermes_image_builder: hive-host
