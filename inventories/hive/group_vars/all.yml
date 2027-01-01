@@ -416,8 +416,8 @@ hive_restic_check_subset: "5%"
 hive_restic_max_age_seconds: 129600
 # Paths (relative to the deployment's home) every restic backup covers. SQLite databases under hive_restic_snapshot_dirs are copied
 # consistently first and the live .db files are excluded (restore from the `.snap` copies). A deployment adds its own with restic.paths.
-hive_restic_paths: [nanoclaw/data, nanoclaw/groups, nanoclaw/.env, prefixrouter-data, prefixrouter-user, prefixrouter-user.json]
-hive_restic_snapshot_dirs: [nanoclaw/data, prefixrouter-data]
+hive_restic_paths: [nanoclaw/data, nanoclaw/groups, nanoclaw/.env, hermes/data, hermes/proxy.env, hermes/channels.env, prefixrouter-data, prefixrouter-user, prefixrouter-user.json]
+hive_restic_snapshot_dirs: [nanoclaw/data, hermes/data, prefixrouter-data]
 hive_restic_exclude: ["*.db", "*.db-shm", "*.db-wal", "*.db-journal", "*.sock", "*.lock", ".stfolder", ".stversions"]
 # System shims shipped with hive-infra (roles/hive_nanoclaw/files/system-shims/pool/<server>/<name>_host). One is copied into a deployment's pool
 # only when its `nanoclaw_shims.ceiling` names it; granting it to an agent is `shims:` on that agent (reconciled additively).
