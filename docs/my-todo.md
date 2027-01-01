@@ -17,6 +17,11 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **Digest backfill:** finished 2026-12-24 (30 weekly, 8 monthly, 3 quarterly, 1 yearly file; no unrecovered failures).
 
 ### Things only you can do
+**E1. Decide on the entity-page trial** (written 2027-01-01). The code is on branch `entity-folders` of `hive-vault-tools`: pushed, not merged, not released, not yet run with a real model.
+1. If you know of a second person with your first name (or any shared name that matters), tell Claude the name first, so their page exists before the run.
+2. Tell Claude "run the entity trial". Claude runs the first week on a copy of the vault, where nothing live changes, and shows you the pages.
+* Done when: you have read the trial pages and said to release, to change something, or to drop it.
+
 **D1. Create a GitHub repository for `hive-detector`** (no README or licence, so the first push goes in cleanly). Then tell Claude its address. It is AGPL; public or private is your choice. Until then the copy on `hive` is installed by hand and would not survive a rebuild.
 * Done when: you have told Claude, Claude has pushed it, and the `hive` container is declared in Ansible.
 
