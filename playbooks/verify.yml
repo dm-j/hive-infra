@@ -782,7 +782,7 @@
         echo "seeker.socket=$(stat -c '%U %a' $SVC_DIR/api/seeker.sock 2>/dev/null || echo none)"
         echo "transcript.netmode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' transcript 2>/dev/null || echo none-container)"
         tmounts='{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}'
-        echo "transcript.mounts=$(docker inspect -f "$tmounts" transcript 2>/dev/null | xargs -n1 | sort | paste -sd,)"
+        echo "transcript.mounts=$(docker inspect -f "$tmounts" transcript 2>/dev/null | xargs -n1 | LC_ALL=C sort | paste -sd,)"
         thb=$SVC_DIR/transcript/heartbeat.json
         if [ -s $thb ]; then
           echo "transcript.hb_age_s=$(( $(date +%s) - $(stat -c %Y $thb) ))"
@@ -1001,7 +1001,7 @@
       ansible.builtin.assert:
         that:
           - "'transcript.netmode=none' in o"
-          - "('transcript.mounts=/sessions:false,/state:true,' ~ (['/vault/' ~ ldir ~ ':true', '/vault/' ~ tdir ~ ':false'] | sort | join(','))) in o"
+          - "('transcript.mounts=/sessions:false,/state:true,' ~ ((['/vault/' ~ ldir ~ ':true', '/vault/' ~ tdir ~ ':false'] + (['/vault/.stignore:false'] if (item.item.syncthing | default(false)) else [])) | sort | join(','))) in o"
           - "'transcript.hb_errors=0' in o"
           - "(o | select('match', '^transcript.hb_age_s=[0-9]+$') | list | length) == 1"
           - age | int < (hive_vault_transcript_health_stale_s | int)
