@@ -17,6 +17,13 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **Digest backfill:** finished 2026-12-24 (30 weekly, 8 monthly, 3 quarterly, 1 yearly file; no unrecovered failures).
 
 ### Things only you can do
+**E2. Decide on the instance inboxes** (written 2027-01-01). Code is pushed, not merged or released: `hive-vault-tools` branch `inbox-wiki` (on top of `entity-folders`) and `hive-infra` branch `inbox-shims` (the `vault/note` and `vault/drop_file` shims, NanoClaw only).
+1. Do E1 first: the inbox writes to the same entity pages.
+2. Say whether dropped images may go to the `role/vision` provider. If not, tell Claude, and images get object detection only.
+3. Say whether Hermes tenants need the two shims and chat-time detection (neither exists for Hermes).
+4. Tell Claude "deploy the inbox watcher". Claude still has to declare the watcher service in Ansible and run the shim adherence test, then asks before applying.
+* Done when: you have answered 2 and 3, and said to deploy or to drop it.
+
 **E1. Decide on the entity-page trial** (written 2027-01-01). The code is on branch `entity-folders` of `hive-vault-tools`: pushed, not merged, not released, not yet run with a real model.
 1. If you know of a second person with your first name (or any shared name that matters), tell Claude the name first, so their page exists before the run.
 2. Tell Claude "run the entity trial". Claude runs the first week on a copy of the vault, where nothing live changes, and shows you the pages.

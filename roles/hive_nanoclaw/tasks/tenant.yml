@@ -282,12 +282,22 @@
   ansible.builtin.copy:
     content: "{{ {'root': dep.vault_path, 'tools': hive_vault_tools_root ~ '/' ~ hive_vault_tools_commit[:12] ~ '/repo',
                   'map': (dep.home ~ '/' ~ hive_vault_services_dir_name ~ '/map/vault-map.json') if dep.vault_map is defined else '',
-                  'seeker': (dep.home ~ '/' ~ hive_vault_services_dir_name ~ '/api/seeker.sock') if dep.seeker | default(false) else ''} | to_nice_json }}\n"
+                  'seeker': (dep.home ~ '/' ~ hive_vault_services_dir_name ~ '/api/seeker.sock') if dep.seeker | default(false) else '',
+                  'writer_prefix': inventory_hostname ~ '-' ~ dep.name} | to_nice_json }}\n"
     dest: "{{ nc_shims_dir }}/pool/vault/_config.json"
     owner: "{{ dep.name }}"
     group: "{{ dep.name }}"
     mode: "0600"
   when: nc_shims and ((dep.nanoclaw_shims.ceiling | default([])) | select('match', '^vault/') | list | length > 0)
+
+- name: "{{ dep.name }} | helper file for the inbox shims (not a tool: a leading underscore)"
+  ansible.builtin.copy:
+    src: system-shims/pool/vault/_inbox.cjs
+    dest: "{{ nc_shims_dir }}/pool/vault/_inbox.cjs"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0600"
+  when: nc_shims and ((dep.nanoclaw_shims.ceiling | default([])) | intersect(['vault/note', 'vault/drop_file']) | length > 0)
 
 - name: "{{ dep.name }} | shims that need the owner's approval for each call are inside the ceiling"
   ansible.builtin.assert:

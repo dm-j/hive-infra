@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim). Shim `vault/note`: an ad-hoc note, with where it came from and how sure it is, into the caller's own inbox.
+// Write-only: creates one new Markdown file, overwrites and reads nothing. See _inbox.cjs for where.
+"use strict";
+const lib = require("./_inbox.cjs");
+const CONFIDENCE = ["certain", "speculative", "doubtful", "uncertain"];
+const MAX_TEXT = 20000, MAX_SOURCE = 300, MAX_TITLE = 80;
+const SECRETISH = [/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\b\d{8,10}:[A-Za-z0-9_-]{30,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abprs]-[A-Za-z0-9-]{10,}/];
+
+const HELP = {
+  description: "Use when you learn or work out something worth keeping in shared long-term memory that the conversation record would not hold: something you read, looked up or noticed. Not for reminders or ordinary chat.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      text: { type: "string", description: "The note, in full sentences that name every person and thing, so it makes sense on its own. Never a password or key." },
+      source: { type: "string", description: "Where it came from: who said it, the page or document, or 'own inference'." },
+      confidence: { type: "string", enum: CONFIDENCE, description: "certain: stated by someone who knows, or checked. speculative: a guess or a plan. doubtful: likely wrong. uncertain: you cannot tell." },
+      title: { type: "string", description: "A few words to name the note (optional)." },
+    },
+    required: ["text", "source", "confidence"],
+    additionalProperties: false,
+  },
+};
+
+function main() {
+  if (process.argv[2] === "--help") return void process.stdout.write(JSON.stringify(HELP) + "\n");
+  let a;
+  try { a = JSON.parse(process.argv[2] ?? ""); } catch { lib.fail("expected one JSON argument"); }
+  const str = (v, max) => typeof v === "string" && v.trim() && v.length <= max;
+  if (!a || !str(a.text, MAX_TEXT)) lib.fail(`text is required (at most ${MAX_TEXT} characters)`);
+  if (!str(a.source, MAX_SOURCE)) lib.fail(`source is required (at most ${MAX_SOURCE} characters)`);
+  if (!CONFIDENCE.includes(a.confidence)) lib.fail(`confidence must be one of ${CONFIDENCE.join(", ")}`);
+  if (a.title !== undefined && !str(a.title, MAX_TITLE)) lib.fail(`title is at most ${MAX_TITLE} characters`);
+  if (SECRETISH.some((re) => re.test(a.text) || re.test(a.source) || re.test(a.title ?? ""))) lib.fail("that looks like a password or key; it was not saved");
+  const ctx = lib.context(), now = new Date();
+  // one line, so a value can never add a frontmatter field of its own
+  const line = (s) => JSON.stringify(s.replace(/[\u0000-\u001f\u2028\u2029]+/g, " ").trim());
+  const note = `---\nkind: note\nconfidence: ${a.confidence}\nsource: ${line(a.source)}\nrecorded: ${now.toISOString().slice(0, 19)}Z\nby: ${ctx.writer}\n---\n\n${a.text.replace(/\r\n/g, "\n").trim()}\n`;
+  const name = `${lib.stamp(now)}-${lib.slug(a.title ?? a.text) || "note"}.md`;
+  process.stdout.write(`saved to ${lib.drop(ctx, name, Buffer.from(note))}; it reaches the wiki after a short quiet period\n`);
+}
+try { main(); } catch (e) { lib.fail(`could not save: ${e.code || e.name}`); }

@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim). Shim `vault/drop_file`: a COPY of one file from the calling agent's own workspace into its own inbox.
+// Reads only regular files inside that workspace (no links, no `..`), creates one new file in the inbox, changes nothing else.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const lib = require("./_inbox.cjs");
+const TYPES = [".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"];
+const MAX_BYTES = 25 * 1024 * 1024;
+
+const HELP = {
+  description: "Use when a file in your workspace (a document, a text file, a picture) should be kept in shared long-term memory. Not for scratch files or things already in the vault.",
+  inputSchema: {
+    type: "object",
+    properties: { file: { type: "string", description: `The file's path in your workspace, such as inbox/photo.jpg or /workspace/agent/report.md. One of: ${TYPES.join(" ")}.` } },
+    required: ["file"],
+    additionalProperties: false,
+  },
+};
+
+function main() {
+  if (process.argv[2] === "--help") return void process.stdout.write(JSON.stringify(HELP) + "\n");
+  let a;
+  try { a = JSON.parse(process.argv[2] ?? ""); } catch { lib.fail("expected one JSON argument"); }
+  if (!a || typeof a.file !== "string" || !a.file || a.file.length > 500 || a.file.includes("\0")) lib.fail("file is required (a path in your workspace)");
+  const rel = a.file.replace(/^\/workspace\/agent\//, "");
+  if (path.isAbsolute(rel) || rel.split(/[\\/]/).includes("..")) lib.fail("only files in your own workspace can be sent");
+  const ext = path.extname(rel).toLowerCase();
+  if (!TYPES.includes(ext)) lib.fail(`that kind of file cannot be kept; one of ${TYPES.join(" ")}`);
+  const ctx = lib.context();
+  let bytes;
+  try {
+    const base = fs.realpathSync(ctx.files), real = fs.realpathSync(path.join(base, rel)), inside = path.relative(base, real);
+    if (!inside || inside.startsWith("..") || path.isAbsolute(inside) || fs.lstatSync(path.join(base, rel)).isSymbolicLink()) lib.fail("only files in your own workspace can be sent");
+    const st = fs.statSync(real);
+    if (!st.isFile()) lib.fail("that is not a file");
+    if (st.size > MAX_BYTES) lib.fail("the file is over 25 MB");
+    bytes = fs.readFileSync(real);
+  } catch (e) { lib.fail(e.code === "ENOENT" ? "there is no such file in your workspace" : `could not read the file: ${e.code || e.name}`); }
+  const name = `${lib.slug(path.basename(rel, path.extname(rel))) || "file"}${ext}`;
+  const saved = lib.drop(ctx, name, bytes);
+  process.stdout.write(`saved to ${saved}; ${ext === ".pdf" ? "it is kept, but PDFs are not read yet" : "it reaches the wiki after a short quiet period"}\n`);
+}
+try { main(); } catch (e) { lib.fail(`could not save: ${e.code || e.name}`); }
