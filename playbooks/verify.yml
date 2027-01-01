@@ -1034,7 +1034,7 @@
       vars:
         o: "{{ item.stdout_lines }}"
         dep: "{{ item.item }}"
-        digest_zone: "{{ (o | select('match', '^transcript.tz=') | list | first | default('transcript.tz=none')) | regex_replace('^transcript.tz=', '') }}"
+        digest_zone: "{{ dep.transcript_timezone | default(dep.home_timezone | default((o | select('match', '^transcript.tz=') | list | first | default('transcript.tz=none')) | regex_replace('^transcript.tz=', ''))) }}"
         want_list: >-
           {{ (['MANAGER_COMPILER=' ~ (dep.manager_compiler | default(hive_vault_manager_compiler)),
                'MANAGER_NAMES_HOUR=' ~ hive_vault_manager_names_hour,
