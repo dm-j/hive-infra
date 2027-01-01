@@ -17,6 +17,11 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **Digest backfill:** finished 2026-12-24 (30 weekly, 8 monthly, 3 quarterly, 1 yearly file; no unrecovered failures).
 
 ### Things only you can do
+**E3. Restore `inference` when you are next at that site** (written 2027-01-01; Tailscale showed it offline, last seen 8 days earlier).
+1. Power it on, check Tailscale is connected, and check its detector service is running.
+2. Tell Claude. Claude checks it saves nothing when asked (`keep=0`), then makes it the first detector with `angel` as the fallback, and asks before applying.
+* Done when: Claude has reached `http://inference:8765` over the tailnet and you have said yes or no to the change.
+
 **E2. Try the inboxes from a chat** (deployed 2027-01-01). Send Hermes a photo of something with a few objects in it, and a short document. Wait 15 minutes. **Everything you send Hermes is now kept in the vault.**
 * Done when: you find them under `90-System/Originals/2027/01/` with an `objects.md` beside the photo, or you have told Claude they are not there.
 
