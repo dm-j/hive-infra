@@ -180,6 +180,7 @@
           auxiliary.compression.model={{ dep.hermes_compression_model | default("role/cheap-worker") }} \
           context.engine=projected_context \
           tools.tool_search.enabled=off \
+          memory.user_char_limit={{ dep.hermes_user_char_limit | default(1375) }} \
           {% for server in dep.hermes_shims | default([]) | map('regex_replace', '/.*$', '') | unique %}
           mcp_servers.{{ server }}.command=/opt/hive-run/shim-mcp \
           mcp_servers.{{ server }}.env.SHIM_DIR=/opt/hive-run/shims/{{ server }} \
