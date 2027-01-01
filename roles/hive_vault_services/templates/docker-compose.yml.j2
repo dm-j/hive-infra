@@ -252,6 +252,52 @@ services:
       retries: 3
 {% endif %}
 
+{% if dep.wiki_inbox is defined %}
+  # This instance's inbox (vault tools: wiki-inbox.mjs): chat attachments and agent drops into originals and the entity pages, and conflict merging.
+  # Dormant unless the deployment declares wiki_inbox. It writes the vault, also on a joiner, and follows no links in the folders it watches.
+  wiki:
+    image: {{ hs_tag }}
+    container_name: wiki
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ hive_vault_manager_mem_limit }}
+    working_dir: /app
+    entrypoint: ["node", "/app/src/cli.mjs", "wiki", "watch"]
+    environment:
+      HOME: /tmp
+      VAULT_MAP: /map/vault-map.json
+      VAULT_ROOT: /vault
+      INSTANCE_ID: {{ dep.wiki_inbox.instance }}
+      WIKI_STATE: /state/wiki.json
+      DIGEST_ZONE: "{{ dep.transcript_timezone | default(dep.home_timezone | default('UTC')) }}"
+      ROUTER_URL: http://prefixrouter:{{ (hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first).prefixrouter_port }}
+      WIKI_CAPTURE_DIRS: "{% for d in dep.wiki_inbox.capture_dirs | default([]) %}{{ ',' if not loop.first }}/capture/{{ loop.index0 }}{% endfor %}"
+      WIKI_OUTBOX_DIRS: "{% for d in dep.wiki_inbox.outbox_dirs | default([]) %}{{ ',' if not loop.first }}/outbox/{{ loop.index0 }}{% endfor %}"
+      HIVE_VISION_DETECTOR_URL: "{{ dep.wiki_inbox.detector_url | default('') }}"
+      HIVE_VISION_DETECTOR_KEEP: "{{ '1' if dep.wiki_inbox.detector_keep | default(false) else '0' }}"
+    volumes:
+      - {{ dep.vault_path }}:/vault
+      - {{ hs_dir }}/map:/map:ro
+      - {{ hs_dir }}/wiki:/state
+{% for d in dep.wiki_inbox.capture_dirs | default([]) %}
+      - {{ dep.home }}/{{ d }}:/capture/{{ loop.index0 }}:ro
+{% endfor %}
+{% for d in dep.wiki_inbox.outbox_dirs | default([]) %}
+      - {{ dep.home }}/{{ d }}:/outbox/{{ loop.index0 }}
+{% endfor %}
+    networks:
+      - {{ hive_inference_network_down }}
+{% if dep.wiki_inbox.egress | default(false) %}
+      - {{ hive_inference_network_up }}
+{% endif %}
+{% endif %}
+
 networks:
 {% if hs_search %}
   {{ hive_vault_search_network }}:
@@ -259,8 +305,13 @@ networks:
     driver: bridge
     internal: true
 {% endif %}
-{% if hs_seeker or hs_manager or hs_embed_remote %}
+{% if hs_seeker or hs_manager or hs_embed_remote or dep.wiki_inbox is defined %}
   {{ hive_inference_network_down }}:
     name: {{ hive_inference_network_down }}
+    external: true
+{% endif %}
+{% if dep.wiki_inbox is defined and dep.wiki_inbox.egress | default(false) %}
+  {{ hive_inference_network_up }}:
+    name: {{ hive_inference_network_up }}
     external: true
 {% endif %}

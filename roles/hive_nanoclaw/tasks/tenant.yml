@@ -290,15 +290,6 @@
     mode: "0600"
   when: nc_shims and ((dep.nanoclaw_shims.ceiling | default([])) | select('match', '^vault/') | list | length > 0)
 
-- name: "{{ dep.name }} | helper file for the inbox shims (not a tool: a leading underscore)"
-  ansible.builtin.copy:
-    src: system-shims/pool/vault/_inbox.cjs
-    dest: "{{ nc_shims_dir }}/pool/vault/_inbox.cjs"
-    owner: "{{ dep.name }}"
-    group: "{{ dep.name }}"
-    mode: "0600"
-  when: nc_shims and ((dep.nanoclaw_shims.ceiling | default([])) | intersect(['vault/note', 'vault/drop_file']) | length > 0)
-
 - name: "{{ dep.name }} | shims that need the owner's approval for each call are inside the ceiling"
   ansible.builtin.assert:
     that: (dep.nanoclaw_shims.approval | default([])) | difference(dep.nanoclaw_shims.ceiling) | length == 0

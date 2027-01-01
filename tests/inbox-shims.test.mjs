@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFile } from "node:child_process";
+import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { checkHelp } from "../scripts/hive-shim-check.mjs";
 
@@ -50,4 +51,30 @@ test("a workspace file is copied, never overwriting, and nothing else can be rea
   }
   try { fs.symlinkSync(path.join(home, "outside.txt"), path.join(files, "link.txt")); } catch { return; }   // needs a right Windows may not give
   assert.equal(run("drop_file_host", { file: "link.txt" }).status, 1);
+});
+
+test("under Hermes a drop goes to the outbox, and only cache files can be sent", () => {
+  const outbox = path.join(home, "outbox"), cache = path.join(home, "cache");
+  fs.mkdirSync(cache, { recursive: true });
+  fs.writeFileSync(path.join(cache, "a.png"), "png");
+  const h = { ...process.env, HIVE_OUTBOX: outbox, HIVE_FILES_DIR: cache };
+  assert.equal(run("note_host", { text: "t", source: "x", confidence: "certain" }, h).status, 0);
+  assert.equal(run("drop_file_host", { file: "a.png" }, h).status, 0);
+  assert.equal(run("drop_file_host", { file: "../outside.txt" }, h).status, 1);
+  assert.equal(fs.readdirSync(outbox).filter((f) => !f.startsWith(".")).length, 2);
+});
+
+test("detect_file: asks for nothing to be kept, and reads only what was sent", async () => {
+  const detect = path.join(pool, "../vision/detect_file_host"), cache = path.join(home, "cache");
+  assert.deepEqual(checkHelp(spawnSync(process.execPath, [detect, "--help"], { encoding: "utf8" }).stdout).errors, []);
+  const seen = [];
+  const server = http.createServer((req, res) => { seen.push([req.url, req.headers.host]); req.resume(); req.on("end", () => res.end('{"detections":[{"label":"dog","conf":0.9,"box":[1,2,3,4]}]}')); });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const e = { ...process.env, HIVE_FILES_DIR: cache, HIVE_VISION_DETECTOR_URL: `http://127.0.0.1:${server.address().port}` };
+  const call = (file) => new Promise((ok) => execFile(process.execPath, [detect, JSON.stringify({ file })], { env: e }, (err, stdout) => ok({ status: err ? 1 : 0, stdout })));
+  assert.match((await call("a.png")).stdout, /"label":"dog"/);
+  assert.equal((await call("../outside.txt")).status, 1);
+  assert.equal((await call("../vault/x.png")).status, 1);
+  server.close();
+  assert.deepEqual(seen, [["/detect?keep=0", "localhost"]]);
 });

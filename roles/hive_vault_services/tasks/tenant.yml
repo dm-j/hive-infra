@@ -93,7 +93,18 @@
             + (['%s/api' % hs_dir] if hs_seeker else [])
             + (['%s/debug' % hs_dir] if hs_debug else [])
             + (['%s/manager' % hs_dir, '%s/control' % hs_dir] if hs_manager else [])
-            + (['%s/transcript' % hs_dir] if hs_transcript else [])) }}"
+            + (['%s/transcript' % hs_dir] if hs_transcript else [])
+            + (['%s/wiki' % hs_dir] if dep.wiki_inbox is defined else [])) }}"
+
+# The wiki inbox (docs/decisions.md): the watched folders must exist and be the account's before docker mounts them.
+- name: "{{ dep.name }} | the wiki inbox's declaration is complete and its watched folders exist"
+  ansible.builtin.file:
+    path: "{{ dep.home }}/{{ item }}"
+    state: directory
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+  loop: "{{ (dep.wiki_inbox.capture_dirs | default([])) + (dep.wiki_inbox.outbox_dirs | default([])) }}"
+  when: dep.wiki_inbox is defined
 
 # The roles map: where each role lives. Outside the vault and outside anything an agent can write; mounted read-only into every service.
 - name: "{{ dep.name }} | the roles map (read-only to every service; a bad map stops the services at start, loudly)"

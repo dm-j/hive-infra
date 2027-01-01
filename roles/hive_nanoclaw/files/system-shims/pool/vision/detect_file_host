@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// Managed by hive-infra (a system shim, for Hermes). Shim `vision/detect_file`: what objects are in a picture the agent was sent, asked of the
+// detector service. Reads one picture under HIVE_FILES_DIR only; writes nothing, and asks the service to keep nothing (keep=0: no faces either).
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+const TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+const MAX_BYTES = 25 * 1024 * 1024;
+
+const HELP = {
+  description: "Use when you need to know what objects are in a picture you were sent and cannot tell well enough by looking.",
+  inputSchema: {
+    type: "object",
+    properties: { file: { type: "string", description: "The picture's path, as given to you with the message, such as cache/images/abc.jpg." } },
+    required: ["file"],
+    additionalProperties: false,
+  },
+  timeoutMs: 120000,
+};
+
+const fail = (message) => { process.stderr.write(message + "\n"); process.exit(1); };
+
+// The service accepts only names it knows as Host; through the forwarder we arrive under another, so say localhost.
+function post(url, mime, bytes) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(new URL("/detect?keep=0", url), { method: "POST", headers: { host: "localhost", "content-type": mime, "content-length": bytes.length }, timeout: 110000 }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => { text += d; if (text.length > 256 * 1024) req.destroy(new Error("too large")); });
+      res.on("end", () => { try { resolve(res.statusCode === 200 ? JSON.parse(text) : null); } catch { resolve(null); } });
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+    req.end(bytes);
+  });
+}
+
+async function main() {
+  if (process.argv[2] === "--help") return void process.stdout.write(JSON.stringify(HELP) + "\n");
+  let a;
+  try { a = JSON.parse(process.argv[2] ?? ""); } catch { fail("expected one JSON argument"); }
+  if (!a || typeof a.file !== "string" || !a.file || a.file.length > 500 || a.file.includes("\0")) fail("file is required");
+  const dir = process.env.HIVE_FILES_DIR, url = process.env.HIVE_VISION_DETECTOR_URL;
+  if (!dir || !url) fail("object detection is not set up for this account");
+  const mime = TYPES[path.extname(a.file).toLowerCase()];
+  if (!mime) fail("that is not a picture this can read");
+  let bytes;
+  try {
+    const base = fs.realpathSync(dir), real = fs.realpathSync(path.resolve(base, a.file.replace(/^\/opt\/data\/cache\//, ""))), inside = path.relative(base, real);
+    if (!inside || inside.startsWith("..") || path.isAbsolute(inside)) fail("only pictures you were sent can be looked at");
+    const st = fs.statSync(real);
+    if (!st.isFile() || st.size > MAX_BYTES) fail("that picture cannot be read");
+    bytes = fs.readFileSync(real);
+  } catch { fail("there is no such picture"); }
+  let r = null;
+  try { r = await post(url, mime, bytes); } catch { /* below */ }
+  if (!Array.isArray(r?.detections)) fail("the detector is not answering; describe what you see yourself");
+  const found = r.detections.flatMap((d) => (typeof d?.label === "string" && Number.isFinite(d.conf) ? [{ label: d.label.replace(/[^\p{L}\p{N} _-]+/gu, " ").slice(0, 40), conf: d.conf, box: d.box }] : [])).slice(0, 60);
+  process.stdout.write(JSON.stringify({ detections: found }) + "\n");
+}
+main().catch((e) => fail(`could not look: ${e.code || e.name}`));
