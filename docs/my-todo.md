@@ -45,12 +45,13 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 - [x] **3. Telegram bot** (you). In Telegram: `@BotFather`, `/newbot`. Save the token in your password manager. Nothing else yet.
 - [x] **4. Make Hermes run** (Claude writes it on a branch).
 - [x] **5. Newer vault tools for `lumen` and `hermes`** (Claude, with your yes).
-- [ ] **6. Switch `hermes` from NanoClaw to Hermes** (Claude, with your yes).
+- [x] **6. Switch `hermes` from NanoClaw to Hermes** (Claude, with your yes).
   * [x] **Your part (at the PC): paste the OneCLI API key.** PowerShell window 1: `ssh -L 10264:127.0.0.1:10264 david@hive` and leave it open.
     Browser: http://127.0.0.1:10264 (log in, or create the account if it asks), Overview page, copy the API key.
     PowerShell window 2: `ssh -t david@hive "cd ~/hive-infra && scripts/hive hermes-proxy hermes"`, paste the key (nothing shows), Enter.
     Done when: it says `Registered.` Then tell Claude (do not run the apply yourself).
-- [ ] **7. Give Hermes the bot token and say hello** (you, Claude tells you the command).
+- [x] **7. Give Hermes the bot token and say hello** (you, Claude tells you the command).
+  * At the PC: `ssh -t david@hive "cd ~/hive-infra && scripts/hive channel-secret hermes telegram"`, paste the bot token from your password manager. Then tell Claude.
 * Done when: the new bot answers, and remembers something Lumen knows.
 
 **N4. Fix the Mac's network link (when you are home), then decide on remote embeddings.** The Mac computes a query in about 27 ms, but its connection adds up to 2 s (measured 2026-12-24, on the LAN too): use a cable or turn off Wi-Fi power saving. Then `tailscale serve` (`docs/embeddings-via-router.md`, Part 1, steps 5 and 6).
@@ -63,6 +64,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 * **G1. `hive-infra` and `hive-vault-tools` are public on GitHub.** Meant to be?
 
 ### Claude's queue (nothing needed from you)
+* **Hermes, after step 7:** its first memory briefing took 54 s (see how it feels in chat); it assumes the model has a 256,000-token context (check, and set the real one).
 * **`find_picture` for Lumen** (operator: later): search the pictures sent to her by objects, person (also ones named since) and date; maybe keep the caption with each picture.
 * **Detector service**: installed on `angel` and `hive` 2026-12-24. Declare it in Ansible after D1.
 * Vision shims: the `hive-add-shim` adherence test has not been run.
