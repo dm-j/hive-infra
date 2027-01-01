@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Managed by hive-infra (hive_hermes). A minimal MCP server (stdio) for ONE shim server folder, inside the Hermes container: every `*_host`
+// script in $SHIM_DIR becomes a tool, described by its own `--help`, called with the arguments object as one JSON argument and on stdin.
+// Only scripts the declaration grants are copied into that folder, and it is mounted read-only. These run INSIDE the container.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+const { spawn, spawnSync } = require("node:child_process");
+
+const dir = process.env.SHIM_DIR;
+const MAX_OUT = 1024 * 1024;
+
+function discover() {
+  const tools = new Map();
+  let names = [];
+  try { names = fs.readdirSync(dir).sort(); } catch { return tools; }
+  for (const file of names) {
+    const m = /^([a-z0-9][a-z0-9_-]{0,31})_host(\.[A-Za-z0-9]+)?$/.exec(file);
+    if (!m) continue;
+    const script = path.join(dir, file);
+    const h = spawnSync(script, ["--help"], { encoding: "utf8", timeout: 10000, env: process.env });
+    let help;
+    try { help = JSON.parse(h.stdout); } catch { process.stderr.write(`shim-mcp: ${file} has no usable --help; not offered\n`); continue; }
+    if (help.approval) { process.stderr.write(`shim-mcp: ${file} asks for owner approval, which is not built for Hermes; not offered\n`); continue; }
+    tools.set(m[1], { script, description: String(help.description || ""), inputSchema: help.inputSchema || { type: "object" }, timeoutMs: Math.min(Number(help.timeoutMs) || 30000, 600000) });
+  }
+  return tools;
+}
+
+function run(tool, args) {
+  return new Promise((resolve) => {
+    const json = JSON.stringify(args ?? {});
+    if (json.length > 100000) return resolve({ error: true, text: "arguments are too large" });
+    const child = spawn(tool.script, [json], { env: process.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "", err = "", done = false;
+    const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
+    const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } };
+    const timer = setTimeout(() => { kill(); finish({ error: true, text: "the tool timed out" }); }, tool.timeoutMs);
+    child.stdout.on("data", (d) => { out += d; if (out.length > MAX_OUT) { kill(); finish({ error: true, text: "the tool's output is too large" }); } });
+    child.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+    child.stdin.on("error", () => {});
+    child.on("error", (e) => finish({ error: true, text: `the tool could not start: ${e.code}` }));
+    child.on("close", (code) => finish(code === 0 ? { text: out } : { error: true, text: err.trim() || `the tool failed (exit ${code})` }));
+    child.stdin.end(json);
+  });
+}
+
+const tools = discover();
+const send = (id, body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\n");
+
+readline.createInterface({ input: process.stdin }).on("line", async (line) => {
+  let m;
+  try { m = JSON.parse(line); } catch { return; }
+  if (m.id === undefined || m.id === null) return;                       // notifications need no answer
+  if (m.method === "initialize") return send(m.id, { result: { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "hive-shims", version: "1" } } });
+  if (m.method === "ping") return send(m.id, { result: {} });
+  if (m.method === "tools/list") return send(m.id, { result: { tools: [...tools].map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema })) } });
+  if (m.method === "tools/call") {
+    const tool = tools.get(m.params?.name);
+    if (!tool) return send(m.id, { error: { code: -32602, message: "no such tool" } });
+    const r = await run(tool, m.params?.arguments);
+    return send(m.id, { result: { content: [{ type: "text", text: r.text }], isError: !!r.error } });
+  }
+  send(m.id, { error: { code: -32601, message: "method not found" } });
+});

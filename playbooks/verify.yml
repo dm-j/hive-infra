@@ -1297,6 +1297,7 @@
         echo "unit=$(systemctl --user is-enabled hermes.service 2>/dev/null) $(systemctl --user is-active hermes.service 2>/dev/null)"
         echo "nanoclaw=$(systemctl --user is-active {{ hive_nanoclaw_unit }} 2>/dev/null || true)"
         echo "proxymode=$(stat -c '%a' "$HOME/hermes/proxy.env" 2>/dev/null || echo none)"
+        echo "shims=$(cd "$HOME/hermes/shims" 2>/dev/null && ls */*_host 2>/dev/null | sed 's/_host$//' | LC_ALL=C sort | paste -sd,)"
         echo "plugin=$(grep -c 'engine: projected_context' "$HOME/hermes/data/config.yaml" 2>/dev/null || true)"
         echo "netinternal=$(docker network inspect -f '{% raw %}{{.Internal}}{% endraw %}' {{ hive_inference_network_agents }} 2>/dev/null)"
         {% raw %}
@@ -1346,6 +1347,7 @@
           - "(o | select('match', '^vaultrw=') | first | regex_replace('^vaultrw=', '')).split() == (['/vault/' ~ live, '/vault/' ~ threads] | sort)"
           - "'proxymode=600' in o"
           - "'plugin=1' in o"
+          - "('shims=' ~ (item.item.hermes_shims | default([]) | sort | join(','))) in o"
           - "'router=ok' in o"
           - "'internet=closed' in o"
         fail_msg: "Hermes for {{ item.item.name }} deviates from the declared state: {{ o }}"
