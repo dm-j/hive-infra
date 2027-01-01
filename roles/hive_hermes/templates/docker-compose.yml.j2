@@ -36,6 +36,8 @@ services:
     # run as it: everything written belongs to the tenant (docs/joined-vault.md, the trial build).
     entrypoint: ["/opt/hermes/.venv/bin/hermes"]
     command: ["gateway", "run"]
+    # The entrypoint override leaves no init above Hermes; without one, orphaned tool processes pile up as zombies.
+    init: true
     cap_drop:
       - ALL
     security_opt:

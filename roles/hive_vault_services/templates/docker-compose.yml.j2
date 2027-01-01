@@ -87,7 +87,7 @@ services:
       VAULT_MAP: /map/vault-map.json
       VAULT_ROOT: /vault
       API_SOCKET: /api/seeker.sock
-      ROUTER_URL: http://prefixrouter:8787
+      ROUTER_URL: http://prefixrouter:{{ (hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first).prefixrouter_port }}
       BRIEFER_MODEL: {{ hive_vault_briefer_model }}
 {% if (dep.owner | default({})).display_name | default('') %}
       # who "my" and "I" mean in a question to the vault that names no asker
@@ -149,7 +149,7 @@ services:
       MANAGER_CONTROL: /control
       MANAGER_HEARTBEAT: /state/heartbeat.json
       MANAGER_MODEL: {{ hive_vault_manager_model }}
-      ROUTER_URL: http://prefixrouter:8787
+      ROUTER_URL: http://prefixrouter:{{ (hive_inference_stacks | selectattr('account', 'equalto', dep.name) | first).prefixrouter_port }}
       MANAGER_POLL_S: "{{ hive_vault_manager_poll_s }}"
       MANAGER_MAINT_S: "{{ hive_vault_manager_maint_s }}"
       MANAGER_RECONCILE: {{ hive_vault_manager_reconcile }}
