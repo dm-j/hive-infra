@@ -5,7 +5,7 @@ have to remember that it exists (`tools.tool_search.enabled: off` keeps Hermes f
 
 ## How it differs from NanoClaw
 
-|                 | NanoClaw (`hive-nanoclaw-dev/docs/shims.md`) | Hermes (this page) |
+|                 | NanoClaw (`nanoclaw.md`, `hive-nanoclaw-dev/docs/shims.md`) | Hermes (this page) |
 |---|---|---|
 | Where it runs   | on the host, as the tenant              | **inside the Hermes container** |
 | Offered by      | NanoClaw's host and container runner    | `shim-mcp` (`roles/hive_hermes/files/`), one MCP server per server folder |
