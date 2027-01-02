@@ -29,7 +29,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 4. Open the Google Calendar app there. It shows the redirect address to use (expected: `http://127.0.0.1:10264/v1/apps/google-calendar/callback`).
 5. Back in Google: Clients, Create client, **Web application**, add that redirect address. Enter the client ID and secret in OneCLI, then Connect.
    Google warns the app is unverified: that is expected for your own app.
-* Done when: OneCLI shows Google Calendar as connected. Tell Claude whether Lumen may add and change events, or only read them.
+* Done when: OneCLI shows Google Calendar as connected. Then tell Claude: Lumen may read and change events (your choice, 2027-01-01), and Claude sets up Lumen's side.
 
 **E2. Try the inboxes from a chat** (deployed 2027-01-01). Send Hermes a photo of something with a few objects in it, and a short document. Wait 15 minutes. **Everything you send Hermes is now kept in the vault.**
 * Done when: you find them under `90-System/Originals/2027/01/` with an `objects.md` beside the photo, or you have told Claude they are not there.
