@@ -20,7 +20,7 @@ Models and their revisions are pinned in `hive_stt_models`; the server image in 
 * `stt` (container `hermes-stt`): Speaches, on the internal agents network only, offline. An apply task fetches the pinned model into the
   volume `hermes-stt-models` first; the server itself downloads nothing.
 * `/opt/hive-run/stt-transcribe` (read-only in the Hermes container) is Hermes' command provider. It tries the remote server, then the local
-  one; a remote that does not connect within 3 seconds is skipped.
+  one; a server that does not answer `/health` within 3 seconds is skipped.
 * The remote server is reached through `agent-gateway` (port 8001), like the detector.
 * Hermes assumes English unless `stt.language` says otherwise, and echoes the transcript back in the chat.
 
