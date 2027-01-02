@@ -1,6 +1,6 @@
 # Speech to text for a Hermes deployment
 
-Status: **live on `hive` for `hermes` since 2027-01-01** (`small`, CPU only). Not yet tried with a real voice note.
+Status: **live on `hive` for `hermes` since 2027-01-01** (`small`, CPU only). A real Telegram voice note was transcribed by it (about 4 s).
 
 A voice note sent to Hermes is turned into text on the operator's own machines. Off unless the deployment declares it.
 
