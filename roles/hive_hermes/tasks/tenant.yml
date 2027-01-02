@@ -247,9 +247,9 @@
         {% if dep.hermes_stt is defined %}
         $h config set stt.enabled true >/dev/null
         $h config set stt.provider hive >/dev/null
-        $h config set stt.providers.hive.type command >/dev/null
-        $h config set stt.providers.hive.timeout 660 >/dev/null
-        $h config set stt.providers.hive.command "{{ hm_stt_command }}" >/dev/null
+        $h config set --force stt.providers.hive.type command >/dev/null
+        $h config set --force stt.providers.hive.timeout 660 >/dev/null
+        $h config set --force stt.providers.hive.command "{{ hm_stt_command }}" >/dev/null
         {% else %}
         if grep -q stt-transcribe /opt/data/config.yaml; then $h config set stt.enabled false >/dev/null; fi
         {% endif %}'
