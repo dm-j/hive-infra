@@ -1,6 +1,6 @@
 # Speech to text for a Hermes deployment
 
-Status: **written 2027-01-01, not applied to any host.**
+Status: **live on `hive` for `hermes` since 2027-01-01** (`small`, CPU only). Not yet tried with a real voice note.
 
 A voice note sent to Hermes is turned into text on the operator's own machines. Off unless the deployment declares it.
 

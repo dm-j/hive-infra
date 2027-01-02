@@ -31,6 +31,10 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
    Google warns the app is unverified: that is expected for your own app.
 * Done when: OneCLI shows Google Calendar as connected. Tell Claude whether Lumen may add and change events, or only read them.
 
+**E5. Send Lumen a voice note** (speech-to-text went live 2027-01-01; so far tested only with a computer voice).
+1. In Telegram, record a short message to Lumen with a name or two and a date in it.
+* Done when: Lumen echoes the words back, near enough. If not, tell Claude what came back.
+
 **E2. Try the inboxes from a chat** (deployed 2027-01-01). Send Hermes a photo of something with a few objects in it, and a short document. Wait 15 minutes. **Everything you send Hermes is now kept in the vault.**
 * Done when: you find them under `90-System/Originals/2027/01/` with an `objects.md` beside the photo, or you have told Claude they are not there.
 
