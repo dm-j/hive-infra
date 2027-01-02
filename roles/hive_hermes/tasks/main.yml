@@ -29,6 +29,18 @@
   loop_control:
     label: "{{ item.name }}"
 
+- name: A declared speech-to-text setup names pinned models
+  ansible.builtin.assert:
+    that:
+      - item.hermes_stt.model in hive_stt_models
+      - item.hermes_stt.remote is not defined or item.hermes_stt.remote_model | default('') in hive_stt_models
+      - item.hermes_stt.remote is not defined or item.hermes_stt.remote is match('^[A-Za-z0-9.-]+:[0-9]+$')
+    fail_msg: "{{ item.name }}: hermes_stt needs model (and remote_model with remote) from hive_stt_models, and remote as host:port."
+    quiet: true
+  loop: "{{ hive_deployments | selectattr('name', 'in', hive_hermes_tenants) | selectattr('hermes_stt', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
 - name: Pinned sources and the image (only when a deployment runs Hermes)
   when: hive_hermes_tenants | length > 0
   block:

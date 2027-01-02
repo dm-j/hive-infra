@@ -291,6 +291,20 @@ hive_hermes_memory_repo: https://github.com/dm-j/hermes-memory.git
 hive_hermes_memory_commit: 89ca3a681fba86ccfb139424300e550aa587f12d
 hive_hermes_vault_tools_commit: 16933c61b5de323d2ca124f417269de36b98198d
 hive_hermes_root: /opt/hive/hermes
+# Speech to text for a Hermes deployment that declares `hermes_stt: {model: ..., remote: "host:port", remote_model: ...}` (docs/speech-to-text.md).
+# The server (Speaches) and every model are pinned; `remote` is a faster machine that is tried first, the local CPU server is the fallback.
+hive_stt_image: ghcr.io/speaches-ai/speaches:0.8.3-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+hive_stt_models:
+  Systran/faster-whisper-small: 536b0662742c02347bc0e980a01041f333bce120
+  Systran/faster-whisper-medium: 08e178d48790749d25932bbc082711ddcfdfbc4f
+  deepdml/faster-whisper-large-v3-turbo-ct2: 4df90f75321148c3a29a9e2351b7ddf8f5b115a8
+# Speech to text for a Hermes deployment that declares `hermes_stt: {model: ..., remote: "host:port", remote_model: ...}` (docs/speech-to-text.md).
+# The server (Speaches) and every model are pinned; `remote` is a faster machine that is tried first, the local CPU server is the fallback.
+hive_stt_image: ghcr.io/speaches-ai/speaches:0.8.3-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+hive_stt_models:
+  Systran/faster-whisper-small: 536b0662742c02347bc0e980a01041f333bce120
+  Systran/faster-whisper-medium: 08e178d48790749d25932bbc082711ddcfdfbc4f
+  deepdml/faster-whisper-large-v3-turbo-ct2: 4df90f75321148c3a29a9e2351b7ddf8f5b115a8
 hive_hermes_images_dir: /opt/hive/images
 hive_hermes_image_builder: hive-host
 hive_hermes_tenants: >-

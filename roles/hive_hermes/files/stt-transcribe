@@ -1,0 +1,17 @@
+#!/bin/sh
+# Hermes' speech-to-text command: stt-transcribe INPUT OUTPUT LANGUAGE URL MODEL [URL MODEL ...]
+# Each URL is an OpenAI-compatible server; the first that answers wins. An unreachable one is given up on after 3 seconds.
+in=$1 out=$2 lang=$3
+shift 3
+case $in in *[\"\;,]*) echo "stt: unusable file name" >&2; exit 2 ;; esac
+while [ $# -ge 2 ]; do
+  if curl -sSf --noproxy '*' --connect-timeout 3 --max-time 300 \
+    -F "file=@\"$in\"" --form-string "model=$2" ${lang:+--form-string "language=$lang"} --form-string response_format=text \
+    -o "$out" "$1/v1/audio/transcriptions"; then
+    exit 0
+  fi
+  echo "stt: $1 failed" >&2
+  shift 2
+done
+rm -f -- "$out"
+exit 1

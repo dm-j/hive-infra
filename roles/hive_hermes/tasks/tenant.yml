@@ -6,6 +6,7 @@
     hm_writer: "{{ inventory_hostname }}-{{ dep.name }}-hermes"
     hm_live_dir: "{{ dep.vault_map.live | default((dep.vault_map.transcripts | dirname) ~ '/Live') }}"
     hm_threads_dir: "{{ dep.vault_map.threads | default((dep.vault_map.transcripts | dirname) ~ '/Threads') }}"
+    hm_stt_remote: "{{ (dep.hermes_stt | default({})).remote | default('') }}"
     hm_env:
       XDG_RUNTIME_DIR: "/run/user/{{ dep.uid }}"
       DOCKER_HOST: "unix:///run/user/{{ dep.uid }}/docker.sock"
@@ -126,6 +127,50 @@
     mode: "0755"
   register: hm_adapter
 
+- name: "{{ dep.name }} | the speech-to-text client (read-only inside the container)"
+  ansible.builtin.copy:
+    src: stt-transcribe
+    dest: "{{ hm_dir }}/stt-transcribe"
+    owner: "{{ dep.name }}"
+    group: "{{ dep.name }}"
+    mode: "0755"
+  register: hm_stt_client
+
+# The server has no route out, so its model is fetched here, once, at the pinned revision. `refs/main` is what the offline loader reads.
+- name: "{{ dep.name }} | the pinned speech model is in its volume"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --cap-drop=ALL
+      - -v
+      - hermes-stt-models:/home/ubuntu/.cache/huggingface/hub
+      - -e
+      - "M={{ dep.hermes_stt.model }}"
+      - -e
+      - "R={{ hive_stt_models[dep.hermes_stt.model] }}"
+      - --entrypoint
+      - python
+      - "{{ hive_stt_image }}"
+      - -c
+      - |
+        import os, pathlib
+        m, r = os.environ["M"], os.environ["R"]
+        d = pathlib.Path("/home/ubuntu/.cache/huggingface/hub") / ("models--" + m.replace("/", "--"))
+        if (d / "refs" / "main").is_file() and (d / "refs" / "main").read_text() == r and (d / "snapshots" / r / "model.bin").is_file():
+            raise SystemExit(0)
+        from huggingface_hub import snapshot_download
+        snapshot_download(m, revision=r)
+        (d / "refs").mkdir(exist_ok=True)
+        (d / "refs" / "main").write_text(r)
+        print("fetched")
+  become_user: "{{ dep.name }}"
+  environment: "{{ hm_env }}"
+  register: hm_stt_model
+  changed_when: "'fetched' in hm_stt_model.stdout"
+  when: dep.hermes_stt is defined and not ansible_check_mode
+
 # The channel token never comes here: `scripts/hive channel-secret` puts it in OneCLI and writes a placeholder into this file.
 - name: "{{ dep.name }} | channels.env exists and is private"
   ansible.builtin.copy:
@@ -198,12 +243,26 @@
           mcp_servers.{{ server }}.timeout=300 \
           {% endfor %}
           ; do $h config set "${kv%%=*}" "${kv#*=}" >/dev/null; done
-        $h plugins enable projected_context >/dev/null'
+        $h plugins enable projected_context >/dev/null
+        {% if dep.hermes_stt is defined %}
+        $h config set stt.enabled true >/dev/null
+        $h config set stt.provider hive >/dev/null
+        $h config set stt.providers.hive.type command >/dev/null
+        $h config set stt.providers.hive.timeout 660 >/dev/null
+        $h config set stt.providers.hive.command "{{ hm_stt_command }}" >/dev/null
+        {% else %}
+        if grep -q stt-transcribe /opt/data/config.yaml; then $h config set stt.enabled false >/dev/null; fi
+        {% endif %}'
     [[ "$before" == "$(sha256sum {{ hm_dir }}/data/config.yaml)" ]] || echo changed-config
   args:
     executable: /bin/bash
   vars:
     hm_router: "http://{{ hive_nanoclaw_router_alias }}:{{ hm_stack.prefixrouter_port }}/v1"
+    # endpoint and model pairs, tried in order
+    hm_stt_command: >-
+      /opt/hive-run/stt-transcribe {input_path} {output_path} {language}{% if hm_stt_remote %}
+      http://host.docker.internal:8001 {{ dep.hermes_stt.remote_model }}{% endif %}
+      http://stt:8000 {{ (dep.hermes_stt | default({})).model | default('') }}
   become_user: "{{ dep.name }}"
   environment: "{{ hm_env }}"
   register: hm_config
@@ -227,7 +286,7 @@
     scope: user
     daemon_reload: "{{ hm_compose is changed }}"
     enabled: true
-    state: "{{ 'reloaded' if (hm_compose is changed or hm_files is changed or hm_config is changed or hm_plugin is changed or hm_shims is changed or hm_shims_gone is changed or hm_adapter is changed) else 'started' }}"
+    state: "{{ 'reloaded' if (hm_compose is changed or hm_files is changed or hm_config is changed or hm_plugin is changed or hm_shims is changed or hm_shims_gone is changed or hm_adapter is changed or hm_stt_client is changed) else 'started' }}"
   become_user: "{{ dep.name }}"
   environment: "{{ hm_env }}"
   when: not ansible_check_mode and (hm_proxy.results | rejectattr('stat.exists') | list | length == 0)

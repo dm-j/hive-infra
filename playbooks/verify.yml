@@ -1300,6 +1300,7 @@
         echo "shims=$(cd "$HOME/hermes/shims" 2>/dev/null && ls */*_host 2>/dev/null | sed 's/_host$//' | LC_ALL=C sort | paste -sd,)"
         echo "plugin=$(grep -c 'engine: projected_context' "$HOME/hermes/data/config.yaml" 2>/dev/null || true)"
         echo "netinternal=$(docker network inspect -f '{% raw %}{{.Internal}}{% endraw %}' {{ hive_inference_network_agents }} 2>/dev/null)"
+        echo "stt=$(docker inspect -f '{% raw %}{{.State.Running}} {{.Config.Image}}{% endraw %}' hermes-stt 2>/dev/null || echo none)"
         {% raw %}
         echo "state=$(docker inspect -f '{{.State.Running}}' hermes 2>/dev/null || echo none)"
         echo "image=$(docker inspect -f '{{.Config.Image}}' hermes 2>/dev/null || echo none)"
@@ -1350,6 +1351,7 @@
           - "('shims=' ~ (item.item.hermes_shims | default([]) | sort | join(','))) in o"
           - "'router=ok' in o"
           - "'internet=closed' in o"
+          - "('stt=' ~ (('true ' ~ hive_stt_image) if item.item.hermes_stt is defined else 'none')) in o"
         fail_msg: "Hermes for {{ item.item.name }} deviates from the declared state: {{ o }}"
         success_msg: "{{ item.item.name }}: Hermes running as declared."
         quiet: true

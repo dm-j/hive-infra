@@ -22,6 +22,15 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 2. Tell Claude. Claude checks it saves nothing when asked (`keep=0`), then makes it the first detector with `angel` as the fallback, and asks before applying.
 * Done when: Claude has reached `http://inference:8765` over the tailnet and you have said yes or no to the change.
 
+**E4. Google Calendar for Lumen: make the Google sign-in client** (written 2027-01-01; about 10 minutes). Do not paste the client secret into chat.
+1. In <https://console.cloud.google.com>, create a project, then enable **Google Calendar API** (APIs & Services, Library).
+2. Google Auth Platform: set the app name and your email, audience **External**, then **Publish app** (left in "Testing", Google ends the login after 7 days).
+3. On your PC: `ssh -L 10264:127.0.0.1:10264 david@hive`, leave it open, and browse to <http://127.0.0.1:10264>. Check this is Hermes' OneCLI (Claude confirms).
+4. Open the Google Calendar app there. It shows the redirect address to use (expected: `http://127.0.0.1:10264/v1/apps/google-calendar/callback`).
+5. Back in Google: Clients, Create client, **Web application**, add that redirect address. Enter the client ID and secret in OneCLI, then Connect.
+   Google warns the app is unverified: that is expected for your own app.
+* Done when: OneCLI shows Google Calendar as connected. Tell Claude whether Lumen may add and change events, or only read them.
+
 **E2. Try the inboxes from a chat** (deployed 2027-01-01). Send Hermes a photo of something with a few objects in it, and a short document. Wait 15 minutes. **Everything you send Hermes is now kept in the vault.**
 * Done when: you find them under `90-System/Originals/2027/01/` with an `objects.md` beside the photo, or you have told Claude they are not there.
 
