@@ -25,7 +25,7 @@ what, why, the exact steps, and **how you know it is done**. If an item is not h
 **E4. Google Calendar for Lumen: make the Google sign-in client** (written 2027-01-01; about 10 minutes). Do not paste the client secret into chat.
 1. In <https://console.cloud.google.com>, create a project, then enable **Google Calendar API** (APIs & Services, Library).
 2. Google Auth Platform: set the app name and your email, audience **External**, then **Publish app** (left in "Testing", Google ends the login after 7 days).
-3. On your PC: `ssh -L 10264:127.0.0.1:10264 david@hive`, leave it open, and browse to <http://127.0.0.1:10264>. Check this is Hermes' OneCLI (Claude confirms).
+3. On your PC: `ssh -L 10264:127.0.0.1:10264 david@hive`, leave it open, and browse to <http://127.0.0.1:10264>. This is Hermes' own OneCLI.
 4. Open the Google Calendar app there. It shows the redirect address to use (expected: `http://127.0.0.1:10264/v1/apps/google-calendar/callback`).
 5. Back in Google: Clients, Create client, **Web application**, add that redirect address. Enter the client ID and secret in OneCLI, then Connect.
    Google warns the app is unverified: that is expected for your own app.
